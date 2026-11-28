@@ -175,9 +175,20 @@ a bean of the matching handler interface:
   answer goes to the command) and arrives verbatim. `claim(CommandContext, String)` returns a
   `Mono<Reply>`: empty passes the text on, and `Reply.of(…)` or `Reply.silent()` takes it. What the
   bot is waiting for is kept by the bot, not by the library.
+- `TextRouter` — picks the command a plain text means, once no `ReplyHandler` claimed it and no
+  `TextHandler` supports it. `route(CommandContext, String, List<CommandOption>)` returns a
+  `Mono<TextRoute>` naming a command id and an optional argument, and the command runs exactly as if
+  the sender had typed `/command argument`: the argument is one verbatim answer, and the
+  `AuthInterceptor`, the command's guards and its parameter prompts all apply. A route may name a
+  hidden command. While the command waits for an answer, the sender's next message answers it.
+  `options` are the visible commands the sender's guards permit, with their menu descriptions. Only
+  the first `TextRouter` bean in order is asked, and the library sends a `typing` chat action before
+  asking it. An empty result, an error (logged at WARN), or a command id the bot does not have shows
+  `/help`. With a `TextRouter` bean, the `AuthInterceptor` runs on every bare text first, as with a
+  `ReplyHandler`.
 
 Dispatch tries contact, then document, then photo, then the `ReplyHandler` beans in order, then
-text, and the first match handles the update.
+text, then the `TextRouter`, and the first match handles the update.
 
 To read the file a document or photo carries, inject `FileDownloader` and call
 `download(fileId, maxBytes)`. It returns the bytes in memory, or fails with `FileTooLargeException` over

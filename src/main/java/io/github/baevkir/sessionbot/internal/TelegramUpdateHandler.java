@@ -13,12 +13,17 @@ import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.handler.PhotoHandler;
 import io.github.baevkir.sessionbot.handler.Reply;
 import io.github.baevkir.sessionbot.handler.ReplyHandler;
+import io.github.baevkir.sessionbot.handler.CommandOption;
 import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.TextRoute;
+import io.github.baevkir.sessionbot.handler.TextRouter;
 import lombok.extern.slf4j.Slf4j;
 import org.reactivestreams.Publisher;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
+import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -26,7 +31,11 @@ import reactor.core.publisher.Mono;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Per-chat fold/dispatch: folds a chat's {@link UpdateWrapper} stream into an evolving
@@ -39,6 +48,11 @@ import java.util.function.Function;
 @Slf4j
 public class TelegramUpdateHandler {
 
+    /** Characters a routed command id may not carry, since they would change what its typed text means. */
+    private static final String RESERVED_IN_COMMAND = CommandConstants.COMMAND_START + CommandConstants.ADDRESSEE_SEPARATOR
+        + CommandConstants.COMMAND_PARAMETERS_SEPARATOR + CommandConstants.PARAMETER_SEPARATOR
+        + CommandConstants.DYNAMIC_PARAMETERS_SEPARATOR;
+
     private final CommandsFactory commandsFactory;
     private final AuthInterceptor authInterceptor;
     private final MessageExecutor messageExecutor;
@@ -50,6 +64,7 @@ public class TelegramUpdateHandler {
     private final GuardDeniedHandler guardDeniedHandler;
     private final String botUsername;
     private final List<ReplyHandler> replyHandlers;
+    private final List<TextRouter> textRouters;
 
     public TelegramUpdateHandler(
         CommandsFactory commandsFactory,
@@ -109,6 +124,24 @@ public class TelegramUpdateHandler {
         String botUsername,
         List<ReplyHandler> replyHandlers
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, List.of());
+    }
+
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -120,20 +153,27 @@ public class TelegramUpdateHandler {
         this.guardDeniedHandler = Objects.requireNonNull(guardDeniedHandler, "guardDeniedHandler");
         this.botUsername = botUsername == null || !botUsername.startsWith("@") ? botUsername : botUsername.substring(1);
         this.replyHandlers = replyHandlers == null ? List.of() : List.copyOf(replyHandlers);
+        this.textRouters = textRouters == null ? List.of() : List.copyOf(textRouters);
     }
 
     public Flux<PartialBotApiMethod<?>> handleUpdates(Flux<UpdateWrapper> updates) {
         Assert.notNull(updates, "Updates is null.");
-        return updates
-            .filter(this::addressedToThisBot)
-            .scanWith(ConversationState::empty, this::fold)
-            .skip(1) // drop the empty seed context emitted before any update
-            .concatMap(context ->
-                dispatch(context)
-                    .collectList()
-                    .map(results -> new DispatchOutcome(context, results)))
-            .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
-            .concatMapIterable(DispatchOutcome::results);
+        return Flux.defer(() -> {
+            // What the chat's next update folds into. It is read when that update's turn comes, after
+            // the previous dispatch ended, because a routed text replaces it with its command.
+            var conversation = new AtomicReference<>(ConversationState.empty());
+            return updates
+                .filter(this::addressedToThisBot)
+                .concatMap(update -> Mono.defer(() -> {
+                    var context = fold(conversation.get(), update);
+                    conversation.set(context);
+                    return dispatch(context, conversation::set)
+                        .collectList()
+                        .map(results -> new DispatchOutcome(conversation.get(), results));
+                }))
+                .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
+                .concatMapIterable(DispatchOutcome::results);
+        });
     }
 
     private ConversationState fold(ConversationState context, UpdateWrapper update) {
@@ -160,12 +200,15 @@ public class TelegramUpdateHandler {
         return false;
     }
 
-    private Flux<PartialBotApiMethod<?>> dispatch(ConversationState context) {
+    /** {@code continueIn} takes the conversation the chat's next update folds into, when this step changes it. */
+    private Flux<PartialBotApiMethod<?>> dispatch(ConversationState context, Consumer<ConversationState> continueIn) {
         if (!context.hasCommand()) {
-            return dispatchOutsideCommand(context)
-                .orElseGet(() -> Flux.<PartialBotApiMethod<?>>from(commandsFactory.getHelpCommand().render(context))
-                    .doOnNext(messageExecutor::execute));
+            return dispatchOutsideCommand(context, continueIn).orElseGet(() -> help(context));
         }
+        return dispatchCommand(context);
+    }
+
+    private Flux<PartialBotApiMethod<?>> dispatchCommand(ConversationState context) {
         log.debug("Dispatching command '{}' in chat {} (state={})", context.getCommand(), context.getChatId(), context.getState());
         Mono<Boolean> authorized = permitCommands.contains(context.getCommand())
                 ? Mono.just(true)
@@ -195,7 +238,8 @@ public class TelegramUpdateHandler {
             });
     }
 
-    private Optional<Flux<PartialBotApiMethod<?>>> dispatchOutsideCommand(ConversationState context) {
+    private Optional<Flux<PartialBotApiMethod<?>>> dispatchOutsideCommand(ConversationState context,
+                                                                         Consumer<ConversationState> continueIn) {
         var update = context.getCommandUpdate();
         var contactDispatch = update.getContact()
             .flatMap(contact -> contactHandlers.stream()
@@ -223,8 +267,8 @@ public class TelegramUpdateHandler {
         if (photoDispatch.isPresent()) {
             return photoDispatch;
         }
-        if (!replyHandlers.isEmpty()) {
-            return messageText(update).map(text -> dispatchReplies(context, text));
+        if (!replyHandlers.isEmpty() || !textRouters.isEmpty()) {
+            return messageText(update).map(text -> dispatchText(context, text, continueIn));
         }
         return messageText(update)
             .flatMap(text -> textHandlers.stream()
@@ -233,18 +277,19 @@ public class TelegramUpdateHandler {
                 .map(handler -> dispatchBare(context, "text", bareContext -> handler.handle(bareContext, text))));
     }
 
-    /** Reply handlers get the text first; an unclaimed one goes on to the text handlers, then /help. */
-    private Flux<PartialBotApiMethod<?>> dispatchReplies(ConversationState context, String text) {
+    /** Reply handlers get the text first, then the text handlers, then the router; an unrouted one shows /help. */
+    private Flux<PartialBotApiMethod<?>> dispatchText(ConversationState context, String text,
+                                                     Consumer<ConversationState> continueIn) {
         Mono<Flux<PartialBotApiMethod<?>>> unclaimed = Mono.fromSupplier(() -> textHandlers.stream()
             .filter(handler -> handler.supports(text))
             .findFirst()
-            .map(handler -> Flux.<PartialBotApiMethod<?>>from(handler.handle(context, text)))
-            .orElseGet(() -> Flux.from(commandsFactory.getHelpCommand().render(context))));
-        return dispatchBare(context, "text",
-            bareContext -> claimFrom(0, bareContext, text)
-                .<Flux<PartialBotApiMethod<?>>>map(reply -> Flux.fromIterable(reply.messages()))
+            .map(handler -> executed(handler.handle(context, text)))
+            .orElseGet(() -> textRouters.isEmpty() ? help(context) : route(context, text, continueIn)));
+        return authorizedBare(context, "text",
+            () -> claimFrom(0, context, text)
+                .map(reply -> executed(Flux.fromIterable(reply.messages())))
                 .switchIfEmpty(unclaimed)
-                .flatMapMany(flux -> flux));
+                .flatMapMany(messages -> messages));
     }
 
     /** Asks the reply handlers one at a time from {@code index}; the first claim ends the chain. */
@@ -256,20 +301,103 @@ public class TelegramUpdateHandler {
             .switchIfEmpty(Mono.defer(() -> claimFrom(index + 1, context, text)));
     }
 
+    /** Runs the command the first router picks as if the sender had typed it; no valid pick shows /help. */
+    private Flux<PartialBotApiMethod<?>> route(ConversationState context, String text,
+                                              Consumer<ConversationState> continueIn) {
+        return Mono.fromRunnable(() -> messageExecutor.execute(typing(context)))
+            .then(permittedOptions(context))
+            .flatMap(options -> askRouter(context, text, options))
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .flatMapMany(routed -> routed
+                .map(update -> dispatchRouted(update, continueIn))
+                .orElseGet(() -> help(context)));
+    }
+
+    /** The visible commands the sender's guards permit, described as their menu shows them. */
+    private Mono<List<CommandOption>> permittedOptions(ConversationState context) {
+        return Flux.fromIterable(commandsFactory.getCommands())
+            .filter(Predicate.not(RegisteredCommand::hidden))
+            .concatMap(command -> CommandGuards.permits(command, GuardContext.of(context, command.getCommandIdentifier()))
+                .filter(Boolean::booleanValue)
+                .map(permitted -> new CommandOption(command.getCommandIdentifier(), command.getDescription(context.getUser()))))
+            .collectList();
+    }
+
+    private Mono<UpdateWrapper> askRouter(ConversationState context, String text, List<CommandOption> options) {
+        return Mono.defer(() -> textRouters.getFirst().route(context, text, options))
+            .onErrorResume(error -> {
+                log.warn("Text router failed in chat {}; showing /help", context.getChatId(), error);
+                return Mono.empty();
+            })
+            .flatMap(route -> Mono.justOrEmpty(routedUpdate(context, route)));
+    }
+
+    /** The text as the typed {@code /command argument} the route stands for; empty when it names no command here. */
+    private Optional<UpdateWrapper> routedUpdate(ConversationState context, TextRoute route) {
+        if (!namesACommand(route.command())) {
+            log.debug("Text router chose '{}' in chat {}, which is no command of this bot; showing /help",
+                route.command(), context.getChatId());
+            return Optional.empty();
+        }
+        var argument = StringUtils.hasText(route.argument()) ? " " + route.argument() : "";
+        return Optional.of(UpdateWrapper.typed(context.getCommandUpdate().getUpdate(),
+            CommandConstants.COMMAND_START + route.command() + argument));
+    }
+
+    /** A registered command's id, with none of the characters that would make the typed text mean something else. */
+    private boolean namesACommand(String command) {
+        return StringUtils.hasText(command)
+            && command.chars().noneMatch(character -> Character.isWhitespace(character) || RESERVED_IN_COMMAND.indexOf(character) >= 0)
+            && commandsFactory.getCommands().stream().anyMatch(registered -> registered.getCommandIdentifier().equals(command));
+    }
+
+    /**
+     * A routed command goes through the command path like a typed one. Its step never ends the chat's
+     * stream, so texts queued behind it are kept; while it waits for input, the next update folds into it.
+     */
+    private Flux<PartialBotApiMethod<?>> dispatchRouted(UpdateWrapper routedUpdate, Consumer<ConversationState> continueIn) {
+        var routed = ConversationState.forCommand(routedUpdate);
+        log.debug("Routing text in chat {} to command '{}'", routed.getChatId(), routed.getCommand());
+        return dispatchCommand(routed)
+            .doOnComplete(() -> {
+                if (!ContextState.close.equals(routed.getState())) {
+                    continueIn.accept(routed);
+                }
+            });
+    }
+
     private Flux<PartialBotApiMethod<?>> dispatchBare(ConversationState context, String description,
                                                      Function<CommandContext, Publisher<? extends PartialBotApiMethod<?>>> handling) {
+        return authorizedBare(context, description, () -> executed(handling.apply(context)));
+    }
+
+    /** Runs {@code step} once the {@link AuthInterceptor} admits the sender; its errors become command errors. */
+    private Flux<PartialBotApiMethod<?>> authorizedBare(ConversationState context, String description,
+                                                       Supplier<Flux<PartialBotApiMethod<?>>> step) {
         log.debug("Dispatching {} in chat {}", description, context.getChatId());
         return authInterceptor.intercept(context)
             .<PartialBotApiMethod<?>>flatMapMany(authorized -> {
                 if (!authorized) {
                     return Flux.error(new BotAuthException(context, "User " + userName(context) + " is unauthorized to use bot."));
                 }
-                return Flux.<PartialBotApiMethod<?>>from(handling.apply(context));
+                return step.get();
             })
             .onErrorMap(error -> error instanceof BotCommandException || error instanceof BotAuthException
                 ? error
-                : new BotCommandException(context, error))
-            .doOnNext(messageExecutor::execute);
+                : new BotCommandException(context, error));
+    }
+
+    private Flux<PartialBotApiMethod<?>> help(ConversationState context) {
+        return executed(commandsFactory.getHelpCommand().render(context));
+    }
+
+    private Flux<PartialBotApiMethod<?>> executed(Publisher<? extends PartialBotApiMethod<?>> messages) {
+        return Flux.<PartialBotApiMethod<?>>from(messages).doOnNext(messageExecutor::execute);
+    }
+
+    private static SendChatAction typing(ConversationState context) {
+        return SendChatAction.builder().chatId(context.getChatId()).action(ActionType.TYPING.toString()).build();
     }
 
     private static String userName(CommandContext context) {
@@ -284,9 +412,10 @@ public class TelegramUpdateHandler {
     }
 
     /**
-     * A dispatched context paired with the results it produced. Carrying the context lets the
-     * pipeline complete after the outcome whose command reached {@link ContextState#close}, while
-     * still emitting all of that context's results (including cleanup messages) first.
+     * The conversation the chat's next update folds into, paired with the results its dispatch produced.
+     * Carrying it lets the pipeline complete after the outcome whose command reached {@link ContextState#close},
+     * while still emitting all of that context's results (including cleanup messages) first. A routed text
+     * carries its command only while that command waits for input.
      */
     private record DispatchOutcome(ConversationState context, List<PartialBotApiMethod<?>> results) {
     }

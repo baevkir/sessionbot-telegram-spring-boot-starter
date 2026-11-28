@@ -23,6 +23,7 @@ import reactor.test.StepVerifier;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.handler.Reply;
 import io.github.baevkir.sessionbot.handler.ReplyHandler;
+import io.github.baevkir.sessionbot.handler.TextRouter;
 import io.github.baevkir.sessionbot.internal.TelegramUpdateHandler;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -125,6 +126,25 @@ class SessionBotAutoConfigurationTest {
                 .verifyComplete();
 
             assertThat(claimed.get()).isEqualTo("відповідь");
+        });
+    }
+
+    @Test
+    void aTextRouterBeanIsWiredIntoTheHandler() {
+        AtomicReference<String> routed = new AtomicReference<>();
+        TextRouter router = (context, text, options) -> {
+            routed.set(text);
+            return Mono.empty();
+        };
+        activeRunner.withBean(TextRouter.class, () -> router).run(context -> {
+            TelegramUpdateHandler dispatcher = context.getBean(TelegramUpdateHandler.class);
+
+            StepVerifier.create(dispatcher.handleUpdates(Flux.just(
+                    Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "запиши борщ")))))
+                .expectNextCount(1)
+                .verifyComplete();
+
+            assertThat(routed.get()).isEqualTo("запиши борщ");
         });
     }
 }
