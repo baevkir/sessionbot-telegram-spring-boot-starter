@@ -290,6 +290,22 @@ class TelegramUpdateHandlerRouterTest {
     }
 
     @Test
+    void aRoutedCommandPassesTheCommandPathAuth() {
+        AuthInterceptor refusingEcho = context -> Mono.just(!"echo".equals(context.getCommand()));
+        var routed = new AtomicBoolean();
+        TextRouter router = (context, text, options) -> {
+            routed.set(true);
+            return Mono.just(new TextRoute("echo", "hello"));
+        };
+
+        StepVerifier.create(handler(refusingEcho, List.of(), List.of(), List.of(router)).handleUpdates(typed("скажи hello")))
+            .verifyError(BotAuthException.class);
+
+        assertThat(routed).isTrue();
+        assertThat(echo.received).isEmpty();
+    }
+
+    @Test
     void typingIsSentBeforeTheRouterRuns() {
         var executedBeforeRouting = new CopyOnWriteArrayList<PartialBotApiMethod<?>>();
         TextRouter router = (context, text, options) -> {
