@@ -37,6 +37,7 @@ import io.github.baevkir.sessionbot.menu.CommandMenuService;
 import io.github.baevkir.sessionbot.handler.PhotoHandler;
 import io.github.baevkir.sessionbot.handler.ReplyHandler;
 import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.TextRouter;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -129,7 +130,8 @@ public class SessionBotAutoConfiguration {
             ObjectProvider<PhotoHandler> photoHandlers,
             SessionBotProperties properties,
             GuardDeniedHandler guardDeniedHandler,
-            ObjectProvider<ReplyHandler> replyHandlers) {
+            ObjectProvider<ReplyHandler> replyHandlers,
+            ObjectProvider<TextRouter> textRouters) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
             documentHandlers.orderedStream().toList(),
             contactHandlers.orderedStream().toList(),
@@ -138,7 +140,8 @@ public class SessionBotAutoConfiguration {
             properties.getPermitCommands(),
             guardDeniedHandler,
             properties.getBotUsername(),
-            replyHandlers.orderedStream().toList());
+            replyHandlers.orderedStream().toList(),
+            textRouters.orderedStream().toList());
     }
 
     @Bean

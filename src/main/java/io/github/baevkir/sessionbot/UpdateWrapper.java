@@ -32,6 +32,12 @@ public class UpdateWrapper {
         return new UpdateWrapper(update, describe(update));
     }
 
+    /** Describes {@code update} as if its message text were {@code text}, typed by the same sender. */
+    public static UpdateWrapper typed(Update update, String text) {
+        Objects.requireNonNull(update, "Update is null.");
+        return new UpdateWrapper(update, MessageDescriptor.parseTyped(text));
+    }
+
     public String getChatId() {
         if (update.hasMessage()) {
             return String.valueOf(update.getMessage().getChatId());

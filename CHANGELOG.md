@@ -23,6 +23,15 @@
   `List<ReplyHandler>` after the bot username. With at least one `ReplyHandler` bean, the
   `AuthInterceptor` runs on every bare text before the first `claim`, so an unauthorized sender's text
   ends in the auth refusal and not in `/help`; a bot with none behaves as before.
+- **`TextRouter`.** A bean of this interface picks the command a bare text means, once no
+  `ReplyHandler` claimed it and no `TextHandler` supports it: `route(CommandContext, String,
+  List<CommandOption>)` returns a `Mono<TextRoute>` (a command id and an optional argument). The
+  command then runs as if typed `/command argument`, through the `AuthInterceptor`, its guards and
+  its parameter prompts, and the sender's next message answers a prompt it sends. `options` are the
+  visible commands the sender's guards permit. Only the first bean is asked, after a `typing` chat
+  action. An empty result, an error or an unknown command shows `/help`. `TelegramUpdateHandler` has
+  a constructor that takes a `List<TextRouter>` after the reply handlers, and `UpdateWrapper` gains
+  `typed(Update, String)`. A bot with no `TextRouter` bean behaves as before.
 
 ## 0.1.0 — 2026-09-28
 
