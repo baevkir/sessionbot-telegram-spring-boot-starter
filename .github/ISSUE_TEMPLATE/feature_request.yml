@@ -1,0 +1,21 @@
+name: Feature request
+description: Something the starter should let a bot do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What your bot needs to do, and what makes it hard with the starter today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: How you would like to use it. A code sketch of the API helps.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today
+      description: Workarounds or alternatives you have tried.
