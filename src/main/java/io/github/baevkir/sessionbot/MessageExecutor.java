@@ -12,7 +12,9 @@ import java.io.Serializable;
  *
  * <p>Contract: {@link #execute} never throws. The implementation reports a failure (the default logs
  * it) and returns {@code null}, so one rejected message cannot break a chat's conversation.
- * {@link #executeOrThrow} throws instead, so the reason reaches the caller.
+ * {@link #executeOrThrow} throws instead, so the reason reaches the caller. An implementation that
+ * {@link MessageSender} uses should override both and let Telegram's exception through: the default
+ * {@code executeOrThrow} can only say that there was no result.
  */
 public interface MessageExecutor {
     <T extends Serializable> T execute(PartialBotApiMethod<T> message);

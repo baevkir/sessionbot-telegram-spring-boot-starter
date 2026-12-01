@@ -31,6 +31,11 @@ public class ExecutorMessageSender implements MessageSender {
 
     public ExecutorMessageSender(MessageExecutor messageExecutor) {
         this.messageExecutor = messageExecutor;
+        if (inheritsExecuteOrThrow(messageExecutor)) {
+            log.warn("{} does not override executeOrThrow, so MessageSender cannot tell why a call failed: an edit "
+                + "that changes nothing or a delete of a message already gone fails instead of completing",
+                messageExecutor.getClass().getName());
+        }
     }
 
     @Override
@@ -101,11 +106,20 @@ public class ExecutorMessageSender implements MessageSender {
     private static <T> Mono<T> reported(Mono<T> call) {
         return call.doOnError(TelegramCallException.class, failure -> {
             if (failure.getErrorCode() == null) {
-                log.warn("{} ({})", failure.getMessage(), failure.getClass().getSimpleName(), failure);
+                log.warn("Telegram call got no answer", failure);
             } else {
                 log.warn("{} ({})", failure.getMessage(), failure.getClass().getSimpleName());
             }
         });
+    }
+
+    private static boolean inheritsExecuteOrThrow(MessageExecutor messageExecutor) {
+        try {
+            return messageExecutor.getClass().getMethod("executeOrThrow", PartialBotApiMethod.class)
+                .getDeclaringClass() == MessageExecutor.class;
+        } catch (NoSuchMethodException ex) {
+            return false;
+        }
     }
 
     private static List<List<Integer>> chunksOf(List<Integer> ids) {

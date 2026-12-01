@@ -8,8 +8,11 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -21,6 +24,7 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import reactor.test.StepVerifier;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -34,6 +38,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ExecutorMessageSenderTest {
 
     private static final String NOT_MODIFIED =
@@ -198,6 +203,52 @@ class ExecutorMessageSenderTest {
         sender.execute(edit);
 
         verifyNoInteractions(executor);
+    }
+
+    @DisplayName("a failure Telegram never answered is logged with its trace, its message once")
+    @Test
+    void aFailureWithoutAnAnswerIsLoggedOnce(CapturedOutput output) throws Exception {
+        doThrow(new TelegramApiException("timeout")).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
+
+        assertThat(output.getOut().split("sendmessage failed in chat 42", -1)).hasSize(2);
+        assertThat(output.getOut()).contains("at io.github.baevkir.sessionbot");
+    }
+
+    @DisplayName("an executor that does not override executeOrThrow is reported, since the reason of a failure is lost")
+    @Test
+    void anExecutorWithoutExecuteOrThrowIsReported(CapturedOutput output) {
+        MessageExecutor executeOnly = new MessageExecutor() {
+            @Override
+            public <T extends Serializable> T execute(PartialBotApiMethod<T> message) {
+                return null;
+            }
+        };
+
+        new ExecutorMessageSender(executeOnly);
+
+        assertThat(output.getOut()).contains(executeOnly.getClass().getName() + " does not override executeOrThrow");
+    }
+
+    @DisplayName("an executor that overrides executeOrThrow is not reported")
+    @Test
+    void anExecutorWithExecuteOrThrowIsNotReported(CapturedOutput output) {
+        MessageExecutor throwing = new MessageExecutor() {
+            @Override
+            public <T extends Serializable> T execute(PartialBotApiMethod<T> message) {
+                return null;
+            }
+
+            @Override
+            public <T extends Serializable> T executeOrThrow(PartialBotApiMethod<T> method) throws TelegramApiException {
+                throw new TelegramApiException("unused");
+            }
+        };
+
+        new ExecutorMessageSender(throwing);
+
+        assertThat(output.getOut()).doesNotContain(throwing.getClass().getName() + " does not override executeOrThrow");
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

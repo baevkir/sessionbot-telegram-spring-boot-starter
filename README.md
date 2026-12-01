@@ -354,6 +354,11 @@ chat id, Telegram's error code and description, and `retryAfter` for a 429. Two 
 Anything else (a network error, a 5xx, a 429) is a plain `TelegramCallException`: don't assume the
 message is gone. An edit that changes nothing ("message is not modified") and a delete of a message
 that is already gone complete normally. Each failure is logged once, so a caller need not log it.
+This relies on `MessageExecutor.executeOrThrow` letting Telegram's exception through. An app that
+declares its own `MessageExecutor` should override `executeOrThrow` as well as `execute`; with only
+`execute`, `MessageSender` learns nothing but "no result", so every failure is a plain
+`TelegramCallException` and an unchanged edit fails. The starter logs a warning at startup when that
+is the case.
 
 A command method may return any of these `Mono`s too, e.g. `return sender.send(card);`. A value a
 command returns that is not a Telegram method, such as the `Message` that `send` emits, is skipped,
