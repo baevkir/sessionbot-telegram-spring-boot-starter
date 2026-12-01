@@ -28,16 +28,24 @@ class InvocationResultResolver {
             return Mono.empty();
         }
         if (invocationResult instanceof Publisher) {
-            return Flux.from((Publisher<?>) invocationResult).map(this::resolveFlatType);
+            return Flux.from((Publisher<?>) invocationResult).filter(this::isMethod).map(this::asMethod);
         }
         if (invocationResult instanceof Collection) {
-            return Flux.fromIterable((Collection<?>)invocationResult).map(this::resolveFlatType);
+            return Flux.fromIterable((Collection<?>) invocationResult).filter(this::isMethod).map(this::asMethod);
         }
-        return Mono.fromSupplier(() -> resolveFlatType(invocationResult));
+        return isMethod(invocationResult) ? Mono.just(asMethod(invocationResult)) : Mono.empty();
     }
 
-    @SuppressWarnings("unchecked")
-    private <T extends PartialBotApiMethod<?>> T resolveFlatType(Object value) {
-        return (T) value;
+    /** A value that is not a Telegram method, such as the Message a MessageSender.send emits, is skipped. */
+    private boolean isMethod(Object value) {
+        if (value instanceof PartialBotApiMethod) {
+            return true;
+        }
+        log.debug("Skipping a command result that is not a Telegram method: {}", value.getClass().getName());
+        return false;
+    }
+
+    private PartialBotApiMethod<?> asMethod(Object value) {
+        return (PartialBotApiMethod<?>) value;
     }
 }

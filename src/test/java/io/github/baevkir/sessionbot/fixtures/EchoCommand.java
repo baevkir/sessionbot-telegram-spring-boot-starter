@@ -2,12 +2,15 @@ package io.github.baevkir.sessionbot.fixtures;
 
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.DynamicParameters;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import reactor.core.publisher.Mono;
 
 @BotCommand(value = "echo", description = "Echo fixture")
 public class EchoCommand {
@@ -50,5 +53,15 @@ public class EchoCommand {
     @CommandMethod(arguments = "ctx")
     public SendMessage ctx(CommandContext context) {
         return SendMessage.builder().chatId(context.getChatId()).text("ctx:" + context.getCommand()).build();
+    }
+
+    @CommandMethod(arguments = "sent")
+    public Mono<Message> sent() {
+        return Mono.just(Fixtures.message(Fixtures.CHAT_ID, 500, "sent"));
+    }
+
+    @CommandMethod(arguments = "sentAfter&{word}")
+    public Mono<Message> sentAfter(@Parameter("word") String word) {
+        return Mono.just(Fixtures.message(Fixtures.CHAT_ID, 501, word));
     }
 }

@@ -191,6 +191,20 @@ class CommandsDispatcherTest {
     }
 
     @Nested
+    @DisplayName("results that are not Telegram methods")
+    class NonMethodResults {
+
+        @Test
+        @DisplayName("a command returning the Message a send emits completes without an error")
+        void aReturnedMessageIsSkipped() {
+            var result = echoDispatcher.invoke(ctx("/echo?sent"));
+
+            assertThat(result.hasErrors()).isFalse();
+            StepVerifier.create(result.getInvocation()).verifyComplete();
+        }
+    }
+
+    @Nested
     @DisplayName("invocation errors route to BotCommandException")
     class ErrorRouting {
 

@@ -355,6 +355,10 @@ Anything else (a network error, a 5xx, a 429) is a plain `TelegramCallException`
 message is gone. An edit that changes nothing ("message is not modified") and a delete of a message
 that is already gone complete normally. Each failure is logged once, so a caller need not log it.
 
+A command method may return any of these `Mono`s too, e.g. `return sender.send(card);`. A value a
+command returns that is not a Telegram method, such as the `Message` that `send` emits, is skipped,
+and the command completes as usual.
+
 Every `Mono` is cold: nothing is sent until it is subscribed. There is no timeout beyond the HTTP
 client's own; a `.timeout(...)` added by the caller does not cancel a request that may still land.
 

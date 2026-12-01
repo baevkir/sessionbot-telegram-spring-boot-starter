@@ -17,6 +17,13 @@
   `null`, so its reason reaches the caller. Existing implementations compile and behave as before; the
   default implementation's `execute` logs and returns `null` exactly as it did.
 
+### Changed
+
+- **A command may return what `MessageSender` emits.** A value a command method returns that is not a
+  Telegram method (the `Message` of `send`, a `Boolean`, a list) is skipped and logged at `DEBUG`; the
+  methods around it are executed in order and the command completes and cleans up as usual. It used
+  to fail the command with a `ClassCastException` after the message had been sent.
+
 ## 0.2.0 — 2026-12-01
 
 ### Added
