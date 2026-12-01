@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in the starter does not work as documented
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Starter version
+      description: The version or tag you depend on.
+      placeholder: v0.2.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Java and Spring Boot versions
+      placeholder: Java 25, Spring Boot 4.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: The smallest command class and configuration that show the problem, and the messages or button taps that trigger it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log output or a stack trace. Remove your bot token first.
+      render: text

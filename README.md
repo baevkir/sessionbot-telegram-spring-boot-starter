@@ -356,6 +356,24 @@ also covers subclasses of its exception type, and the most specific one wins.
 A `CommandGuard` is not one of these beans — it is resolved by the type named in `@Guarded`, so it
 only needs to exist, under any bean name.
 
+## Releases & support
+
+- **Rhythm.** A minor release every 4–6 weeks. What is planned is in the
+  [milestones](https://github.com/baevkir/sessionbot-telegram-spring-boot-starter/milestones), every
+  change is in [CHANGELOG.md](CHANGELOG.md), and every release has its notes on the
+  [Releases](https://github.com/baevkir/sessionbot-telegram-spring-boot-starter/releases) page.
+- **Versions.** The project follows [semantic versioning](https://semver.org). Before 1.0 a minor
+  release may still change the public API; each such change is listed under "Breaking changes and
+  migration" in the CHANGELOG. Anything under `io.github.baevkir.sessionbot.internal` may change in
+  any release.
+- **Fixes** go into the latest release only: in the next minor release, or in a patch release when a
+  bug breaks running bots.
+- **Platform.** Each release supports the Java and Spring Boot versions under
+  [Requirements](#requirements), today Java 25 and Spring Boot 4.1.
+- **Contact.** Questions, bugs and ideas go to
+  [GitHub issues](https://github.com/baevkir/sessionbot-telegram-spring-boot-starter/issues). Report a
+  vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
