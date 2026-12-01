@@ -63,7 +63,7 @@ public class OrderCommand {
 - `CommandsDispatcher` reflects over `@CommandMethod` methods. `MethodMatcher` scores each method's `arguments` template against the context's accumulated answers; literal segments must match, `{placeholder}` segments bind by name. Highest score wins (see `MethodMatcher.getMatchingScore`).
 - For each `@Parameter` the dispatcher either pulls the bound answer (JSON-converted via Jackson to the parameter type) or, if missing and required, calls a **ParameterRenderer** to prompt the user and suspends the command in `progress` state.
 - Method params can also be auto-injected by type+name without `@Parameter`: `UpdateWrapper command`/`update`, `Update update`, `User from`, `String chatId`, `DynamicParameters`, `CommandContext`.
-- Method return values are normalized by `InvocationResultResolver` into a `Publisher<? extends PartialBotApiMethod<?>>` (a raw `PartialBotApiMethod`, a `Collection` of them, or a `Publisher` are all accepted).
+- Method return values are normalized by `InvocationResultResolver` into a `Publisher<? extends PartialBotApiMethod<?>>` (a raw `PartialBotApiMethod`, a `Collection` of them, or a `Publisher` are all accepted); elements that are not a `PartialBotApiMethod` (e.g. the `Message` a `MessageSender.send` emits) are skipped.
 - `@BotCommand` beans are adapted to the internal `RegisteredCommand` interface by `DispatcherBotCommand`, whose `process(ConversationState conversation)` returns `Publisher<? extends PartialBotApiMethod<?>>`.
 
 ## Wire format (callback data) — `MessageDescriptor` / `CommandBuilder`
@@ -86,6 +86,10 @@ Commands and inline-button callbacks are encoded as strings, parsed by `MessageD
 `ParameterRenderer.render(ParameterRequest) → Publisher<? extends PartialBotApiMethod<?>>` produces the message that asks the user for a value. There is no factory/hierarchy: `CommandsDispatcher` resolves the renderer straight from the `ApplicationContext` — by `@Rendering(type = ...)` if given, else by `@Rendering(name = ...)` (default `"defaultParameterRenderer"`).
 
 Built-ins: `TextParameterRenderer`, `DateParameterRenderer`, `TimeParameterRenderer`, `BooleanParameterRenderer`, and `CompositeParameterRenderer` (the `defaultParameterRenderer` bean, which dispatches on the parameter's Java type). Select a renderer on a parameter via `@Parameter(rendering = @Rendering(name = "...", type = ..., options = {...}))`. A custom renderer is just another `ParameterRenderer` bean, referenced by name or type the same way.
+
+## Sending from app code
+
+`MessageSender` (default `ExecutorMessageSender`, over `MessageExecutor.executeOrThrow`) is the reactive way for app code to send, edit and delete; its cold `Mono`s fail with a `TelegramCallException`, or `MessageUnavailableException` / `ChatUnavailableException`, as `TelegramCallClassifier` reads Telegram's answer, and an unchanged edit or an already-deleted message completes.
 
 ## Auth & errors
 

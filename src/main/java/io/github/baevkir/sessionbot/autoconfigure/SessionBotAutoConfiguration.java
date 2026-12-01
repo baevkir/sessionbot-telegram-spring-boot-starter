@@ -10,6 +10,7 @@ import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.internal.SinkInboundUpdateBus;
 import io.github.baevkir.sessionbot.internal.SinkOutboundMessageBus;
@@ -28,6 +29,7 @@ import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.internal.ErrorHandlerFactory;
+import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.guard.GuardDeniedHandler;
 import io.github.baevkir.sessionbot.internal.HelpGuardDeniedHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
@@ -98,6 +100,12 @@ public class SessionBotAutoConfiguration {
     @ConditionalOnMissingBean
     public MessageExecutor messageExecutor(TelegramClient telegramClient, ErrorHandlerFactory errorHandler) {
         return new TelegramClientMessageExecutor(telegramClient, errorHandler);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public MessageSender messageSender(MessageExecutor messageExecutor) {
+        return new ExecutorMessageSender(messageExecutor);
     }
 
     @Bean

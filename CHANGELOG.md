@@ -2,6 +2,28 @@
 
 ## 0.3.0 — unreleased
 
+### Added
+
+- **`MessageSender`.** A bean that sends, edits and deletes from an app's own code and says what
+  happened: `send` (any method answering with a `Message`), `sendMediaGroup`, `edit`, `delete` (one
+  id, or many as `deleteMessages`, 100 per call) and `execute` for anything else. Each `Mono` is cold,
+  runs on `boundedElastic`, completes on success and fails with a `TelegramCallException` (the method,
+  its chat id, Telegram's error code and description, `retryAfter` for a 429), or with one of its
+  subtypes: `MessageUnavailableException` (the message is gone or can no longer be edited or deleted)
+  and `ChatUnavailableException` (the bot is blocked or removed, or the chat does not exist). An edit
+  that changes nothing and a delete of a message that is already gone complete normally. There is no
+  timeout beyond the HTTP client's. The bean is `@ConditionalOnMissingBean`.
+- **`MessageExecutor.executeOrThrow`.** A default method that throws a failure instead of returning
+  `null`, so its reason reaches the caller. Existing implementations compile and behave as before; the
+  default implementation's `execute` logs and returns `null` exactly as it did.
+
+### Changed
+
+- **A command may return what `MessageSender` emits.** A value a command method returns that is not a
+  Telegram method (the `Message` of `send`, a `Boolean`, a list) is skipped and logged at `DEBUG`; the
+  methods around it are executed in order and the command completes and cleans up as usual. It used
+  to fail the command with a `ClassCastException` after the message had been sent.
+
 ## 0.2.0 — 2026-12-01
 
 ### Added

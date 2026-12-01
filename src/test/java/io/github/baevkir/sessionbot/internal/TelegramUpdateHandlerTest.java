@@ -31,6 +31,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.objects.Contact;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
@@ -183,6 +184,32 @@ class TelegramUpdateHandlerTest {
         verify(telegramClient, atLeastOnce()).execute(executed.capture());
         assertThat(executed.getAllValues())
             .anyMatch(m -> m instanceof SendMessage && "buy:book".equals(((SendMessage) m).getText()));
+    }
+
+    @DisplayName("a command returning the Message a send emits sends no error reply")
+    @Test
+    void aCommandReturningAMessageSendsNoErrorReply() {
+        var handler = handler(ALLOW);
+        var updates = Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/echo?sent")));
+
+        StepVerifier.create(handler.handleUpdates(updates).filter(SendMessage.class::isInstance))
+            .verifyComplete();
+    }
+
+    @DisplayName("a command returning a Message after a prompt still cleans the prompt up")
+    @Test
+    void aCommandReturningAMessageCleansUpItsPrompt() {
+        var handler = handler(ALLOW);
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/echo?sentAfter")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 101, "hi")));
+
+        StepVerifier.create(handler.handleUpdates(updates).collectList())
+            .assertNext(sent -> {
+                assertThat(sent).filteredOn(SendMessage.class::isInstance).hasSize(1);
+                assertThat(sent).filteredOn(DeleteMessage.class::isInstance).isNotEmpty();
+            })
+            .verifyComplete();
     }
 
     @DisplayName("non-command answer appends to the in-progress context and completes it")

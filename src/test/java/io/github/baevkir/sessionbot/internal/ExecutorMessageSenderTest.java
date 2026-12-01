@@ -1,0 +1,265 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.MessageUnavailableException;
+import io.github.baevkir.sessionbot.TelegramCallException;
+import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessages;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.ApiResponse;
+import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
+import reactor.test.StepVerifier;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+@ExtendWith(OutputCaptureExtension.class)
+class ExecutorMessageSenderTest {
+
+    private static final String NOT_MODIFIED =
+        "Bad Request: message is not modified: specified new message content and reply markup are exactly the same";
+
+    private final SendMessage card = SendMessage.builder().chatId("42").text("card").build();
+    private final EditMessageText edit = EditMessageText.builder().chatId("42").messageId(7).text("x").build();
+
+    private MessageExecutor executor;
+    private MessageSender sender;
+
+    @BeforeEach
+    void setUp() {
+        executor = Mockito.mock(MessageExecutor.class);
+        sender = new ExecutorMessageSender(executor);
+    }
+
+    @DisplayName("send yields the message Telegram sent")
+    @Test
+    void sendYieldsTheMessage() throws Exception {
+        var sent = Fixtures.message(42, 500, "card");
+        doReturn(sent).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.send(card)).expectNext(sent).verifyComplete();
+    }
+
+    @DisplayName("sendMediaGroup yields every message of the album in order")
+    @Test
+    void sendMediaGroupYieldsEveryMessageInOrder() throws Exception {
+        var album = new ArrayList<>(List.of(Fixtures.message(42, 1, "a"), Fixtures.message(42, 2, "b")));
+        doReturn(album).when(executor).executeOrThrow(any());
+        var group = SendMediaGroup.builder().chatId("42")
+            .medias(List.of(new InputMediaPhoto("photo-a"), new InputMediaPhoto("photo-b"))).build();
+
+        StepVerifier.create(sender.sendMediaGroup(group)).expectNext(album).verifyComplete();
+    }
+
+    @DisplayName("an edit that changes nothing completes")
+    @Test
+    void editCompletesWhenNothingChanged() throws Exception {
+        doThrow(answer(400, NOT_MODIFIED)).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.edit(edit)).verifyComplete();
+    }
+
+    @DisplayName("an edit of a message that is gone fails with MessageUnavailableException")
+    @Test
+    void editFailsWhenTheMessageIsGone() throws Exception {
+        doThrow(answer(400, "Bad Request: message to edit not found")).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.edit(edit))
+            .expectErrorSatisfies(error -> {
+                assertThat(error).isExactlyInstanceOf(MessageUnavailableException.class);
+                assertThat(((TelegramCallException) error).getChatId()).isEqualTo("42");
+            })
+            .verify();
+    }
+
+    @DisplayName("deleting a message that is already gone completes")
+    @Test
+    void deleteCompletesWhenAlreadyGone() throws Exception {
+        doThrow(answer(400, "Bad Request: message to delete not found")).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.delete("42", 7)).verifyComplete();
+    }
+
+    @DisplayName("deleting a null id completes without a call")
+    @Test
+    void deleteOfANullIdMakesNoCall() {
+        StepVerifier.create(sender.delete("42", (Integer) null)).verifyComplete();
+
+        verifyNoInteractions(executor);
+    }
+
+    @DisplayName("deleting no ids completes without a call")
+    @Test
+    void deleteOfNoIdsMakesNoCall() {
+        StepVerifier.create(sender.delete("42", List.of())).verifyComplete();
+        StepVerifier.create(sender.delete("42", Arrays.asList(null, null))).verifyComplete();
+
+        verifyNoInteractions(executor);
+    }
+
+    @DisplayName("deleting many ids sends deleteMessages in chunks of a hundred, in order")
+    @Test
+    void deleteSendsChunksOfAHundredInOrder() throws Exception {
+        doReturn(Boolean.TRUE).when(executor).executeOrThrow(any());
+        var ids = IntStream.rangeClosed(1, 250).boxed().toList();
+
+        StepVerifier.create(sender.delete("42", ids)).verifyComplete();
+
+        var chunks = deleteCalls(3);
+        assertThat(chunks).extracting(chunk -> chunk.getMessageIds().size()).containsExactly(100, 100, 50);
+        assertThat(chunks.getFirst().getMessageIds()).isEqualTo(IntStream.rangeClosed(1, 100).boxed().toList());
+        assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.getChatId()).isEqualTo("42"));
+    }
+
+    @DisplayName("deleting many ids drops nulls and sends each id once")
+    @Test
+    void deleteDropsNullsAndRepeats() throws Exception {
+        doReturn(Boolean.TRUE).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.delete("42", Arrays.asList(5, null, 5, 6))).verifyComplete();
+
+        assertThat(deleteCalls(1).getFirst().getMessageIds()).containsExactly(5, 6);
+    }
+
+    @DisplayName("deleting many ids stops at the first chunk that fails")
+    @Test
+    void deleteStopsAtTheFirstFailingChunk() throws Exception {
+        doReturn(Boolean.TRUE).doThrow(new TelegramApiException("timeout")).when(executor).executeOrThrow(any());
+        var ids = IntStream.rangeClosed(1, 250).boxed().toList();
+
+        StepVerifier.create(sender.delete("42", ids))
+            .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class))
+            .verify();
+
+        verify(executor, times(2)).executeOrThrow(any());
+    }
+
+    @DisplayName("execute does not treat an unchanged edit as a success")
+    @Test
+    void executeDoesNotRemapNothingChanged() throws Exception {
+        doThrow(answer(400, NOT_MODIFIED)).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.execute(edit))
+            .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class))
+            .verify();
+    }
+
+    @DisplayName("a call that returns no result is a failure, never a success")
+    @Test
+    void aNullResultIsAFailure() {
+        StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
+        StepVerifier.create(sender.edit(edit)).expectError(TelegramCallException.class).verify();
+        StepVerifier.create(sender.delete("42", 7)).expectError(TelegramCallException.class).verify();
+    }
+
+    @DisplayName("an exception that is not Telegram's arrives as an error of the Mono")
+    @Test
+    void aForeignExceptionArrivesAsAnError() throws Exception {
+        var boom = new IllegalStateException("boom");
+        doThrow(boom).when(executor).executeOrThrow(any());
+
+        var sending = sender.send(card);
+
+        StepVerifier.create(sending)
+            .expectErrorSatisfies(error -> {
+                assertThat(error).isExactlyInstanceOf(TelegramCallException.class);
+                assertThat(error.getCause()).isSameAs(boom);
+            })
+            .verify();
+    }
+
+    @DisplayName("nothing is sent until the Mono is subscribed")
+    @Test
+    void nothingIsCalledBeforeSubscription() {
+        sender.send(card);
+        sender.edit(edit);
+        sender.delete("42", 7);
+        sender.delete("42", List.of(1, 2));
+        sender.execute(edit);
+
+        verifyNoInteractions(executor);
+    }
+
+    @DisplayName("a failure Telegram never answered is logged with its trace, its message once")
+    @Test
+    void aFailureWithoutAnAnswerIsLoggedOnce(CapturedOutput output) throws Exception {
+        doThrow(new TelegramApiException("timeout")).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
+
+        assertThat(output.getOut().split("sendmessage failed in chat 42", -1)).hasSize(2);
+        assertThat(output.getOut()).contains("at io.github.baevkir.sessionbot");
+    }
+
+    @DisplayName("an executor that does not override executeOrThrow is reported, since the reason of a failure is lost")
+    @Test
+    void anExecutorWithoutExecuteOrThrowIsReported(CapturedOutput output) {
+        MessageExecutor executeOnly = new MessageExecutor() {
+            @Override
+            public <T extends Serializable> T execute(PartialBotApiMethod<T> message) {
+                return null;
+            }
+        };
+
+        new ExecutorMessageSender(executeOnly);
+
+        assertThat(output.getOut()).contains(executeOnly.getClass().getName() + " does not override executeOrThrow");
+    }
+
+    @DisplayName("an executor that overrides executeOrThrow is not reported")
+    @Test
+    void anExecutorWithExecuteOrThrowIsNotReported(CapturedOutput output) {
+        MessageExecutor throwing = new MessageExecutor() {
+            @Override
+            public <T extends Serializable> T execute(PartialBotApiMethod<T> message) {
+                return null;
+            }
+
+            @Override
+            public <T extends Serializable> T executeOrThrow(PartialBotApiMethod<T> method) throws TelegramApiException {
+                throw new TelegramApiException("unused");
+            }
+        };
+
+        new ExecutorMessageSender(throwing);
+
+        assertThat(output.getOut()).doesNotContain(throwing.getClass().getName() + " does not override executeOrThrow");
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private List<DeleteMessages> deleteCalls(int expected) throws Exception {
+        ArgumentCaptor<PartialBotApiMethod> calls = ArgumentCaptor.forClass(PartialBotApiMethod.class);
+        verify(executor, times(expected)).executeOrThrow(calls.capture());
+        return calls.getAllValues().stream().map(DeleteMessages.class::cast).toList();
+    }
+
+    private static TelegramApiRequestException answer(int code, String description) {
+        var response = ApiResponse.builder().ok(false).errorCode(code).errorDescription(description).build();
+        return new TelegramApiRequestException("Error executing", response);
+    }
+}
