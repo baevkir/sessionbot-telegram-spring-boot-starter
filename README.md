@@ -1,5 +1,6 @@
 # sessionbot-telegram-spring-boot-starter
 
+[![CI](https://github.com/baevkir/sessionbot-telegram-spring-boot-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/baevkir/sessionbot-telegram-spring-boot-starter/actions/workflows/ci.yml)
 [![JitPack](https://jitpack.io/v/baevkir/sessionbot-telegram-spring-boot-starter.svg)](https://jitpack.io/#baevkir/sessionbot-telegram-spring-boot-starter)
 
 A Spring Boot auto-configuration starter for building Telegram bots whose commands behave like
