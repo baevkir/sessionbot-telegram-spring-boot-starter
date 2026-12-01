@@ -1,0 +1,118 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.TelegramCallException;
+import lombok.extern.slf4j.Slf4j;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessages;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Predicate;
+
+/** The default {@link MessageSender}, over {@link MessageExecutor#executeOrThrow}. */
+@Slf4j
+public class ExecutorMessageSender implements MessageSender {
+
+    private static final int DELETE_CHUNK = 100;
+
+    private final MessageExecutor messageExecutor;
+
+    public ExecutorMessageSender(MessageExecutor messageExecutor) {
+        this.messageExecutor = messageExecutor;
+    }
+
+    @Override
+    public Mono<Message> send(PartialBotApiMethod<Message> method) {
+        return reported(call(method, TelegramCallClassifier.chatIdOf(method)));
+    }
+
+    @Override
+    public Mono<List<Message>> sendMediaGroup(SendMediaGroup group) {
+        return reported(call(group, group.getChatId())).map(messages -> messages);
+    }
+
+    @Override
+    public Mono<Void> edit(PartialBotApiMethod<? extends Serializable> edit) {
+        return reported(done(call(edit, TelegramCallClassifier.chatIdOf(edit)), TelegramCallClassifier::isNotModified));
+    }
+
+    @Override
+    public Mono<Void> delete(String chatId, Integer messageId) {
+        if (messageId == null) {
+            return Mono.empty();
+        }
+        var delete = DeleteMessage.builder().chatId(chatId).messageId(messageId).build();
+        return reported(done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted));
+    }
+
+    @Override
+    public Mono<Void> delete(String chatId, Collection<Integer> messageIds) {
+        List<Integer> ids = messageIds.stream().filter(Objects::nonNull).distinct().toList();
+        return Flux.fromIterable(chunksOf(ids))
+            .concatMap(chunk -> {
+                var delete = DeleteMessages.builder().chatId(chatId).messageIds(chunk).build();
+                return reported(done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted));
+            })
+            .then();
+    }
+
+    @Override
+    public <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method) {
+        return reported(call(method, TelegramCallClassifier.chatIdOf(method)));
+    }
+
+    /** The call, cold and off the caller's thread; any failure, including no result, is classified. */
+    private <T extends Serializable> Mono<T> call(PartialBotApiMethod<T> method, String chatId) {
+        return Mono.fromCallable(() -> {
+                T result = messageExecutor.executeOrThrow(method);
+                if (result == null) {
+                    throw new TelegramApiException("No result for " + method.getMethod());
+                }
+                return result;
+            })
+            .subscribeOn(Schedulers.boundedElastic())
+            .onErrorMap(error -> TelegramCallClassifier.classify(method, chatId, error));
+    }
+
+    /** Completes on success and on a failure that means the work is already done. */
+    private static Mono<Void> done(Mono<?> call, Predicate<TelegramCallException> alreadyDone) {
+        return call.then().onErrorResume(TelegramCallException.class, failure -> {
+            if (!alreadyDone.test(failure)) {
+                return Mono.error(failure);
+            }
+            log.debug("Telegram {}: treated as done", failure.getMessage());
+            return Mono.empty();
+        });
+    }
+
+    /** Logs a failure that reaches the caller, once. */
+    private static <T> Mono<T> reported(Mono<T> call) {
+        return call.doOnError(TelegramCallException.class, failure -> {
+            if (failure.getErrorCode() == null) {
+                log.warn("{} ({})", failure.getMessage(), failure.getClass().getSimpleName(), failure);
+            } else {
+                log.warn("{} ({})", failure.getMessage(), failure.getClass().getSimpleName());
+            }
+        });
+    }
+
+    private static List<List<Integer>> chunksOf(List<Integer> ids) {
+        List<List<Integer>> chunks = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i += DELETE_CHUNK) {
+            chunks.add(List.copyOf(ids.subList(i, Math.min(i + DELETE_CHUNK, ids.size()))));
+        }
+        return chunks;
+    }
+}

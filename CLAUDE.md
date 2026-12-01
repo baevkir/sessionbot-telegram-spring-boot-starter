@@ -87,6 +87,10 @@ Commands and inline-button callbacks are encoded as strings, parsed by `MessageD
 
 Built-ins: `TextParameterRenderer`, `DateParameterRenderer`, `TimeParameterRenderer`, `BooleanParameterRenderer`, and `CompositeParameterRenderer` (the `defaultParameterRenderer` bean, which dispatches on the parameter's Java type). Select a renderer on a parameter via `@Parameter(rendering = @Rendering(name = "...", type = ..., options = {...}))`. A custom renderer is just another `ParameterRenderer` bean, referenced by name or type the same way.
 
+## Sending from app code
+
+`MessageSender` (default `ExecutorMessageSender`, over `MessageExecutor.executeOrThrow`) is the reactive way for app code to send, edit and delete; its cold `Mono`s fail with a `TelegramCallException`, or `MessageUnavailableException` / `ChatUnavailableException`, as `TelegramCallClassifier` reads Telegram's answer, and an unchanged edit or an already-deleted message completes.
+
 ## Auth & errors
 
 - `AuthInterceptor.intercept(context) → Mono<Boolean>` gates every command (default bean allows all). Return `false` → `BotAuthException`.

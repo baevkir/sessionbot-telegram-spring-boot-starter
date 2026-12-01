@@ -3,6 +3,8 @@ package io.github.baevkir.sessionbot.autoconfigure;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.FileDownloader;
+import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
@@ -82,6 +84,25 @@ class SessionBotAutoConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(AuthInterceptor.class);
             assertThat(context.getBean(AuthInterceptor.class)).isSameAs(custom);
+        });
+    }
+
+    @Test
+    void registersAMessageSender() {
+        activeRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(MessageSender.class);
+            assertThat(context.getBean(MessageSender.class)).isInstanceOf(ExecutorMessageSender.class);
+        });
+    }
+
+    @Test
+    void aMessageSenderOfTheAppWins() {
+        MessageSender appSender = Mockito.mock(MessageSender.class);
+        activeRunner.withBean(MessageSender.class, () -> appSender).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(MessageSender.class);
+            assertThat(context.getBean(MessageSender.class)).isSameAs(appSender);
         });
     }
 

@@ -317,6 +317,47 @@ member who opened it, not whoever answers. A guarded multi-step command is there
 groups yet** — any group member can continue (and complete) a conversation another member started
 under the permissions of whoever opened it.
 
+## Sending from your own code
+
+A command's reply is whatever its method returns. Code outside that reply (a scheduler, a notifier, a
+card a command keeps editing) sends through the `MessageSender` bean, which says what happened:
+
+```java
+// the id of a card to edit later; a failure must not fail the write that triggered it
+sender.send(card).map(Message::getMessageId).onErrorComplete()
+
+// edit the card, or send a fresh one when it is gone
+sender.edit(update)
+      .onErrorResume(MessageUnavailableException.class, ex -> sender.send(fresh).then())
+
+// tidy up; whatever is already gone is fine
+sender.delete(chatId, promptIds).onErrorComplete()
+
+// back off when Telegram answers 429
+sender.send(message).retryWhen(Retry.from(signals -> signals.concatMap(signal ->
+        signal.failure() instanceof TelegramCallException failure && failure.getRetryAfter() != null
+                ? Mono.delay(failure.getRetryAfter())
+                : Mono.<Long>error(signal.failure()))))
+```
+
+`send` takes any method that answers with a `Message` (text, photo, document, ...); `sendMediaGroup`
+sends an album; `edit` takes any edit method; `delete` takes one id or many (sent as `deleteMessages`,
+100 per call); `execute` takes anything else.
+
+A call completes on success and fails with a `TelegramCallException`, which carries the method, its
+chat id, Telegram's error code and description, and `retryAfter` for a 429. Two subtypes say more:
+
+- `MessageUnavailableException`: the message is gone or can no longer be edited or deleted, so
+  sending a fresh one is safe;
+- `ChatUnavailableException`: the bot is blocked or removed, or the chat does not exist.
+
+Anything else (a network error, a 5xx, a 429) is a plain `TelegramCallException`: don't assume the
+message is gone. An edit that changes nothing ("message is not modified") and a delete of a message
+that is already gone complete normally. Each failure is logged once, so a caller need not log it.
+
+Every `Mono` is cold: nothing is sent until it is subscribed. There is no timeout beyond the HTTP
+client's own; a `.timeout(...)` added by the caller does not cancel a request that may still land.
+
 ## Configuration reference
 
 | Property | Default | Description |
@@ -338,7 +379,8 @@ Nearly every bean `SessionBotAutoConfiguration` declares is `@ConditionalOnMissi
 consuming app overrides any of them by simply declaring its own bean of the same type — or, for the
 name-qualified ones below, the same bean name:
 
-- By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `MessageExecutor`, `FileDownloader`,
+- By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `MessageExecutor`, `MessageSender`,
+  `FileDownloader`,
   `OutboundMessageBus`, `GuardDeniedHandler`, `CommandMenuService`, `InboundUpdateBus`,
   `AuthInterceptor`, `LocaleProvider`, `BotLabels`. (`HelpCommand` and `CommandsFactory` are
   internal and no longer overridable beans; to change the reply to unknown or refused commands
