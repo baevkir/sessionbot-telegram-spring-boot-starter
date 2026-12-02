@@ -1,0 +1,78 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.i18n.BotLabels;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import reactor.core.publisher.Mono;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/** The default {@link EphemeralMessages}: sends through {@link MessageSender}, deletes through {@link EphemeralTimers}. */
+public class TimedEphemeralMessages implements EphemeralMessages {
+
+    private final MessageSender messageSender;
+    private final EphemeralTimers timers;
+    private final BotLabels labels;
+
+    public TimedEphemeralMessages(MessageSender messageSender, EphemeralTimers timers, BotLabels labels) {
+        this.messageSender = messageSender;
+        this.timers = timers;
+        this.labels = labels;
+    }
+
+    @Override
+    public Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl) {
+        requirePositive(ttl);
+        return messageSender.send(method)
+            .doOnNext(message -> timers.schedule(String.valueOf(message.getChatId()), message.getMessageId(), ttl));
+    }
+
+    @Override
+    public Mono<Message> sendClosable(SendMessage message, Duration ttl) {
+        requirePositive(ttl);
+        return Mono.defer(() -> {
+            if (message.getReplyMarkup() != null && !(message.getReplyMarkup() instanceof InlineKeyboardMarkup)) {
+                return Mono.error(new IllegalArgumentException(
+                    "A message with a " + message.getReplyMarkup().getClass().getSimpleName() + " cannot carry a close row"));
+            }
+            message.setReplyMarkup(withCloseRow((InlineKeyboardMarkup) message.getReplyMarkup()));
+            return send(message, ttl);
+        });
+    }
+
+    @Override
+    public InlineKeyboardRow closeRow() {
+        return new InlineKeyboardRow(InlineKeyboardButton.builder()
+            .text(labels.closeButton())
+            .callbackData(EphemeralTimers.CLOSE_DATA)
+            .build());
+    }
+
+    private static void requirePositive(Duration ttl) {
+        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+            throw new IllegalArgumentException("The TTL must be positive, was " + ttl);
+        }
+    }
+
+    /** A new keyboard with the rows of {@code keyboard} and a close row last, unless one is there already. */
+    private InlineKeyboardMarkup withCloseRow(InlineKeyboardMarkup keyboard) {
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        if (keyboard != null) {
+            keyboard.getKeyboard().forEach(row -> rows.add(new InlineKeyboardRow(row)));
+        }
+        boolean hasClose = rows.stream().flatMap(List::stream)
+            .anyMatch(button -> EphemeralTimers.CLOSE_DATA.equals(button.getCallbackData()));
+        if (!hasClose) {
+            rows.add(closeRow());
+        }
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+}

@@ -25,8 +25,10 @@ import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.Objects;
@@ -56,6 +58,7 @@ public class TelegramUpdateHandler {
     private final CommandsFactory commandsFactory;
     private final AuthInterceptor authInterceptor;
     private final MessageExecutor messageExecutor;
+    private final EphemeralTimers ephemeralTimers;
     private final List<DocumentHandler> documentHandlers;
     private final List<ContactHandler> contactHandlers;
     private final List<TextHandler> textHandlers;
@@ -142,6 +145,26 @@ public class TelegramUpdateHandler {
         List<ReplyHandler> replyHandlers,
         List<TextRouter> textRouters
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters,
+            new EphemeralTimers(new ExecutorMessageSender(messageExecutor), Schedulers.parallel()));
+    }
+
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        EphemeralTimers ephemeralTimers
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -154,6 +177,7 @@ public class TelegramUpdateHandler {
         this.botUsername = botUsername == null || !botUsername.startsWith("@") ? botUsername : botUsername.substring(1);
         this.replyHandlers = replyHandlers == null ? List.of() : List.copyOf(replyHandlers);
         this.textRouters = textRouters == null ? List.of() : List.copyOf(textRouters);
+        this.ephemeralTimers = Objects.requireNonNull(ephemeralTimers, "ephemeralTimers");
     }
 
     public Flux<PartialBotApiMethod<?>> handleUpdates(Flux<UpdateWrapper> updates) {
@@ -165,6 +189,10 @@ public class TelegramUpdateHandler {
             return updates
                 .filter(this::addressedToThisBot)
                 .concatMap(update -> Mono.defer(() -> {
+                    if (isCloseTap(update)) {
+                        // the close button deletes its message and leaves the chat's conversation as it was
+                        return closeTapped(update).thenReturn(new DispatchOutcome(conversation.get(), List.of()));
+                    }
                     var context = fold(conversation.get(), update);
                     conversation.set(context);
                     return dispatch(context, conversation::set)
@@ -188,6 +216,32 @@ public class TelegramUpdateHandler {
             return ConversationState.forCommand(context.getCommandUpdate()).addUpdate(update);
         }
         return context.addUpdate(update);
+    }
+
+    private static boolean isCloseTap(UpdateWrapper update) {
+        var callback = update.getUpdate().getCallbackQuery();
+        return callback != null && EphemeralTimers.CLOSE_DATA.equals(callback.getData());
+    }
+
+    /**
+     * Closes the message the close button sat on. A readable message is closed only when its keyboard really holds a
+     * close button, since a client can send any callback data; an inaccessible one has no keyboard to check.
+     */
+    private Mono<Void> closeTapped(UpdateWrapper update) {
+        return Mono.justOrEmpty(update.getCallbackMessage())
+            .flatMap(tapped -> {
+                InlineKeyboardMarkup keyboard = tapped instanceof Message message ? message.getReplyMarkup() : null;
+                if (tapped instanceof Message && !holdsCloseButton(keyboard)) {
+                    log.debug("Ignoring a close request on message {} without a close button", tapped.getMessageId());
+                    return Mono.empty();
+                }
+                return ephemeralTimers.close(String.valueOf(tapped.getChatId()), tapped.getMessageId(), keyboard);
+            });
+    }
+
+    private static boolean holdsCloseButton(InlineKeyboardMarkup keyboard) {
+        return keyboard != null && keyboard.getKeyboard().stream().flatMap(List::stream)
+            .anyMatch(button -> EphemeralTimers.CLOSE_DATA.equals(button.getCallbackData()));
     }
 
     /** In a group, {@code /order@OtherBot} is meant for another bot: leave it alone. */
