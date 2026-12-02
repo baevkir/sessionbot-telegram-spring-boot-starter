@@ -70,6 +70,10 @@ public class MethodMatcher {
         return new MethodMatcher(methods);
     }
 
+    public Collection<MethodDescriptor> getMethods() {
+        return Collections.unmodifiableCollection(invokerMethods.values());
+    }
+
     public Optional<MethodDescriptor> getMatchingMethod(CommandContext commandContext) {
         var defaultMethod = invokerMethods.get("");
         var arguments = commandContext.getAnswers();

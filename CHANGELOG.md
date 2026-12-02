@@ -40,9 +40,19 @@
   `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` exist in an offline form that sends
   nothing, so a test no longer mocks them; a warning at startup says the bot is offline. An
   application's own beans win, as before.
+- **Choices.** A parameter's options can come from an `OptionsProvider` bean computed for the
+  conversation (`@Rendering(optionsProvider = ...)`), or from its enum type (the value as Jackson writes
+  it, the label `toString()`), besides `@Rendering(options = ...)`. With `@Rendering(onlyOptions = true)`
+  an answer that is not one of the options' values — typed, tapped or carried by the command — is
+  dropped with the answers after it and the parameter asked again with the new `param.notAnOption`
+  label. A provider that fails reaches the command error handlers. Both `options` and `optionsProvider`,
+  `onlyOptions` with no options, or a provider type with no bean fail startup.
 
 ### Changed
 
+- **Enum parameters are offered their constants** as buttons, and an answer that does not convert to a
+  constant is asked again instead of failing the command; any answer that converts is still accepted.
+- **Option buttons wrap**, three to a row, instead of sharing one row.
 - **The starter's sending beans exist without a token.** `MessageExecutor`, `MessageSender`,
   `EphemeralMessages`, `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` used to be absent
   without `sessionbot.telegram.token` and `bot-username`; they are now offline beans (see Added). Code

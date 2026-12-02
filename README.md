@@ -149,6 +149,49 @@ Only button presses are read as wire format. Text the user types while a command
 taken as one answer, verbatim — `Tom & Jerry` stays a single value — and a typed command such as
 `/order?buy` may carry answers but never the control parameters (`#...`) a button can.
 
+### Choices
+
+A parameter can offer options as buttons: listed on the annotation, taken from its enum type, or computed for
+this conversation by an `OptionsProvider` bean:
+
+```java
+@CommandMethod(arguments = "size&{size}")
+public SendMessage size(@Parameter(value = "size", rendering = @Rendering(options = {
+        @RenderingOption(value = "s", displayValue = "Small"),
+        @RenderingOption(value = "m", displayValue = "Medium")}, onlyOptions = true)) String size) { ... }
+
+@CommandMethod(arguments = "color&{color}")
+public SendMessage color(@Parameter("color") Color color) { ... }           // an enum offers its constants
+
+@CommandMethod(arguments = "plan&{plan}")
+public SendMessage plan(@Parameter(value = "plan",
+        rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan) { ... }
+
+@Component
+class PlanOptions implements OptionsProvider {
+    public Publisher<ParameterOption> options(CommandContext context) {
+        return plans.of(context.getUser().getId()).map(plan -> new ParameterOption(plan.code(), plan.name()));
+    }
+}
+```
+
+An option's value is what its button sends back, so keep it short (callback data is capped at 64
+bytes); its label may be a `{key}` from your messages. An enum constant's value is what Jackson writes for
+it (its name, unless `@JsonProperty` or `@JsonValue` says otherwise) and its label its `toString()`. The
+buttons wrap three to a row.
+
+Options are suggestions: the person may still type something else. With `onlyOptions = true` any other
+answer — typed, tapped or carried by the command itself — is dropped and the parameter asked again,
+saying to choose one of the options. An enum parameter accepts any answer that converts to one of its
+constants and asks again otherwise.
+
+A provider is called when the parameter is asked for and, with `onlyOptions`, on every later step of the
+conversation, so keep it cheap; if its options change, an answer no longer among them is asked again. A
+provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
+return at least one, or give the parameter a renderer of its own, which receives the empty list and can
+say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no options, or a provider type
+with no bean fails startup.
+
 ### The conversation: `CommandContext`
 
 A command method, guard, handler or renderer can take a `CommandContext` — a read-only view of the

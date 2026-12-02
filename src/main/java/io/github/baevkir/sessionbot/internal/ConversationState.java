@@ -133,6 +133,15 @@ public final class ConversationState implements CommandContext {
         return this;
     }
 
+    /** Commits the pending answers, then drops the answer at {@code index} and the ones after it, so they are asked again. */
+    public ConversationState dropAnswersFrom(int index) {
+        commitPendingAnswers(false);
+        while (answers.size() > index) {
+            answers.removeLast();
+        }
+        return this;
+    }
+
     public ConversationState addUpdate(UpdateWrapper update) {
         Assert.isTrue(!update.isCommand(), "Command should create new context");
         updates.add(update);

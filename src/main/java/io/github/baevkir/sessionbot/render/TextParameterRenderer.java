@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 import static org.springframework.util.CollectionUtils.isEmpty;
 
 public class TextParameterRenderer implements ParameterRenderer {
+    private static final int OPTIONS_PER_ROW = 3;
+
     private final BotLabels labels;
 
     public TextParameterRenderer(BotLabels labels) {
@@ -34,16 +36,15 @@ public class TextParameterRenderer implements ParameterRenderer {
 
             List<InlineKeyboardRow> rowsInline = new ArrayList<>();
             if (!isEmpty(parameterRequest.getOptions())) {
-                InlineKeyboardRow rowInline = parameterRequest.getOptions().stream()
-                    .map(option ->
-                        InlineKeyboardButton.builder()
+                var options = parameterRequest.getOptions();
+                for (int i = 0; i < options.size(); i += OPTIONS_PER_ROW) {
+                    rowsInline.add(options.subList(i, Math.min(i + OPTIONS_PER_ROW, options.size())).stream()
+                        .map(option -> InlineKeyboardButton.builder()
                             .text(labels.resolve(option.label(), parameterRequest.getContext()))
                             .callbackData(CommandBuilder.create().addAnswer(option.value()).build())
-                            .build()
-                    )
-                    .collect(Collectors.toCollection(InlineKeyboardRow::new));
-
-                rowsInline.add(rowInline);
+                            .build())
+                        .collect(Collectors.toCollection(InlineKeyboardRow::new)));
+                }
             }
             if (!parameterRequest.isRequired()) {
                 rowsInline.add(

@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.render.OptionsProvider;
 import io.github.baevkir.sessionbot.render.ParameterOption;
 import io.github.baevkir.sessionbot.annotation.RenderingOption;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
@@ -26,6 +27,9 @@ public class ParameterDescriptor {
     private String renderer;
     private Class<? extends ParameterRenderer> rendererType;
     private List<ParameterOption> options;
+    /** {@code null} when the options do not come from a provider. */
+    private Class<? extends OptionsProvider> optionsProvider;
+    private boolean onlyOptions;
 
     public static ParameterDescriptorBuilder handleParameter(Parameter parameter) {
         var builder = ParameterDescriptor.builder()
@@ -43,7 +47,10 @@ public class ParameterDescriptor {
                 .required(parameterAnnotation.required())
                 .renderer(parameterAnnotation.rendering().name())
                 .rendererType(parameterAnnotation.rendering().type())
-                .options(getRenderingOptions(parameterAnnotation.rendering().options()));
+                .options(getRenderingOptions(parameterAnnotation.rendering().options()))
+                .optionsProvider(parameterAnnotation.rendering().optionsProvider() == OptionsProvider.class
+                    ? null : parameterAnnotation.rendering().optionsProvider())
+                .onlyOptions(parameterAnnotation.rendering().onlyOptions());
 
         } else {
             builder.annotated(false)

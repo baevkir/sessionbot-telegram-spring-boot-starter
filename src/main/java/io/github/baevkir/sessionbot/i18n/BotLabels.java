@@ -43,6 +43,10 @@ public class BotLabels {
         return get("param.missing", ctx, field);
     }
 
+    public String notAnOption(CommandContext ctx, String field) {
+        return get("param.notAnOption", ctx, field);
+    }
+
     public String unsupportedOptions(CommandContext ctx, Object options, Object command) {
         return get("command.unsupportedOptions", ctx, options, command);
     }

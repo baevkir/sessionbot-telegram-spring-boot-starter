@@ -25,6 +25,7 @@ import org.springframework.util.ReflectionUtils;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
@@ -43,6 +44,7 @@ public class CommandsDispatcher {
     @Getter private final String commandDescription;
     @Getter private final boolean hidden;
     private final MethodMatcher methodMatcher;
+    private final ParameterOptions parameterOptions;
     private final ObjectMapper mapper;
     private final ApplicationContext applicationContext;
 
@@ -57,6 +59,7 @@ public class CommandsDispatcher {
         this.methodMatcher = MethodMatcher.create(command);
         mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
+        this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper);
         this.applicationContext = applicationContext;
     }
 
@@ -94,16 +97,8 @@ public class CommandsDispatcher {
                             args.add(null);
                         } else {
                             log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
-                            invocationResult.invocationArgument = getRenderer(parameter).render(
-                                ParameterRequest.builder()
-                                    .index(index)
-                                    .text(labels().missingParameter(context, TelegramHtml.escape(labels().resolve(parameter.getDisplayName(), context))))
-                                    .parameterType(parameter.getParameterType())
-                                    .required(parameter.isRequired())
-                                    .context(context)
-                                    .options(parameter.getOptions())
-                                    .build()
-                            );
+                            invocationResult.invocationArgument = prompt(parameter, index, context,
+                                labels().missingParameter(context, escapedDisplayName(parameter, context)));
                             return invocationResult;
                         }
                     }
@@ -158,6 +153,29 @@ public class CommandsDispatcher {
         return invocationResult;
     }
 
+    /** The first answer its parameter does not accept (see {@link ParameterOptions#accepts}); empty when there is none. */
+    public Mono<RejectedAnswer> rejectedAnswer(CommandContext context) {
+        var answers = context.getAnswers();
+        return Mono.justOrEmpty(methodMatcher.getMatchingMethod(context))
+            .flatMapMany(method -> Flux.fromIterable(method.getParameters())
+                .filter(parameter -> parameter.isAnnotated()
+                    && isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName()), parameter))
+                .map(parameter -> new RejectedAnswer(method.getPlaceholderIndexes().get(parameter.getName()), parameter))
+                .sort(Comparator.comparingInt(RejectedAnswer::index))
+                .concatMap(candidate -> parameterOptions.accepts(candidate.parameter(), answers.get(candidate.index()), context)
+                    .filter(accepted -> !accepted)
+                    .map(accepted -> candidate)))
+            .next();
+    }
+
+    /** Asks again for a parameter whose answer was not one of its options. */
+    public Publisher<? extends PartialBotApiMethod<?>> reask(CommandContext context, RejectedAnswer rejected) {
+        log.debug("Answer for '{}' of command '{}' is not one of its options, asking again",
+            rejected.parameter().getName(), commandId);
+        return prompt(rejected.parameter(), rejected.index(), context,
+            labels().notAnOption(context, escapedDisplayName(rejected.parameter(), context)));
+    }
+
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
         var argumentIndex = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
         Assert.notNull(
@@ -174,6 +192,34 @@ public class CommandsDispatcher {
                 });
         }
         return Optional.empty();
+    }
+
+    /** Asks for a parameter, offering its options. */
+    private Publisher<? extends PartialBotApiMethod<?>> prompt(ParameterDescriptor parameter, Integer index,
+                                                              CommandContext context, String text) {
+        var renderer = getRenderer(parameter);
+        return parameterOptions.of(parameter, context)
+            .<PartialBotApiMethod<?>>flatMapMany(options -> renderer.render(ParameterRequest.builder()
+                .index(index)
+                .text(text)
+                .parameterType(parameter.getParameterType())
+                .required(parameter.isRequired())
+                .context(context)
+                .options(options)
+                .build()));
+    }
+
+    /** Whether an answer is there to check; an optional parameter's skip (empty) or null marker is not. */
+    private static boolean isChecked(List<String> answers, Integer index, ParameterDescriptor parameter) {
+        if (index == null || index >= answers.size() || answers.get(index) == null) {
+            return false;
+        }
+        var answer = answers.get(index);
+        return parameter.isRequired() || !answer.isEmpty() && !CommandConstants.NULL_ANSWER.equals(answer);
+    }
+
+    private String escapedDisplayName(ParameterDescriptor parameter, CommandContext context) {
+        return TelegramHtml.escape(labels().resolve(parameter.getDisplayName(), context));
     }
 
     private BotLabels labels() {
@@ -225,4 +271,7 @@ public class CommandsDispatcher {
         }
     }
 
+    /** An answer at {@code index} that is not one of {@code parameter}'s options. */
+    public record RejectedAnswer(int index, ParameterDescriptor parameter) {
+    }
 }
