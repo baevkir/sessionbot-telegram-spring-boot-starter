@@ -129,6 +129,23 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void aClosingContextLooksUpNoLabel() {
+        var lookups = new java.util.concurrent.atomic.AtomicInteger();
+        var beforeClose = new java.util.concurrent.atomic.AtomicInteger();
+        io.github.baevkir.sessionbot.i18n.LocaleProvider counting = user -> {
+            lookups.incrementAndGet();
+            return java.util.Locale.ENGLISH;
+        };
+        activeRunner.withBean(io.github.baevkir.sessionbot.i18n.LocaleProvider.class, () -> counting)
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                beforeClose.set(lookups.get());
+            });
+
+        assertThat(lookups.get()).isEqualTo(beforeClose.get());
+    }
+
+    @Test
     void allowsDownstreamToOverrideDefaultParameterRenderer() {
         ParameterRenderer custom = request -> Mono.empty();
         activeRunner.withBean("defaultParameterRenderer", ParameterRenderer.class, () -> custom).run(context -> {

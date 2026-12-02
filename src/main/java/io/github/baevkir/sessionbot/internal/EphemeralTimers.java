@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageRe
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import reactor.core.Disposable;
+import reactor.core.Disposables;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
@@ -33,21 +34,28 @@ public class EphemeralTimers {
         this.scheduler = scheduler;
     }
 
-    /** Deletes the message after {@code ttl}; a failure is already logged by {@link MessageSender}. */
+    @PreDestroy
+    public void shutdown() {
+        pending.values().forEach(Disposable::dispose);
+        pending.clear();
+    }
+
+    /** Deletes the message after {@code ttl}, replacing an earlier delete of it; a failure is logged by {@link MessageSender}. */
     public void schedule(String chatId, Integer messageId, Duration ttl) {
         String key = keyOf(chatId, messageId);
-        Disposable handle = Mono.delay(ttl, scheduler)
+        // stored before the timer starts, so a delete that fires at once still finds and removes its own entry
+        Disposable.Swap handle = Disposables.swap();
+        Disposable earlier = pending.put(key, handle);
+        if (earlier != null) {
+            earlier.dispose();
+        }
+        handle.update(Mono.delay(ttl, scheduler)
             .then(Mono.defer(() -> {
-                pending.remove(key);
+                pending.remove(key, handle);
                 return messageSender.delete(chatId, messageId);
             }))
             .onErrorComplete()
-            .subscribe();
-        pending.put(key, handle);
-        if (handle.isDisposed()) {
-            // it fired before its handle was stored (a tiny TTL)
-            pending.remove(key, handle);
-        }
+            .subscribe());
     }
 
     public void cancel(String chatId, Integer messageId) {
@@ -59,26 +67,22 @@ public class EphemeralTimers {
 
     /**
      * Closes the message a close button sat on: deletes it, or, when Telegram refuses (a message over 48 hours
-     * old), removes the close button from {@code keyboard}, which is {@code null} when unknown. Always completes.
+     * old), removes the close button from {@code keyboard}; an unknown ({@code null}) keyboard is left alone, since
+     * nothing proves it had a close button. Always completes.
      */
     public Mono<Void> close(String chatId, Integer messageId, InlineKeyboardMarkup keyboard) {
         return Mono.defer(() -> {
                 cancel(chatId, messageId);
                 return messageSender.delete(chatId, messageId);
             })
-            .onErrorResume(MessageUnavailableException.class, refusal -> messageSender.edit(
-                EditMessageReplyMarkup.builder()
+            .onErrorResume(MessageUnavailableException.class, refusal -> keyboard == null
+                ? Mono.empty()
+                : messageSender.edit(EditMessageReplyMarkup.builder()
                     .chatId(chatId)
                     .messageId(messageId)
                     .replyMarkup(withoutClose(keyboard))
                     .build()))
             .onErrorComplete();
-    }
-
-    @PreDestroy
-    public void shutdown() {
-        pending.values().forEach(Disposable::dispose);
-        pending.clear();
     }
 
     /** How many deletes are still waiting; for tests. */
@@ -92,9 +96,6 @@ public class EphemeralTimers {
 
     /** The keyboard without its close buttons and the rows they leave empty; {@code null} when nothing is left. */
     private static InlineKeyboardMarkup withoutClose(InlineKeyboardMarkup keyboard) {
-        if (keyboard == null) {
-            return null;
-        }
         List<InlineKeyboardRow> rows = keyboard.getKeyboard().stream()
             .map(row -> new InlineKeyboardRow(row.stream()
                 .filter(button -> !CLOSE_DATA.equals(button.getCallbackData()))

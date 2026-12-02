@@ -86,6 +86,31 @@ class EphemeralTimersTest {
         assertThat(timers.pendingCount()).isZero();
     }
 
+    @DisplayName("a zero TTL whose delete is still in flight leaves no entry")
+    @Test
+    void anAsynchronousDeleteWithAZeroTtlLeavesNoEntry() {
+        when(sender.delete("42", 7)).thenReturn(Mono.never());
+
+        timers.schedule("42", 7, Duration.ZERO);
+        scheduler.advanceTime();
+
+        verify(sender).delete("42", 7);
+        assertThat(timers.pendingCount()).isZero();
+    }
+
+    @DisplayName("scheduling the same message again replaces its earlier delete")
+    @Test
+    void schedulingTheSameMessageAgainReplacesTheEarlierDelete() {
+        timers.schedule("42", 7, Duration.ofSeconds(5));
+        timers.schedule("42", 7, Duration.ofSeconds(10));
+
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+        verify(sender, never()).delete("42", 7);
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+        verify(sender, times(1)).delete("42", 7);
+        assertThat(timers.pendingCount()).isZero();
+    }
+
     @DisplayName("a delete that fails is completed quietly")
     @Test
     void aFailedDeleteIsCompletedQuietly() {
@@ -159,14 +184,14 @@ class EphemeralTimersTest {
         assertThat(editSent().getReplyMarkup()).isNull();
     }
 
-    @DisplayName("a close Telegram refuses with an unknown keyboard removes the keyboard")
+    @DisplayName("a close Telegram refuses with an unknown keyboard makes no edit, since nothing proves a close button")
     @Test
-    void aRefusedCloseWithAnUnknownKeyboardRemovesTheKeyboard() {
+    void aRefusedCloseWithAnUnknownKeyboardMakesNoEdit() {
         refuseTheDelete();
 
         StepVerifier.create(timers.close("42", 7, null)).verifyComplete();
 
-        assertThat(editSent().getReplyMarkup()).isNull();
+        verify(sender, never()).edit(any());
     }
 
     @DisplayName("any other failure of the delete makes no edit")

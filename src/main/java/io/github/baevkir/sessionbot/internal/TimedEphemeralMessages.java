@@ -51,7 +51,7 @@ public class TimedEphemeralMessages implements EphemeralMessages {
     @Override
     public InlineKeyboardRow closeRow() {
         return new InlineKeyboardRow(InlineKeyboardButton.builder()
-            .text(labels.close())
+            .text(labels.closeButton())
             .callbackData(EphemeralTimers.CLOSE_DATA)
             .build());
     }

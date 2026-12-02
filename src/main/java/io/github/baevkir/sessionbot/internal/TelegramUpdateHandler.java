@@ -25,6 +25,7 @@ import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -222,11 +223,25 @@ public class TelegramUpdateHandler {
         return callback != null && EphemeralTimers.CLOSE_DATA.equals(callback.getData());
     }
 
-    /** Closes the message the close button sat on; its keyboard is unknown when the message is inaccessible. */
+    /**
+     * Closes the message the close button sat on. A readable message is closed only when its keyboard really holds a
+     * close button, since a client can send any callback data; an inaccessible one has no keyboard to check.
+     */
     private Mono<Void> closeTapped(UpdateWrapper update) {
         return Mono.justOrEmpty(update.getCallbackMessage())
-            .flatMap(tapped -> ephemeralTimers.close(String.valueOf(tapped.getChatId()), tapped.getMessageId(),
-                tapped instanceof Message message ? message.getReplyMarkup() : null));
+            .flatMap(tapped -> {
+                InlineKeyboardMarkup keyboard = tapped instanceof Message message ? message.getReplyMarkup() : null;
+                if (tapped instanceof Message && !holdsCloseButton(keyboard)) {
+                    log.debug("Ignoring a close request on message {} without a close button", tapped.getMessageId());
+                    return Mono.empty();
+                }
+                return ephemeralTimers.close(String.valueOf(tapped.getChatId()), tapped.getMessageId(), keyboard);
+            });
+    }
+
+    private static boolean holdsCloseButton(InlineKeyboardMarkup keyboard) {
+        return keyboard != null && keyboard.getKeyboard().stream().flatMap(List::stream)
+            .anyMatch(button -> EphemeralTimers.CLOSE_DATA.equals(button.getCallbackData()));
     }
 
     /** In a group, {@code /order@OtherBot} is meant for another bot: leave it alone. */

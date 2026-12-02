@@ -33,6 +33,9 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.Contact;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
@@ -141,8 +144,13 @@ class TelegramUpdateHandlerTest {
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, replyHandlers);
     }
 
+    /** A tap on a real close button: the tapped message's keyboard holds it. */
     private static UpdateWrapper closeTap(int updateId, int messageId) {
-        return Fixtures.wrap(Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, EphemeralTimers.CLOSE_DATA));
+        var update = Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, EphemeralTimers.CLOSE_DATA);
+        var close = InlineKeyboardButton.builder().text("Close").callbackData(EphemeralTimers.CLOSE_DATA).build();
+        ((Message) update.getCallbackQuery().getMessage())
+            .setReplyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(close)).build());
+        return Fixtures.wrap(update);
     }
 
     @SuppressWarnings("unchecked")
@@ -242,7 +250,7 @@ class TelegramUpdateHandlerTest {
             Fixtures.wrap(Fixtures.callbackUpdate(3, Fixtures.CHAT_ID, 101, "book")));
 
         StepVerifier.create(handler.handleUpdates(updates).filter(SendMessage.class::isInstance)
-                .map(m -> ((SendMessage) m).getText()))
+                .map(method -> ((SendMessage) method).getText()))
             .expectNextMatches(text -> text.contains("product"))
             .expectNext("buy:book")
             .verifyComplete();
@@ -285,6 +293,18 @@ class TelegramUpdateHandlerTest {
         StepVerifier.create(handler.handleUpdates(Flux.just(closeTap(1, 300)))).verifyComplete();
 
         assertThat(timers.pendingCount()).isZero();
+    }
+
+    @DisplayName("a close request on a message without a close button deletes nothing")
+    @Test
+    void aCloseRequestOnAMessageWithoutACloseButtonDeletesNothing() throws Exception {
+        var handler = handler(ALLOW);
+        var forged = Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, EphemeralTimers.CLOSE_DATA));
+
+        StepVerifier.create(handler.handleUpdates(Flux.just(forged))).verifyComplete();
+
+        assertThat(deletedIds()).isEmpty();
+        assertThat(executed()).noneMatch(SendMessage.class::isInstance);
     }
 
     @DisplayName("a close tap on an inaccessible message still deletes it")

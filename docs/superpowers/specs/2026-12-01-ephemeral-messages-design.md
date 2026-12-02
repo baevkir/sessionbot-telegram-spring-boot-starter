@@ -96,7 +96,8 @@ see "When Telegram refuses the delete").
 
 `closeRow()` is one inline button:
 
-- caption: a new `BotLabels` label `button.close` ("Close", "Закрити", "Закрыть"), in the bot-wide
+- caption: a new `BotLabels` label `button.close` (accessor `closeButton()`, not `close()`, which
+  Spring would infer as the bean's destroy method) ("Close", "Закрити", "Закрыть"), in the bot-wide
   language (`LocaleProvider.getLocale(null)`). A message sent outside a command knows only its chat,
   not the person, so it cannot pick the person's language;
 - callback data: a reserved constant, `sessionbot:close`. It does not start with `/`, so it is never
@@ -115,6 +116,9 @@ its own:
 - it runs no `AuthInterceptor`, guard, handler, router or `/help`;
 - the handler closes the message itself, through `EphemeralTimers.close` (below), and emits no
   result. (The handler executes its own results; `CommandsSessionBot` ignores what it emits.)
+- a client can send any callback data, so a readable tapped message is closed only when its
+  keyboard holds a button with the reserved data; otherwise the tap is ignored (amended after
+  review). An inaccessible message has no keyboard to check and is closed by id.
 
 Because it is in the chat's `concatMap`, a close tap waits for a dispatch already running in that
 chat, in order. A callback without a message (one from an inline-mode message, which has only an
@@ -135,8 +139,8 @@ So closing works like this:
    - the tapped message's inline keyboard (from the callback's message) without every button whose
      callback data is the reserved constant, and without rows left empty; the card and its other
      buttons stay;
-   - no keyboard at all when nothing is left, or when the tapped message is inaccessible and its
-     keyboard unknown.
+   - no keyboard at all when nothing is left; an inaccessible message, whose keyboard is unknown,
+     is left as it is (amended after review: nothing proves it had a close button).
 4. Any other failure (network, 429, the chat unavailable) is only logged, by `MessageSender`.
 
 ## Internals

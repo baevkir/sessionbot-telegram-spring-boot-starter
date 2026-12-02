@@ -38,10 +38,10 @@ class BotLabelsTest {
 
     @DisplayName("the close caption is translated")
     @Test
-    void closeIsTranslated() {
-        assertThat(labels(Locale.ENGLISH).close()).isEqualTo("Close");
-        assertThat(labels(Locale.forLanguageTag("uk")).close()).isEqualTo("Закрити");
-        assertThat(labels(Locale.forLanguageTag("ru")).close()).isEqualTo("Закрыть");
+    void closeButtonIsTranslated() {
+        assertThat(labels(Locale.ENGLISH).closeButton()).isEqualTo("Close");
+        assertThat(labels(Locale.forLanguageTag("uk")).closeButton()).isEqualTo("Закрити");
+        assertThat(labels(Locale.forLanguageTag("ru")).closeButton()).isEqualTo("Закрыть");
     }
 
     @DisplayName("missingParameter formats the field argument")
