@@ -10,6 +10,7 @@ import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.EphemeralMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.internal.SinkInboundUpdateBus;
@@ -29,7 +30,9 @@ import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.internal.ErrorHandlerFactory;
+import io.github.baevkir.sessionbot.internal.EphemeralTimers;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
+import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
 import io.github.baevkir.sessionbot.guard.GuardDeniedHandler;
 import io.github.baevkir.sessionbot.internal.HelpGuardDeniedHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
@@ -56,6 +59,7 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.Locale;
@@ -106,6 +110,18 @@ public class SessionBotAutoConfiguration {
     @ConditionalOnMissingBean
     public MessageSender messageSender(MessageExecutor messageExecutor) {
         return new ExecutorMessageSender(messageExecutor);
+    }
+
+    @Bean
+    public EphemeralTimers ephemeralTimers(MessageSender messageSender) {
+        return new EphemeralTimers(messageSender, Schedulers.parallel());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public EphemeralMessages ephemeralMessages(MessageSender messageSender, EphemeralTimers ephemeralTimers,
+                                               BotLabels botLabels) {
+        return new TimedEphemeralMessages(messageSender, ephemeralTimers, botLabels);
     }
 
     @Bean

@@ -17,6 +17,14 @@
   `null`, so its reason reaches the caller. Existing implementations compile and behave as before; the
   default implementation's `execute` logs and returns `null` exactly as it did.
 
+- **`EphemeralMessages`.** A bean that sends a message which deletes itself after a time-to-live:
+  `send(method, ttl)`, `sendClosable(message, ttl)` (a close row under its inline keyboard) and
+  `closeRow()` for any keyboard. The `Mono` emits the sent message without waiting for the delete,
+  and a failed send fails it as `MessageSender.send` does. Timers live in memory, so a restart loses
+  them. The close caption is the new `button.close` label (Close / Закрити / Закрыть), in the
+  bot-wide language. Past Telegram's 48-hour limit, closing removes only the close button. The bean
+  is `@ConditionalOnMissingBean`.
+
 ### Changed
 
 - **A command may return what `MessageSender` emits.** A value a command method returns that is not a

@@ -3,7 +3,10 @@ package io.github.baevkir.sessionbot.autoconfigure;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.FileDownloader;
+import io.github.baevkir.sessionbot.EphemeralMessages;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.internal.EphemeralTimers;
+import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
@@ -103,6 +106,25 @@ class SessionBotAutoConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(MessageSender.class);
             assertThat(context.getBean(MessageSender.class)).isSameAs(appSender);
+        });
+    }
+
+    @Test
+    void registersEphemeralMessages() {
+        activeRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(EphemeralMessages.class);
+            assertThat(context.getBean(EphemeralMessages.class)).isInstanceOf(TimedEphemeralMessages.class);
+            assertThat(context).hasSingleBean(EphemeralTimers.class);
+        });
+    }
+
+    @Test
+    void anEphemeralMessagesOfTheAppWins() {
+        EphemeralMessages appEphemeral = Mockito.mock(EphemeralMessages.class);
+        activeRunner.withBean(EphemeralMessages.class, () -> appEphemeral).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(EphemeralMessages.class)).isSameAs(appEphemeral);
         });
     }
 

@@ -36,6 +36,14 @@ class BotLabelsTest {
         assertThat(labels(Locale.forLanguageTag("uk")).weekday(null, DayOfWeek.SUNDAY)).isEqualTo("Нд");
     }
 
+    @DisplayName("the close caption is translated")
+    @Test
+    void closeIsTranslated() {
+        assertThat(labels(Locale.ENGLISH).close()).isEqualTo("Close");
+        assertThat(labels(Locale.forLanguageTag("uk")).close()).isEqualTo("Закрити");
+        assertThat(labels(Locale.forLanguageTag("ru")).close()).isEqualTo("Закрыть");
+    }
+
     @DisplayName("missingParameter formats the field argument")
     @Test
     void missingParameterFormatsArg() {

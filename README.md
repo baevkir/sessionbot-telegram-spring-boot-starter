@@ -367,6 +367,35 @@ and the command completes as usual.
 Every `Mono` is cold: nothing is sent until it is subscribed. There is no timeout beyond the HTTP
 client's own; a `.timeout(...)` added by the caller does not cancel a request that may still land.
 
+### Messages that delete themselves
+
+The `EphemeralMessages` bean sends a message that deletes itself after a time-to-live, optionally
+with a close button:
+
+```java
+// a notice that disappears after five seconds
+ephemeral.send(SendMessage.builder().chatId(chatId).text("Saved").build(), Duration.ofSeconds(5))
+
+// a detail card the person can close, gone after five minutes anyway
+ephemeral.sendClosable(card, Duration.ofMinutes(5))
+
+// a card that stays until closed: add the row to its own keyboard and send it normally
+sender.send(SendMessage.builder().chatId(chatId).text(text)
+        .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(ephemeral.closeRow()).build()).build())
+```
+
+`send` emits the sent `Message` as soon as Telegram answers and does not wait for the delete; a
+failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds the close row under
+the message's inline keyboard (a message with a reply keyboard cannot carry it). `closeRow()` works
+on any inline keyboard, with or without a TTL.
+
+The timers live in memory: a restart loses the pending deletes, and those messages stay until
+someone closes them; the close button keeps working. Its caption is the `button.close` label in the
+bot's own language (a message sent outside a command knows no person); override it like any other
+label. Telegram deletes a message only within 48 hours of sending it, so closing an older one
+removes just the close button and keeps the card and its other buttons.
+
+
 ## Configuration reference
 
 | Property | Default | Description |
@@ -389,7 +418,7 @@ consuming app overrides any of them by simply declaring its own bean of the same
 name-qualified ones below, the same bean name:
 
 - By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `MessageExecutor`, `MessageSender`,
-  `FileDownloader`,
+  `EphemeralMessages`, `FileDownloader`,
   `OutboundMessageBus`, `GuardDeniedHandler`, `CommandMenuService`, `InboundUpdateBus`,
   `AuthInterceptor`, `LocaleProvider`, `BotLabels`. (`HelpCommand` and `CommandsFactory` are
   internal and no longer overridable beans; to change the reply to unknown or refused commands

@@ -30,6 +30,8 @@ public class BotLabels {
     public String yes(CommandContext ctx)              { return get("button.yes", ctx); }
     public String no(CommandContext ctx)               { return get("button.no", ctx); }
     public String back(CommandContext ctx)             { return get("button.back", ctx); }
+    /** The close button's caption, in the bot-wide language: a message sent outside a command knows no person. */
+    public String close()                              { return getForUser("button.close", null); }
     public String errorGeneric(CommandContext ctx)     { return get("error.generic", ctx); }
     public String unauthorized(CommandContext ctx)     { return get("error.unauthorized", ctx); }
 
