@@ -39,9 +39,9 @@ public interface CommandContext {
     Optional<UpdateWrapper> getCurrentUpdate();
 
     /**
-     * The message whose inline button was tapped: the latest update's, else the opening update's. After a parameter
-     * prompt it is the prompt, which the library deletes once the command has run; the card a command was opened
-     * from is {@link #getOpeningCallbackMessage()}.
+     * The message whose inline button was tapped: the latest update's, else the opening update's. After a tap on a
+     * parameter prompt it is the prompt, which the library deletes once the command has run; the card a command was
+     * opened from is {@link #getOpeningCallbackMessage()}.
      */
     Optional<MaybeInaccessibleMessage> getCallbackMessage();
 

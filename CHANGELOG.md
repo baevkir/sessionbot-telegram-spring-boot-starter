@@ -29,8 +29,8 @@
   command goes on; it runs no `AuthInterceptor`, guard or handler. `TelegramUpdateHandler` has a
   constructor that takes the `EphemeralTimers` last.
 - **`CommandContext.getOpeningCallbackMessage()`.** The message whose inline button opened the
-  context, so a command edits its card even after a parameter prompt, where `getCallbackMessage()` is
-  the prompt the library deletes. A default method; empty for a typed command.
+  context, so a command edits its card even after a tap on a parameter prompt, where
+  `getCallbackMessage()` is the prompt the library deletes. A default method; empty for a typed command.
 
 ### Changed
 

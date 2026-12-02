@@ -159,8 +159,8 @@ chat's conversation: `getChatId()`, `getUser()`, `getCommand()`, `getAnswers()`,
 `getDynamicParams()`. Only the library advances the conversation. In tests, build one with
 `CommandContext.of(update)`.
 
-To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a parameter
-prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
+To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a tap on a
+parameter prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
 
 ## Bare updates
 
