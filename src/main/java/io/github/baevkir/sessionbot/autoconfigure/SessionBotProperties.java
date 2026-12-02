@@ -33,4 +33,7 @@ public class SessionBotProperties {
      * sends messages keeps OkHttp's 10 seconds.
      */
     private Duration fileTimeout = Duration.ofSeconds(15);
+
+    /** How long a button tap may take before it is answered anyway, so its button stops spinning. */
+    private Duration callbackAnswerTimeout = Duration.ofSeconds(3);
 }

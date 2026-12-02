@@ -31,6 +31,7 @@ import io.github.baevkir.sessionbot.handler.ReplyHandler;
 import io.github.baevkir.sessionbot.handler.TextRouter;
 import io.github.baevkir.sessionbot.internal.TelegramUpdateHandler;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -206,5 +207,14 @@ class SessionBotAutoConfigurationTest {
 
             assertThat(routed.get()).isEqualTo("запиши борщ");
         });
+    }
+
+    @Test
+    void callbackAnswerTimeoutBinds() {
+        activeRunner.run(context -> assertThat(context.getBean(SessionBotProperties.class).getCallbackAnswerTimeout())
+                .isEqualTo(Duration.ofSeconds(3)));
+        activeRunner.withPropertyValues("sessionbot.telegram.callback-answer-timeout=5s")
+                .run(context -> assertThat(context.getBean(SessionBotProperties.class).getCallbackAnswerTimeout())
+                        .isEqualTo(Duration.ofSeconds(5)));
     }
 }

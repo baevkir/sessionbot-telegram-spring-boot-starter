@@ -30,6 +30,7 @@ import org.mockito.Mockito;
 import org.reactivestreams.Publisher;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
@@ -159,6 +160,13 @@ class TelegramUpdateHandlerTest {
         ArgumentCaptor<BotApiMethod> calls = ArgumentCaptor.forClass(BotApiMethod.class);
         verify(telegramClient, Mockito.atLeast(0)).execute(calls.capture());
         return calls.getAllValues().stream().<BotApiMethod<?>>map(call -> call).toList();
+    }
+
+    private List<AnswerCallbackQuery> answers() throws Exception {
+        return executed().stream()
+            .filter(AnswerCallbackQuery.class::isInstance)
+            .map(AnswerCallbackQuery.class::cast)
+            .toList();
     }
 
     private List<Integer> deletedIds() throws Exception {
@@ -373,6 +381,55 @@ class TelegramUpdateHandlerTest {
             .expectNextMatches(text -> text.contains("wrap"))
             .expectNext("gift:null")
             .verifyComplete();
+    }
+
+    @DisplayName("a tap is answered once, after its dispatch")
+    @Test
+    void aTapIsAnsweredAfterItsDispatch() throws Exception {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy&book")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates)).expectNextCount(1).verifyComplete();
+
+        assertThat(answers()).singleElement().satisfies(answer -> assertThat(answer.getCallbackQueryId()).isEqualTo("cb-1"));
+        assertThat(executed().getLast()).isInstanceOf(AnswerCallbackQuery.class);
+    }
+
+    @DisplayName("a typed command owes no answer")
+    @Test
+    void aTypedCommandIsNotAnswered() throws Exception {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy&book")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates)).expectNextCount(1).verifyComplete();
+
+        assertThat(answers()).isEmpty();
+    }
+
+    @DisplayName("a close tap is answered")
+    @Test
+    void aCloseTapIsAnswered() throws Exception {
+        StepVerifier.create(handler(ALLOW).handleUpdates(Flux.just(closeTap(1, 300)))).verifyComplete();
+
+        assertThat(answers()).hasSize(1);
+    }
+
+    @DisplayName("a tap whose dispatch fails is still answered, and the error goes on")
+    @Test
+    void aTapThatFailsIsStillAnswered() throws Exception {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy&book")));
+
+        StepVerifier.create(handler(DENY).handleUpdates(updates)).expectError(BotAuthException.class).verify();
+
+        assertThat(answers()).hasSize(1);
+    }
+
+    @DisplayName("a command that answers the tap itself is not answered again")
+    @Test
+    void aCommandThatAnswersTheTapIsNotAnsweredAgain() throws Exception {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?toast")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates)).expectNextCount(1).verifyComplete();
+
+        assertThat(answers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isEqualTo("Saved"));
     }
 
     @DisplayName("a close tap during a command deletes the tapped message and keeps the conversation")

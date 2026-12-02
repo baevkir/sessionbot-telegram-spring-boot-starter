@@ -145,6 +145,11 @@ characters. Two exceptions: an answer-only button (no `command(...)`) whose firs
 empty answers are dropped on the way back in, since they are joined and split with the same `&`
 separator.
 
+Every button tap is answered, which stops the spinner Telegram shows on the button: once the tap has been
+handled, or after `sessionbot.telegram.callback-answer-timeout` (3 s) if that takes longer. To show a toast
+or an alert, a command returns its own `AnswerCallbackQuery` for the tap
+(`command.getUpdate().getCallbackQuery().getId()`) before that timeout; the tap is then not answered again.
+
 Only button presses are read as wire format. Text the user types while a command waits for input is
 taken as one answer, verbatim — `Tom & Jerry` stays a single value — and a typed command such as
 `/order?buy` may carry answers but never the control parameters (`#...`) a button can.
@@ -489,6 +494,7 @@ longer means the bot is off. Code that runs only with the bot should check the p
 | `sessionbot.telegram.max-concurrent-chats` | `256` | Maximum number of chats processed concurrently (per-chat fan-out). |
 | `sessionbot.telegram.permit-commands` | *(empty)* | Commands that run without consulting the `AuthInterceptor` (see Authentication above). |
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
+| `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 
 Setting `token` and `bot-username` is what activates the auto-configuration at all; every other
 property is inert until then.

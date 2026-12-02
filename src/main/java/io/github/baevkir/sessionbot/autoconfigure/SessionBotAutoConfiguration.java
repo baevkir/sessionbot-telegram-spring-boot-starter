@@ -6,6 +6,7 @@ import io.github.baevkir.sessionbot.render.DateParameterRenderer;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import io.github.baevkir.sessionbot.render.TextParameterRenderer;
 import io.github.baevkir.sessionbot.render.TimeParameterRenderer;
+import io.github.baevkir.sessionbot.internal.CallbackAnswers;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
@@ -168,7 +169,8 @@ public class SessionBotAutoConfiguration {
             properties.getBotUsername(),
             replyHandlers.orderedStream().toList(),
             textRouters.orderedStream().toList(),
-            ephemeralTimers);
+            ephemeralTimers,
+            new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()));
     }
 
     @Bean

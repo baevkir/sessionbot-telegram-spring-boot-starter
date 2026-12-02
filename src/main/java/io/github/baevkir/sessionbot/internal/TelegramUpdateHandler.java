@@ -30,6 +30,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -50,6 +51,9 @@ import java.util.function.Supplier;
 @Slf4j
 public class TelegramUpdateHandler {
 
+    /** How long a tap may take before it is answered anyway, unless the auto-configuration says otherwise. */
+    public static final Duration DEFAULT_CALLBACK_ANSWER_TIMEOUT = Duration.ofSeconds(3);
+
     /** Characters a routed command id may not carry, since they would change what its typed text means. */
     private static final String RESERVED_IN_COMMAND = CommandConstants.COMMAND_START + CommandConstants.ADDRESSEE_SEPARATOR
         + CommandConstants.COMMAND_PARAMETERS_SEPARATOR + CommandConstants.PARAMETER_SEPARATOR
@@ -59,6 +63,7 @@ public class TelegramUpdateHandler {
     private final AuthInterceptor authInterceptor;
     private final MessageExecutor messageExecutor;
     private final EphemeralTimers ephemeralTimers;
+    private final CallbackAnswers callbackAnswers;
     private final List<DocumentHandler> documentHandlers;
     private final List<ContactHandler> contactHandlers;
     private final List<TextHandler> textHandlers;
@@ -165,6 +170,27 @@ public class TelegramUpdateHandler {
         List<TextRouter> textRouters,
         EphemeralTimers ephemeralTimers
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, ephemeralTimers,
+            new CallbackAnswers(messageExecutor, DEFAULT_CALLBACK_ANSWER_TIMEOUT, Schedulers.boundedElastic()));
+    }
+
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        EphemeralTimers ephemeralTimers,
+        CallbackAnswers callbackAnswers
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -178,6 +204,7 @@ public class TelegramUpdateHandler {
         this.replyHandlers = replyHandlers == null ? List.of() : List.copyOf(replyHandlers);
         this.textRouters = textRouters == null ? List.of() : List.copyOf(textRouters);
         this.ephemeralTimers = Objects.requireNonNull(ephemeralTimers, "ephemeralTimers");
+        this.callbackAnswers = Objects.requireNonNull(callbackAnswers, "callbackAnswers");
     }
 
     public Flux<PartialBotApiMethod<?>> handleUpdates(Flux<UpdateWrapper> updates) {
@@ -188,7 +215,10 @@ public class TelegramUpdateHandler {
             var conversation = new AtomicReference<>(ConversationState.empty());
             return updates
                 .filter(this::addressedToThisBot)
-                .concatMap(update -> Mono.defer(() -> {
+                // a tap's deadline counts from its arrival, while it waits for its turn
+                .map(callbackAnswers::arrived)
+                .concatMap(pending -> Mono.defer(() -> {
+                    var update = pending.update();
                     if (isCloseTap(update)) {
                         // the close button deletes its message and leaves the chat's conversation as it was
                         return closeTapped(update).thenReturn(new DispatchOutcome(conversation.get(), List.of()));
@@ -198,7 +228,9 @@ public class TelegramUpdateHandler {
                     return dispatch(context, conversation::set)
                         .collectList()
                         .map(results -> new DispatchOutcome(conversation.get(), results));
-                }))
+                })
+                    .doOnNext(outcome -> pending.sent(outcome.results()))
+                    .doFinally(signal -> pending.settle()))
                 .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
                 .concatMapIterable(DispatchOutcome::results);
         });
