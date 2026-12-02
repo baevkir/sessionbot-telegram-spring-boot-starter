@@ -24,6 +24,10 @@
   them. The close caption is the new `button.close` label (Close / Закрити / Закрыть), in the
   bot-wide language. Past Telegram's 48-hour limit, closing removes only the close button. The bean
   is `@ConditionalOnMissingBean`.
+- **The close tap is handled before conversations.** A callback with the reserved data
+  `sessionbot:close` deletes its message without folding into the chat's conversation, so an open
+  command goes on; it runs no `AuthInterceptor`, guard or handler. `TelegramUpdateHandler` has a
+  constructor that takes the `EphemeralTimers` last.
 
 ### Changed
 

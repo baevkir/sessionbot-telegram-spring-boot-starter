@@ -395,6 +395,10 @@ bot's own language (a message sent outside a command knows no person); override 
 label. Telegram deletes a message only within 48 hours of sending it, so closing an older one
 removes just the close button and keeps the card and its other buttons.
 
+A tap on the close button is handled before conversations: it never touches a command the person is
+in the middle of, needs no authorization (it only deletes a message the person can already see),
+and in a group anyone can close.
+
 
 ## Configuration reference
 

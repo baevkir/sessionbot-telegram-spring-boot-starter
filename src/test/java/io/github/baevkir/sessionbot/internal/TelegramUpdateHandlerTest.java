@@ -32,6 +32,7 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.Contact;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
@@ -43,6 +44,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.SignalType;
 import reactor.test.StepVerifier;
+import reactor.test.scheduler.VirtualTimeScheduler;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -139,6 +141,24 @@ class TelegramUpdateHandlerTest {
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, replyHandlers);
     }
 
+    private static UpdateWrapper closeTap(int updateId, int messageId) {
+        return Fixtures.wrap(Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, EphemeralTimers.CLOSE_DATA));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<BotApiMethod<?>> executed() throws Exception {
+        ArgumentCaptor<BotApiMethod> calls = ArgumentCaptor.forClass(BotApiMethod.class);
+        verify(telegramClient, Mockito.atLeast(0)).execute(calls.capture());
+        return calls.getAllValues().stream().<BotApiMethod<?>>map(call -> call).toList();
+    }
+
+    private List<Integer> deletedIds() throws Exception {
+        return executed().stream()
+            .filter(DeleteMessage.class::isInstance)
+            .map(call -> ((DeleteMessage) call).getMessageId())
+            .toList();
+    }
+
     private static SendMessage say(CommandContext context, String text) {
         return SendMessage.builder().chatId(context.getChatId()).text(text).build();
     }
@@ -210,6 +230,77 @@ class TelegramUpdateHandlerTest {
                 assertThat(sent).filteredOn(DeleteMessage.class::isInstance).isNotEmpty();
             })
             .verifyComplete();
+    }
+
+    @DisplayName("a close tap during a command deletes the tapped message and keeps the conversation")
+    @Test
+    void aCloseTapDuringACommandKeepsTheConversation() throws Exception {
+        var handler = handler(ALLOW);
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            closeTap(2, 300),
+            Fixtures.wrap(Fixtures.callbackUpdate(3, Fixtures.CHAT_ID, 101, "book")));
+
+        StepVerifier.create(handler.handleUpdates(updates).filter(SendMessage.class::isInstance)
+                .map(m -> ((SendMessage) m).getText()))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:book")
+            .verifyComplete();
+
+        assertThat(deletedIds()).contains(300);
+    }
+
+    @DisplayName("a close tap outside a command deletes the tapped message and does nothing else")
+    @Test
+    void aCloseTapOutsideACommandDoesNothingElse() throws Exception {
+        var handler = handler(ALLOW);
+
+        StepVerifier.create(handler.handleUpdates(Flux.just(closeTap(1, 300)))).verifyComplete();
+
+        assertThat(deletedIds()).containsExactly(300);
+        assertThat(executed()).noneMatch(SendMessage.class::isInstance);
+    }
+
+    @DisplayName("a close tap needs no authorization")
+    @Test
+    void aCloseTapNeedsNoAuthorization() throws Exception {
+        var handler = handler(DENY);
+
+        StepVerifier.create(handler.handleUpdates(Flux.just(closeTap(1, 300)))).verifyComplete();
+
+        assertThat(deletedIds()).containsExactly(300);
+        assertThat(executed()).noneMatch(SendMessage.class::isInstance);
+    }
+
+    @DisplayName("a close tap cancels a pending delete of its message")
+    @Test
+    void aCloseTapCancelsAPendingDelete() {
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        var timers = new EphemeralTimers(new ExecutorMessageSender(executor), VirtualTimeScheduler.create());
+        timers.schedule(String.valueOf(Fixtures.CHAT_ID), 300, Duration.ofMinutes(5));
+        var handler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
+            List.of(), List.of(), List.of(), List.of(), List.of(),
+            new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(), timers);
+
+        StepVerifier.create(handler.handleUpdates(Flux.just(closeTap(1, 300)))).verifyComplete();
+
+        assertThat(timers.pendingCount()).isZero();
+    }
+
+    @DisplayName("a close tap on an inaccessible message still deletes it")
+    @Test
+    void aCloseTapOnAnInaccessibleMessageStillDeletesIt() throws Exception {
+        var handler = handler(ALLOW);
+        var update = Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, EphemeralTimers.CLOSE_DATA);
+        update.getCallbackQuery().setMessage(InaccessibleMessage.builder()
+            .chat(Chat.builder().id(Fixtures.CHAT_ID).type("private").build())
+            .messageId(300)
+            .date(0)
+            .build());
+
+        StepVerifier.create(handler.handleUpdates(Flux.just(Fixtures.wrap(update)))).verifyComplete();
+
+        assertThat(deletedIds()).containsExactly(300);
     }
 
     @DisplayName("non-command answer appends to the in-progress context and completes it")

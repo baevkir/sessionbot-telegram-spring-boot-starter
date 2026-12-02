@@ -155,7 +155,8 @@ public class SessionBotAutoConfiguration {
             SessionBotProperties properties,
             GuardDeniedHandler guardDeniedHandler,
             ObjectProvider<ReplyHandler> replyHandlers,
-            ObjectProvider<TextRouter> textRouters) {
+            ObjectProvider<TextRouter> textRouters,
+            EphemeralTimers ephemeralTimers) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
             documentHandlers.orderedStream().toList(),
             contactHandlers.orderedStream().toList(),
@@ -165,7 +166,8 @@ public class SessionBotAutoConfiguration {
             guardDeniedHandler,
             properties.getBotUsername(),
             replyHandlers.orderedStream().toList(),
-            textRouters.orderedStream().toList());
+            textRouters.orderedStream().toList(),
+            ephemeralTimers);
     }
 
     @Bean
