@@ -1,4 +1,4 @@
-package io.github.baevkir.sessionbot.internal;
+package io.github.baevkir.sessionbot;
 
 /**
  * Escaping for text interpolated into a Telegram {@code HTML} parse-mode message. Telegram accepts
@@ -10,9 +10,10 @@ public final class TelegramHtml {
     private TelegramHtml() {
     }
 
+    /** Escapes {@code & < >}; {@code null} becomes an empty string, so the result is safe to concatenate. */
     public static String escape(String text) {
         if (text == null) {
-            return null;
+            return "";
         }
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
