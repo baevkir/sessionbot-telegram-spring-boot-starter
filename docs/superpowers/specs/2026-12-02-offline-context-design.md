@@ -56,9 +56,10 @@ Its beans, each `@ConditionalOnMissingBean` like their online twins and with the
 The sender completes empty rather than failing because sending to nowhere is not an error for the
 application; a download has no meaningful empty result, so it fails (implementer's call).
 
-The labels beans (`sessionbotLabelsMessageSource`, `LocaleProvider`, `BotLabels`) move unchanged into a
-`SessionBotLabelsConfiguration` imported by both auto-configurations, so `EphemeralMessages` has its
-caption offline and nothing is duplicated.
+The offline configuration also declares the labels beans (`sessionbotLabelsMessageSource`,
+`LocaleProvider`, `BotLabels`), so `EphemeralMessages` has its caption offline. They stay on
+`SessionBotAutoConfiguration` as well, since applications call its bean methods directly (family-iot does
+in three tests); the message source setup is shared through a package-private static method.
 
 README: a "Without a token" section. CHANGELOG 0.3.0, Added. CLAUDE.md: the wiring note.
 

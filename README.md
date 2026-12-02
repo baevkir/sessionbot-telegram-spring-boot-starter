@@ -415,6 +415,21 @@ in the middle of, needs no authorization (it only deletes a message the person c
 and in a group anyone can close.
 
 
+## Without a token
+
+Without `sessionbot.telegram.token` and `bot-username` the bot does not start, but the beans an application
+injects to talk to Telegram still exist, so a test or a local run starts without mocking them. Nothing
+reaches Telegram, and a warning at startup says so:
+
+- `MessageSender` and `EphemeralMessages` complete every call empty;
+- `MessageExecutor.execute` returns `null`;
+- `OutboundMessageBus` drops what it is sent;
+- `CommandMenuService` completes at once;
+- `FileDownloader.download` fails with an `IllegalStateException`.
+
+Commands are not dispatched. To check what a test sends, declare or mock your own `MessageSender` (or
+`MessageExecutor`): yours wins, as it does with a token.
+
 ## Configuration reference
 
 | Property | Default | Description |

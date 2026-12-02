@@ -35,6 +35,11 @@
   message, and only those: Telegram decodes no other named entity, so one a general HTML escaper
   emits shows as literal text.
   `null` becomes `""`. It was internal (`…internal.TelegramHtml`, where `null` stayed `null`).
+- **A context without a token starts.** Without `sessionbot.telegram.token` and `bot-username` the bot
+  still does not start, but `MessageExecutor`, `MessageSender`, `EphemeralMessages`,
+  `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` exist in an offline form that sends
+  nothing, so a test no longer mocks them; a warning at startup says the bot is offline. An
+  application's own beans win, as before.
 
 ### Changed
 
