@@ -1,4 +1,4 @@
-package io.github.baevkir.sessionbot.internal;
+package io.github.baevkir.sessionbot;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +17,7 @@ class TelegramHtmlTest {
     }
 
     @Test
-    void nullStaysNull() {
-        assertThat(TelegramHtml.escape(null)).isNull();
+    void nullBecomesEmpty() {
+        assertThat(TelegramHtml.escape(null)).isEmpty();
     }
 }

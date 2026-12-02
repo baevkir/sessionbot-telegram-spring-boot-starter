@@ -371,6 +371,17 @@ and the command completes as usual.
 Every `Mono` is cold: nothing is sent until it is subscribed. There is no timeout beyond the HTTP
 client's own; a `.timeout(...)` added by the caller does not cancel a request that may still land.
 
+### Text in HTML messages
+
+Escape text interpolated into a message sent with `ParseMode.HTML` with `TelegramHtml.escape`. It
+escapes `&`, `<` and `>`, and only those: Telegram decodes no other named entity, so one a general
+HTML escaper emits (`&eacute;`) shows as literal text. `null` becomes an empty string.
+
+```java
+SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)
+        .text("<b>" + TelegramHtml.escape(item.name()) + "</b>").build();
+```
+
 ### Messages that delete themselves
 
 The `EphemeralMessages` bean sends a message that deletes itself after a time-to-live, optionally

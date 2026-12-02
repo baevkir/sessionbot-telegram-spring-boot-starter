@@ -31,6 +31,10 @@
 - **`CommandContext.getOpeningCallbackMessage()`.** The message whose inline button opened the
   context, so a command edits its card even after a tap on a parameter prompt, where
   `getCallbackMessage()` is the prompt the library deletes. A default method; empty for a typed command.
+- **`TelegramHtml.escape`.** Escapes `&`, `<` and `>` in text interpolated into an HTML parse-mode
+  message, and only those: Telegram decodes no other named entity, so one a general HTML escaper
+  emits shows as literal text.
+  `null` becomes `""`. It was internal (`…internal.TelegramHtml`, where `null` stayed `null`).
 
 ### Changed
 
