@@ -43,6 +43,12 @@
 
 ### Changed
 
+- **The starter's sending beans exist without a token.** `MessageExecutor`, `MessageSender`,
+  `EphemeralMessages`, `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` used to be absent
+  without `sessionbot.telegram.token` and `bot-username`; they are now offline beans (see Added). Code
+  that took a missing bean (`ObjectProvider.getIfAvailable() == null`, `@ConditionalOnBean`) to mean
+  that the bot is off should check the properties instead:
+  `@ConditionalOnProperty(prefix = "sessionbot.telegram", name = {"token", "bot-username"})`.
 - **A command may return what `MessageSender` emits.** A value a command method returns that is not a
   Telegram method (the `Message` of `send`, a `Boolean`, a list) is skipped and logged at `DEBUG`; the
   methods around it are executed in order and the command completes and cleans up as usual. It used
