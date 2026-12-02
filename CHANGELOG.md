@@ -35,9 +35,20 @@
   message, and only those: Telegram decodes no other named entity, so one a general HTML escaper
   emits shows as literal text.
   `null` becomes `""`. It was internal (`…internal.TelegramHtml`, where `null` stayed `null`).
+- **A context without a token starts.** Without `sessionbot.telegram.token` and `bot-username` the bot
+  still does not start, but `MessageExecutor`, `MessageSender`, `EphemeralMessages`,
+  `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` exist in an offline form that sends
+  nothing, so a test no longer mocks them; a warning at startup says the bot is offline. An
+  application's own beans win, as before.
 
 ### Changed
 
+- **The starter's sending beans exist without a token.** `MessageExecutor`, `MessageSender`,
+  `EphemeralMessages`, `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` used to be absent
+  without `sessionbot.telegram.token` and `bot-username`; they are now offline beans (see Added). Code
+  that took a missing bean (`ObjectProvider.getIfAvailable() == null`, `@ConditionalOnBean`) to mean
+  that the bot is off should check the properties instead:
+  `@ConditionalOnProperty(prefix = "sessionbot.telegram", name = {"token", "bot-username"})`.
 - **A command may return what `MessageSender` emits.** A value a command method returns that is not a
   Telegram method (the `Message` of `send`, a `Boolean`, a list) is skipped and logged at `DEBUG`; the
   methods around it are executed in order and the command completes and cleans up as usual. It used

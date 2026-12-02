@@ -31,6 +31,8 @@ sessionbot.telegram.token=...
 sessionbot.telegram.bot-username=...
 ```
 
+Without them, `SessionBotOfflineAutoConfiguration` applies instead (the exact complement): offline `MessageExecutor`, `MessageSender`, `EphemeralMessages`, `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` that send nothing, plus the labels beans, so an app's context (a test, a local run) starts; it logs a WARN. No commands are dispatched.
+
 The config scans the app context for beans annotated `@BotCommand` and wraps each in a `DispatcherBotCommand`. Most beans (error handlers, parameter renderers, `AuthInterceptor`) are `@ConditionalOnMissingBean`, so downstream apps override by simply declaring their own; `HelpCommand` and `CommandsFactory` are internal and no longer overridable beans.
 
 ## Core processing flow

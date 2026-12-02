@@ -415,6 +415,26 @@ in the middle of, needs no authorization (it only deletes a message the person c
 and in a group anyone can close.
 
 
+## Without a token
+
+When `sessionbot.telegram.token` or `bot-username` is not set (an empty value counts as set), the bot does
+not start, but the beans an application injects to talk to Telegram still exist, so a test or a local run
+starts without mocking them. Nothing reaches Telegram, and a warning at startup says so:
+
+- `MessageSender` and `EphemeralMessages` complete every call empty;
+- `MessageExecutor.execute` returns `null`;
+- `OutboundMessageBus` drops what it is sent;
+- `CommandMenuService` completes at once;
+- `FileDownloader.download` fails with an `IllegalStateException`.
+
+Commands are not dispatched. To check what a test sends, declare or mock your own `MessageSender`: yours
+wins, as it does with a token. A `MessageExecutor` of your own sees only the calls your code makes on it
+directly, since the offline `MessageSender` does not go through it.
+
+Since these beans exist with or without a token, a missing `MessageExecutor` or `CommandMenuService` no
+longer means the bot is off. Code that runs only with the bot should check the properties instead, e.g.
+`@ConditionalOnProperty(prefix = "sessionbot.telegram", name = {"token", "bot-username"})`.
+
 ## Configuration reference
 
 | Property | Default | Description |

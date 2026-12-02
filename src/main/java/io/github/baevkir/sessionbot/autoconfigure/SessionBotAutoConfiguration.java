@@ -70,7 +70,8 @@ import java.util.stream.Collectors;
  * and {@code bot-username} are set, wiring the bot, its {@link TelegramClient} and
  * long-polling registration, command dispatch, parameter renderers, auth and error
  * handling. Most beans are {@code @ConditionalOnMissingBean} so a consuming app can override
- * any of them by declaring its own.
+ * any of them by declaring its own. Without the two properties {@link SessionBotOfflineAutoConfiguration}
+ * applies instead.
  */
 @AutoConfiguration
 @ConditionalOnProperty(value = {"token", "bot-username"}, prefix = "sessionbot.telegram")
@@ -268,13 +269,7 @@ public class SessionBotAutoConfiguration {
     @ConditionalOnMissingBean(name = "sessionbotLabelsMessageSource")
     public MessageSource sessionbotLabelsMessageSource(
             @Qualifier("messageSource") ObjectProvider<MessageSource> appMessageSource) {
-        var ms = new ResourceBundleMessageSource();
-        ms.setBasenames("sessionbot-labels-override", "sessionbot-labels");
-        ms.setDefaultEncoding("UTF-8");
-        ms.setFallbackToSystemLocale(false);
-        ms.setUseCodeAsDefaultMessage(false);
-        appMessageSource.ifAvailable(ms::setParentMessageSource);
-        return ms;
+        return labelsMessageSource(appMessageSource);
     }
 
     @Bean
@@ -289,5 +284,16 @@ public class SessionBotAutoConfiguration {
             @Qualifier("sessionbotLabelsMessageSource") MessageSource sessionbotLabelsMessageSource,
             LocaleProvider localeProvider) {
         return new BotLabels(sessionbotLabelsMessageSource, localeProvider);
+    }
+
+    /** The library's label bundles, falling back to the application's {@code messageSource}; shared with the offline twin. */
+    static MessageSource labelsMessageSource(ObjectProvider<MessageSource> appMessageSource) {
+        var labels = new ResourceBundleMessageSource();
+        labels.setBasenames("sessionbot-labels-override", "sessionbot-labels");
+        labels.setDefaultEncoding("UTF-8");
+        labels.setFallbackToSystemLocale(false);
+        labels.setUseCodeAsDefaultMessage(false);
+        appMessageSource.ifAvailable(labels::setParentMessageSource);
+        return labels;
     }
 }

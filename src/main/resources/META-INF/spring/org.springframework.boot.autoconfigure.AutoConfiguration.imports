@@ -1,1 +1,2 @@
 io.github.baevkir.sessionbot.autoconfigure.SessionBotAutoConfiguration
+io.github.baevkir.sessionbot.autoconfigure.SessionBotOfflineAutoConfiguration
