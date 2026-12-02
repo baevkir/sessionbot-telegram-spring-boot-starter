@@ -87,4 +87,11 @@ class BotLabelsTest {
         var bobsContext = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order"));
         assertThat(labels.resolve("{help.title}", bobsContext)).isEqualTo("Help"); // Fixtures' sender is "tester"
     }
+
+    @Test
+    @DisplayName("notAnOption asks to choose one of the options, in the bot's language")
+    void notAnOptionInUkrainian() {
+        assertThat(labels(Locale.forLanguageTag("uk")).notAnOption(null, "size"))
+            .isEqualTo("Будь ласка, оберіть один із варіантів для поля 'size'.");
+    }
 }

@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.AuthInterceptor;
+import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.handler.ContactHandler;
 import io.github.baevkir.sessionbot.handler.DocumentHandler;
@@ -167,6 +168,10 @@ class TelegramUpdateHandlerTest {
             .toList();
     }
 
+    private static Flux<String> texts(Flux<PartialBotApiMethod<?>> sent) {
+        return sent.filter(SendMessage.class::isInstance).map(message -> ((SendMessage) message).getText());
+    }
+
     private static SendMessage say(CommandContext context, String text) {
         return SendMessage.builder().chatId(context.getChatId()).text(text).build();
     }
@@ -255,6 +260,83 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
 
         assertThat(deletedIds()).contains(999).doesNotContain(100);
+    }
+
+    @DisplayName("a typed answer outside the options is asked again, and a tap on an option runs the command")
+    @Test
+    void aTypedAnswerOutsideTheOptionsIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?size")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "xl")),
+            Fixtures.wrap(Fixtures.callbackUpdate(3, Fixtures.CHAT_ID, 999, "s")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("size"))
+            .expectNextMatches(text -> text.contains("choose one of the options"))
+            .expectNext("size:s")
+            .verifyComplete();
+    }
+
+    @DisplayName("an answer outside the options in the opening command is asked again")
+    @Test
+    void anInvalidAnswerInTheOpeningCommandIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?size&xl")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "m")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("choose one of the options"))
+            .expectNext("size:m")
+            .verifyComplete();
+    }
+
+    @DisplayName("a wrong enum constant is asked again instead of failing the command")
+    @Test
+    void aWrongEnumConstantIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?color&PURPLE")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "GREEN")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("choose one of the options"))
+            .expectNext("color:GREEN")
+            .verifyComplete();
+    }
+
+    @DisplayName("an answer to a provider's parameter is checked against the provider's options")
+    @Test
+    void aProviderRestrictedAnswerIsCheckedAgainstTheProvider() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?plan&p9")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "p2")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("choose one of the options"))
+            .expectNext("plan:p2")
+            .verifyComplete();
+    }
+
+    @DisplayName("options without onlyOptions still accept free text")
+    @Test
+    void plainOptionsStillAcceptFreeText() {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?tip&7")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNext("tip:7")
+            .verifyComplete();
+    }
+
+    @DisplayName("a skipped optional parameter that accepts only options is not rejected")
+    @Test
+    void aSkippedOptionalRestrictedParameterIsNotRejected() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?gift")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, CommandBuilder.create().skipAnswer(1).build())));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("wrap"))
+            .expectNext("gift:null")
+            .verifyComplete();
     }
 
     @DisplayName("a close tap during a command deletes the tapped message and keeps the conversation")

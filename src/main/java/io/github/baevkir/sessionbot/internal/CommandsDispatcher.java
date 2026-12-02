@@ -25,6 +25,7 @@ import org.springframework.util.ReflectionUtils;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
@@ -152,6 +153,30 @@ public class CommandsDispatcher {
         return invocationResult;
     }
 
+    /** The first answer that is not one of its parameter's options, for a parameter that accepts only them; empty when there is none. */
+    public Mono<RejectedAnswer> rejectedAnswer(CommandContext context) {
+        var answers = context.getAnswers();
+        return Mono.justOrEmpty(methodMatcher.getMatchingMethod(context))
+            .flatMapMany(method -> Flux.fromIterable(method.getParameters())
+                .filter(parameter -> parameter.isAnnotated() && parameterOptions.restricted(parameter)
+                    && isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName())))
+                .map(parameter -> new RejectedAnswer(method.getPlaceholderIndexes().get(parameter.getName()), parameter))
+                .sort(Comparator.comparingInt(RejectedAnswer::index))
+                .concatMap(candidate -> parameterOptions.of(candidate.parameter(), context)
+                    .filter(options -> options.stream()
+                        .noneMatch(option -> option.value().equals(answers.get(candidate.index()))))
+                    .map(options -> candidate)))
+            .next();
+    }
+
+    /** Asks again for a parameter whose answer was not one of its options. */
+    public Publisher<? extends PartialBotApiMethod<?>> reask(CommandContext context, RejectedAnswer rejected) {
+        log.debug("Answer for '{}' of command '{}' is not one of its options, asking again",
+            rejected.parameter().getName(), commandId);
+        return prompt(rejected.parameter(), rejected.index(), context,
+            labels().notAnOption(context, escapedDisplayName(rejected.parameter(), context)));
+    }
+
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
         var argumentIndex = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
         Assert.notNull(
@@ -183,6 +208,15 @@ public class CommandsDispatcher {
                 .context(context)
                 .options(options)
                 .build()));
+    }
+
+    /** Whether an answer is there to check: a skip leaves it empty, and the null marker is no answer. */
+    private static boolean isChecked(List<String> answers, Integer index) {
+        if (index == null || index >= answers.size()) {
+            return false;
+        }
+        var answer = answers.get(index);
+        return answer != null && !answer.isEmpty() && !CommandConstants.NULL_ANSWER.equals(answer);
     }
 
     private String escapedDisplayName(ParameterDescriptor parameter, CommandContext context) {
@@ -238,4 +272,7 @@ public class CommandsDispatcher {
         }
     }
 
+    /** An answer at {@code index} that is not one of {@code parameter}'s options. */
+    public record RejectedAnswer(int index, ParameterDescriptor parameter) {
+    }
 }

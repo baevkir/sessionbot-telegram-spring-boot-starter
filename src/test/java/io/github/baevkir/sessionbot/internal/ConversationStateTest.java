@@ -159,4 +159,16 @@ class ConversationStateTest {
         assertThat(context.getCurrentUpdate()).containsSame(update);
         assertThat(context.getChatId()).isEqualTo(String.valueOf(Fixtures.CHAT_ID));
     }
+
+    @Test
+    @DisplayName("dropAnswersFrom commits the pending answers, then drops the answer at the index and the ones after it")
+    void dropAnswersFromCommitsPendingAndTruncates() {
+        var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?size&xl&a"))
+            .addUpdate(Fixtures.answerWrapper(2, 101, "b"));
+
+        context.dropAnswersFrom(1);
+
+        assertThat(context.getAnswers()).containsExactly("size");
+        assertThat(context.getPendingArguments()).isEmpty();
+    }
 }

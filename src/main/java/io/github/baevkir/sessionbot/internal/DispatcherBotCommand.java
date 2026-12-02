@@ -43,6 +43,42 @@ public class DispatcherBotCommand implements RegisteredCommand {
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState commandContext) {
         Assert.isTrue(!ContextState.close.equals(commandContext.getState()), "Cannot process closed context");
         log.debug("Processing command '{}' (state={})", commandsDispatcher.getCommandId(), commandContext.getState());
+        // an answer outside its options is asked again before anything runs; the check may call a provider
+        return commandsDispatcher.rejectedAnswer(commandContext)
+            .<Publisher<? extends PartialBotApiMethod<?>>>map(rejected -> reask(commandContext, rejected))
+            .switchIfEmpty(Mono.fromSupplier(() -> dispatch(commandContext)))
+            .flatMapMany(Flux::from);
+    }
+
+    @Override
+    public String getCommandIdentifier() {
+        return commandsDispatcher.getCommandId();
+    }
+
+    @Override
+    public String getDescription(User user) {
+        return applicationContext.getBean(BotLabels.class)
+            .resolve(commandsDispatcher.getCommandDescription(), user);
+    }
+
+    @Override
+    public boolean hidden() {
+        return commandsDispatcher.isHidden();
+    }
+
+    @Override
+    public List<CommandGuard> guards() {
+        return guards;
+    }
+
+    private Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState commandContext,
+                                                              CommandsDispatcher.RejectedAnswer rejected) {
+        commandContext.dropAnswersFrom(rejected.index()).startProgress();
+        return commandsDispatcher.reask(commandContext, rejected);
+    }
+
+    /** Today's flow: invoke the command, or prompt for what is missing, then close and clean up. */
+    private Publisher<? extends PartialBotApiMethod<?>> dispatch(ConversationState commandContext) {
         var invocationResult = commandsDispatcher.invoke(commandContext);
         if (invocationResult.hasErrors()) {
             return Mono.error(invocationResult.getInvocationError());
@@ -77,27 +113,6 @@ public class DispatcherBotCommand implements RegisteredCommand {
             invocationResult.getInvocation(),
             removeOldMessages
         );
-    }
-
-    @Override
-    public String getCommandIdentifier() {
-        return commandsDispatcher.getCommandId();
-    }
-
-    @Override
-    public String getDescription(User user) {
-        return applicationContext.getBean(BotLabels.class)
-            .resolve(commandsDispatcher.getCommandDescription(), user);
-    }
-
-    @Override
-    public boolean hidden() {
-        return commandsDispatcher.isHidden();
-    }
-
-    @Override
-    public List<CommandGuard> guards() {
-        return guards;
     }
 
     private CommandGuard resolveGuard(Class<? extends CommandGuard> type) {
