@@ -1,9 +1,9 @@
 package io.github.baevkir.sessionbot;
 
 /**
- * Escaping for text interpolated into a Telegram {@code HTML} parse-mode message. Telegram accepts
- * only a handful of named entities, so this escapes exactly {@code & < >} rather than using a general
- * HTML escaper, which would emit entities such as {@code &eacute;} that Telegram rejects.
+ * Escaping for text interpolated into a Telegram {@code HTML} parse-mode message. Telegram decodes
+ * only a handful of named entities, so this escapes exactly {@code & < >}: a general HTML escaper emits
+ * entities such as {@code &eacute;}, which Telegram shows as literal text.
  */
 public final class TelegramHtml {
 

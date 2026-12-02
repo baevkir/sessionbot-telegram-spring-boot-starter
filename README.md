@@ -374,8 +374,8 @@ client's own; a `.timeout(...)` added by the caller does not cancel a request th
 ### Text in HTML messages
 
 Escape text interpolated into a message sent with `ParseMode.HTML` with `TelegramHtml.escape`. It
-escapes `&`, `<` and `>`, and only those, since Telegram rejects the other named entities a general
-HTML escaper emits; `null` becomes an empty string.
+escapes `&`, `<` and `>`, and only those: Telegram decodes no other named entity, so one a general
+HTML escaper emits (`&eacute;`) shows as literal text. `null` becomes an empty string.
 
 ```java
 SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)

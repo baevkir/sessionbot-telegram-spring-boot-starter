@@ -8,7 +8,8 @@ Target: 0.3.0-SNAPSHOT (additive; the internal class moves)
 ## Problem
 
 Text interpolated into an `HTML` parse-mode message must escape `&`, `<` and `>`, and only those:
-Telegram rejects the other named entities a general HTML escaper emits (`&eacute;`, `&middot;`). The
+Telegram decodes no other named entity, so one a general HTML escaper emits (`&eacute;`,
+`&middot;`) shows as literal text. The
 starter has exactly this in `internal.TelegramHtml`, which carries no compatibility guarantee, so apps
 copy it. family-iot has six copies (`Html.esc` / `Html.escape` in three bots, and private helpers in
 three bot-admin presenters). Every copy turns `null` into `""`; the starter's returns `null`.
