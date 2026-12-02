@@ -5,8 +5,8 @@ import org.reactivestreams.Publisher;
 
 /**
  * Computes a parameter's options from the conversation, e.g. the caller's own records; a bean named by
- * {@code @Rendering(optionsProvider = ...)}. It is called when the parameter is asked for and again when it is
- * answered, so keep it cheap.
+ * {@code @Rendering(optionsProvider = ...)}. With {@code onlyOptions} it is called on every step of the conversation
+ * once the parameter has an answer, so keep it cheap; an empty list leaves such a parameter unanswerable.
  */
 @FunctionalInterface
 public interface OptionsProvider {

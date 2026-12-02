@@ -50,7 +50,7 @@ person in the chat (tap, don't type) and easy for the developer to extend. Today
         @RenderingOption(value = "s", displayValue = "Small"),
         @RenderingOption(value = "m", displayValue = "Medium")}, onlyOptions = true)) String size
 
-@Parameter("color") Color color                 // an enum: its constants are the options, always the only ones
+@Parameter("color") Color color                 // an enum: its constants are the options; an answer must convert to one
 
 @Parameter(value = "plan", rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan
 ```
@@ -62,7 +62,8 @@ person in the chat (tap, don't type) and easy for the developer to extend. Today
 - `io.github.baevkir.sessionbot.render.OptionsProvider`, a functional interface:
   `Publisher<ParameterOption> options(CommandContext context)`. A Spring bean, looked up by type. It is
   called when the parameter is asked for and again when it is answered.
-- An enum parameter's options are its constants: value `name()`, label `toString()`.
+- An enum parameter's options are its constants: the value as Jackson writes it (amended after review:
+  `name()` broke `@JsonProperty` / `@JsonValue` enums), the label `toString()`.
 - Precedence is not needed: setting both `options` and `optionsProvider` fails startup, as does
   `onlyOptions` with no source (no options, no provider, not an enum) and a provider type without a
   unique bean. Each message names the command and the parameter. Implementer's call: fail fast, like
@@ -77,9 +78,11 @@ is not a date, a time or a boolean) lays the buttons out three to a row, labels 
 
 ### Accepting only the options
 
-A parameter is restricted when `onlyOptions` is set or its type is an enum. Before the command method
+A parameter is restricted when `onlyOptions` is set (the answer must be an option's value) or its type
+is an enum (amended after review: the answer must convert to a constant, so an enum with its own renderer
+or partial options keeps working). Before the command method
 is matched and invoked, the dispatcher checks every restricted parameter that has an answer, in
-placeholder order. An empty answer (a skip) or the null marker is not checked. The first answer that is
+placeholder order. An optional parameter's empty answer (a skip) or null marker is not checked; a required one's is. The first answer that is
 not one of the options' values (exact match):
 
 - is dropped, together with every answer after it (`ConversationState.dropAnswersFrom(index)`, which

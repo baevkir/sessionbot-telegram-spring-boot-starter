@@ -176,14 +176,21 @@ class PlanOptions implements OptionsProvider {
 ```
 
 An option's value is what its button sends back, so keep it short (callback data is capped at 64
-bytes); its label may be a `{key}` from your messages. An enum constant's value is its `name()` and its
-label its `toString()`. The buttons wrap three to a row.
+bytes); its label may be a `{key}` from your messages. An enum constant's value is what Jackson writes for
+it (its name, unless `@JsonProperty` or `@JsonValue` says otherwise) and its label its `toString()`. The
+buttons wrap three to a row.
 
-Options are suggestions: the person may still type something else. With `onlyOptions = true`, and always
-for an enum, any other answer — typed, tapped or carried by the command itself — is dropped and the
-parameter asked again, saying to choose one of the options. A provider is called when the parameter is
-asked for and again when it is answered, so keep it cheap. Setting both `options` and `optionsProvider`,
-`onlyOptions` with no options, or a provider type with no bean fails startup.
+Options are suggestions: the person may still type something else. With `onlyOptions = true` any other
+answer — typed, tapped or carried by the command itself — is dropped and the parameter asked again,
+saying to choose one of the options. An enum parameter accepts any answer that converts to one of its
+constants and asks again otherwise.
+
+A provider is called when the parameter is asked for and, with `onlyOptions`, on every later step of the
+conversation, so keep it cheap; if its options change, an answer no longer among them is asked again. A
+provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
+return at least one, or give the parameter a renderer of its own, which receives the empty list and can
+say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no options, or a provider type
+with no bean fails startup.
 
 ### The conversation: `CommandContext`
 

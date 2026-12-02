@@ -57,9 +57,9 @@ public class CommandsDispatcher {
         this.commandDescription = botCommand.description();
         this.hidden = botCommand.hidden();
         this.methodMatcher = MethodMatcher.create(command);
-        this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext);
         mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
+        this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper);
         this.applicationContext = applicationContext;
     }
 
@@ -153,19 +153,18 @@ public class CommandsDispatcher {
         return invocationResult;
     }
 
-    /** The first answer that is not one of its parameter's options, for a parameter that accepts only them; empty when there is none. */
+    /** The first answer its parameter does not accept (see {@link ParameterOptions#accepts}); empty when there is none. */
     public Mono<RejectedAnswer> rejectedAnswer(CommandContext context) {
         var answers = context.getAnswers();
         return Mono.justOrEmpty(methodMatcher.getMatchingMethod(context))
             .flatMapMany(method -> Flux.fromIterable(method.getParameters())
-                .filter(parameter -> parameter.isAnnotated() && parameterOptions.restricted(parameter)
-                    && isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName())))
+                .filter(parameter -> parameter.isAnnotated()
+                    && isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName()), parameter))
                 .map(parameter -> new RejectedAnswer(method.getPlaceholderIndexes().get(parameter.getName()), parameter))
                 .sort(Comparator.comparingInt(RejectedAnswer::index))
-                .concatMap(candidate -> parameterOptions.of(candidate.parameter(), context)
-                    .filter(options -> options.stream()
-                        .noneMatch(option -> option.value().equals(answers.get(candidate.index()))))
-                    .map(options -> candidate)))
+                .concatMap(candidate -> parameterOptions.accepts(candidate.parameter(), answers.get(candidate.index()), context)
+                    .filter(accepted -> !accepted)
+                    .map(accepted -> candidate)))
             .next();
     }
 
@@ -210,13 +209,13 @@ public class CommandsDispatcher {
                 .build()));
     }
 
-    /** Whether an answer is there to check: a skip leaves it empty, and the null marker is no answer. */
-    private static boolean isChecked(List<String> answers, Integer index) {
-        if (index == null || index >= answers.size()) {
+    /** Whether an answer is there to check; an optional parameter's skip (empty) or null marker is not. */
+    private static boolean isChecked(List<String> answers, Integer index, ParameterDescriptor parameter) {
+        if (index == null || index >= answers.size() || answers.get(index) == null) {
             return false;
         }
         var answer = answers.get(index);
-        return answer != null && !answer.isEmpty() && !CommandConstants.NULL_ANSWER.equals(answer);
+        return parameter.isRequired() || !answer.isEmpty() && !CommandConstants.NULL_ANSWER.equals(answer);
     }
 
     private String escapedDisplayName(ParameterDescriptor parameter, CommandContext context) {

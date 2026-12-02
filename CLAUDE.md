@@ -90,7 +90,7 @@ Commands and inline-button callbacks are encoded as strings, parsed by `MessageD
 
 Built-ins: `TextParameterRenderer`, `DateParameterRenderer`, `TimeParameterRenderer`, `BooleanParameterRenderer`, and `CompositeParameterRenderer` (the `defaultParameterRenderer` bean, which dispatches on the parameter's Java type). Select a renderer on a parameter via `@Parameter(rendering = @Rendering(name = "...", type = ..., options = {...}))`. A custom renderer is just another `ParameterRenderer` bean, referenced by name or type the same way.
 
-Options come from `@Rendering(options = ...)`, an `OptionsProvider` bean (`@Rendering(optionsProvider = ...)`) or an enum parameter's constants; `ParameterOptions` resolves them before rendering and fails startup on a misconfigured parameter. With `onlyOptions` (always for an enum) `DispatcherBotCommand.process` first asks `CommandsDispatcher.rejectedAnswer`: an answer outside the options is dropped with those after it (`ConversationState.dropAnswersFrom`) and the parameter re-asked (`param.notAnOption`).
+Options come from `@Rendering(options = ...)`, an `OptionsProvider` bean (`@Rendering(optionsProvider = ...)`) or an enum parameter's constants; `ParameterOptions` resolves them before rendering and fails startup on a misconfigured parameter. `DispatcherBotCommand.process` first asks `CommandsDispatcher.rejectedAnswer`, which checks each answer with `ParameterOptions.accepts` (with `onlyOptions`: one of the options' values; an enum: converts to a constant): a rejected answer is dropped with those after it (`ConversationState.dropAnswersFrom`) and the parameter re-asked (`param.notAnOption`).
 
 ## Sending from app code
 

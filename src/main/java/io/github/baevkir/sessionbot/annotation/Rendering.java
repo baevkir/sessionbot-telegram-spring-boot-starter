@@ -18,6 +18,6 @@ public @interface Rendering {
     /** A bean that computes the options for the conversation, instead of {@link #options()}. */
     Class<? extends OptionsProvider> optionsProvider() default OptionsProvider.class;
 
-    /** Accept nothing but the options' values: any other answer is asked again. An enum parameter always is. */
+    /** Accept nothing but the options' values: any other answer is asked again. */
     boolean onlyOptions() default false;
 }

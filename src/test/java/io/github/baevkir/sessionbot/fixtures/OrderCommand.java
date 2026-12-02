@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.fixtures;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
@@ -72,9 +73,25 @@ public class OrderCommand {
         return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("gift:" + wrap).build();
     }
 
+    @CommandMethod(arguments = "tone&{tone}")
+    public SendMessage tone(@Parameter("tone") Tone tone) {
+        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("tone:" + tone.name()).build();
+    }
+
+    @CommandMethod(arguments = "broken&{plan}")
+    public SendMessage broken(@Parameter(value = "plan",
+        rendering = @Rendering(optionsProvider = FailingOptions.class, onlyOptions = true)) String plan) {
+        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("broken:" + plan).build();
+    }
+
     public List<String> capturedContextAnswers() {
         return capturedContextAnswers;
     }
 
     public enum Color { RED, GREEN }
+
+    public enum Tone {
+        @JsonProperty("warm") WARM,
+        @JsonProperty("cool") COOL
+    }
 }

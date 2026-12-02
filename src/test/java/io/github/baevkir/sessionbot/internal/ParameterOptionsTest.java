@@ -1,10 +1,14 @@
 package io.github.baevkir.sessionbot.internal;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Rendering;
 import io.github.baevkir.sessionbot.annotation.RenderingOption;
+import io.github.baevkir.sessionbot.error.BotCommandException;
+import io.github.baevkir.sessionbot.fixtures.FailingOptions;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.fixtures.PlanOptions;
 import io.github.baevkir.sessionbot.render.OptionsProvider;
@@ -34,6 +38,7 @@ class ParameterOptionsTest {
     void setUp() {
         applicationContext = new GenericApplicationContext();
         applicationContext.registerBean(PlanOptions.class);
+        applicationContext.registerBean(FailingOptions.class);
         applicationContext.refresh();
     }
 
@@ -52,16 +57,17 @@ class ParameterOptionsTest {
             .verifyComplete();
     }
 
-    @DisplayName("an enum offers its constants: the value is the name, the label its toString(), and only they are accepted")
+    @DisplayName("an enum offers its constants: the value is what Jackson writes, the label its toString()")
     @Test
     void anEnumOffersItsConstants() {
         var choices = new Choices();
-        var shade = parameter(choices, "shade&{shade}");
 
-        StepVerifier.create(optionsOf(choices).of(shade, context))
+        StepVerifier.create(optionsOf(choices).of(parameter(choices, "shade&{shade}"), context))
             .expectNext(List.of(new ParameterOption("DARK", "dark"), new ParameterOption("LIGHT", "light")))
             .verifyComplete();
-        assertThat(optionsOf(choices).restricted(shade)).isTrue();
+        StepVerifier.create(optionsOf(choices).of(parameter(choices, "tone&{tone}"), context))
+            .expectNext(List.of(new ParameterOption("warm", "WARM"), new ParameterOption("cool", "COOL")))
+            .verifyComplete();
     }
 
     @DisplayName("a provider offers its options for the conversation")
@@ -74,15 +80,38 @@ class ParameterOptionsTest {
             .verifyComplete();
     }
 
-    @DisplayName("onlyOptions restricts a parameter, plain options do not")
+    @DisplayName("onlyOptions accepts only the options' values, plain options accept anything")
     @Test
-    void onlyOptionsRestrictsAndPlainOptionsDoNot() {
+    void onlyOptionsAcceptsOnlyTheOptionsValues() {
         var choices = new Choices();
         var options = optionsOf(choices);
 
-        assertThat(options.restricted(parameter(choices, "strict&{size}"))).isTrue();
-        assertThat(options.restricted(parameter(choices, "size&{size}"))).isFalse();
-        assertThat(options.restricted(parameter(choices, "plan&{plan}"))).isFalse();
+        StepVerifier.create(options.accepts(parameter(choices, "strict&{size}"), "s", context)).expectNext(true).verifyComplete();
+        StepVerifier.create(options.accepts(parameter(choices, "strict&{size}"), "x", context)).expectNext(false).verifyComplete();
+        StepVerifier.create(options.accepts(parameter(choices, "size&{size}"), "x", context)).expectNext(true).verifyComplete();
+        StepVerifier.create(options.accepts(parameter(choices, "plan&{plan}"), "x", context)).expectNext(true).verifyComplete();
+    }
+
+    @DisplayName("an enum accepts what Jackson converts to a constant, not only the offered values")
+    @Test
+    void anEnumAcceptsWhatConvertsToAConstant() {
+        var choices = new Choices();
+        var options = optionsOf(choices);
+
+        StepVerifier.create(options.accepts(parameter(choices, "shade&{shade}"), "DARK", context)).expectNext(true).verifyComplete();
+        StepVerifier.create(options.accepts(parameter(choices, "shade&{shade}"), "PURPLE", context)).expectNext(false).verifyComplete();
+        StepVerifier.create(options.accepts(parameter(choices, "tone&{tone}"), "warm", context)).expectNext(true).verifyComplete();
+        StepVerifier.create(options.accepts(parameter(choices, "tone&{tone}"), "WARM", context)).expectNext(false).verifyComplete();
+    }
+
+    @DisplayName("a failing provider fails as a command error that carries the conversation")
+    @Test
+    void aFailingProviderFailsAsACommandError() {
+        var broken = new Broken();
+
+        StepVerifier.create(optionsOf(broken).of(parameter(broken, "pick&{choice}"), context))
+            .expectErrorMatches(error -> error instanceof BotCommandException command && command.getContext() == context)
+            .verify();
     }
 
     @DisplayName("both options and a provider fail startup")
@@ -110,7 +139,8 @@ class ParameterOptionsTest {
     }
 
     private ParameterOptions optionsOf(Object command) {
-        return new ParameterOptions("choices", MethodMatcher.create(command).getMethods(), applicationContext);
+        return new ParameterOptions("choices", MethodMatcher.create(command).getMethods(), applicationContext,
+            new ObjectMapper());
     }
 
     private static ParameterDescriptor parameter(Object command, String template) {
@@ -141,6 +171,17 @@ class ParameterOptionsTest {
 
         @CommandMethod(arguments = "plan&{plan}")
         public void plan(@Parameter(value = "plan", rendering = @Rendering(optionsProvider = PlanOptions.class)) String plan) {
+        }
+
+        @CommandMethod(arguments = "tone&{tone}")
+        public void tone(@Parameter("tone") Tone tone) {
+        }
+    }
+
+    static class Broken {
+
+        @CommandMethod(arguments = "pick&{choice}")
+        public void pick(@Parameter(value = "choice", rendering = @Rendering(optionsProvider = FailingOptions.class)) String choice) {
         }
     }
 
@@ -181,5 +222,10 @@ class ParameterOptionsTest {
         public String toString() {
             return name().toLowerCase(Locale.ROOT);
         }
+    }
+
+    enum Tone {
+        @JsonProperty("warm") WARM,
+        @JsonProperty("cool") COOL
     }
 }

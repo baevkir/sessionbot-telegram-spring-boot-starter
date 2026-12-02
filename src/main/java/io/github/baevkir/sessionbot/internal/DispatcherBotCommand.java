@@ -77,7 +77,7 @@ public class DispatcherBotCommand implements RegisteredCommand {
         return commandsDispatcher.reask(commandContext, rejected);
     }
 
-    /** Today's flow: invoke the command, or prompt for what is missing, then close and clean up. */
+    /** The regular flow: invoke the command, or prompt for what is missing, then close and clean up. */
     private Publisher<? extends PartialBotApiMethod<?>> dispatch(ConversationState commandContext) {
         var invocationResult = commandsDispatcher.invoke(commandContext);
         if (invocationResult.hasErrors()) {

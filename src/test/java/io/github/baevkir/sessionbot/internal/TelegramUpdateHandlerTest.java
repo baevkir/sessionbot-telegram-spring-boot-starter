@@ -316,6 +316,42 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("an enum whose constants Jackson names differently accepts those names")
+    @Test
+    void anEnumWithJsonPropertyAcceptsItsJsonValue() {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?tone&warm")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNext("tone:WARM")
+            .verifyComplete();
+    }
+
+    @DisplayName("the null marker is not an answer to a required parameter that accepts only options")
+    @Test
+    void aNullMarkerForARequiredChoiceIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?size")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "null")),
+            Fixtures.wrap(Fixtures.callbackUpdate(3, Fixtures.CHAT_ID, 999, "s")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("size"))
+            .expectNextMatches(text -> text.contains("choose one of the options"))
+            .expectNext("size:s")
+            .verifyComplete();
+    }
+
+    @DisplayName("a provider that fails reaches the command's error handling with the conversation")
+    @Test
+    void aFailingProviderFailsAsACommandError() {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?broken")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates))
+            .expectErrorMatches(error -> error instanceof BotCommandException command
+                && command.getContext() != null && error.getCause() instanceof IllegalStateException)
+            .verify();
+    }
+
     @DisplayName("options without onlyOptions still accept free text")
     @Test
     void plainOptionsStillAcceptFreeText() {
