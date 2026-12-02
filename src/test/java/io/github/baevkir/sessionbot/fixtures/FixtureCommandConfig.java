@@ -23,6 +23,11 @@ public class FixtureCommandConfig {
     }
 
     @Bean
+    public PlanOptions planOptions() {
+        return new PlanOptions();
+    }
+
+    @Bean
     public EchoCommand echoCommand() {
         return new EchoCommand();
     }

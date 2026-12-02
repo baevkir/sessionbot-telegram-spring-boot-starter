@@ -10,8 +10,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import reactor.test.StepVerifier;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -248,5 +253,35 @@ class CommandsDispatcherTest {
             assertThat(result.getInvocationError().getCause())
                 .hasMessageContaining("when");
         }
+    }
+
+    @Nested
+    @DisplayName("options")
+    class Options {
+
+        @Test
+        @DisplayName("an enum parameter is offered its constants")
+        void anEnumParameterIsOfferedItsConstants() {
+            var result = orderDispatcher.invoke(ctx("/order?color"));
+
+            StepVerifier.create(result.getInvocationArgument())
+                .assertNext(prompt -> assertThat(buttonTexts(prompt)).containsExactly("RED", "GREEN"))
+                .verifyComplete();
+        }
+
+        @Test
+        @DisplayName("a provider's parameter is offered its options")
+        void aProviderParameterIsOfferedItsOptions() {
+            var result = orderDispatcher.invoke(ctx("/order?plan"));
+
+            StepVerifier.create(result.getInvocationArgument())
+                .assertNext(prompt -> assertThat(buttonTexts(prompt)).containsExactly("Plan 1", "Plan 2"))
+                .verifyComplete();
+        }
+    }
+
+    private static List<String> buttonTexts(PartialBotApiMethod<?> prompt) {
+        var keyboard = (InlineKeyboardMarkup) ((SendMessage) prompt).getReplyMarkup();
+        return keyboard.getKeyboard().stream().flatMap(List::stream).map(InlineKeyboardButton::getText).toList();
     }
 }

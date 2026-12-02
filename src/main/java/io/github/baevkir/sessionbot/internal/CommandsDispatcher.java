@@ -43,6 +43,7 @@ public class CommandsDispatcher {
     @Getter private final String commandDescription;
     @Getter private final boolean hidden;
     private final MethodMatcher methodMatcher;
+    private final ParameterOptions parameterOptions;
     private final ObjectMapper mapper;
     private final ApplicationContext applicationContext;
 
@@ -55,6 +56,7 @@ public class CommandsDispatcher {
         this.commandDescription = botCommand.description();
         this.hidden = botCommand.hidden();
         this.methodMatcher = MethodMatcher.create(command);
+        this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext);
         mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
         this.applicationContext = applicationContext;
@@ -94,16 +96,8 @@ public class CommandsDispatcher {
                             args.add(null);
                         } else {
                             log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
-                            invocationResult.invocationArgument = getRenderer(parameter).render(
-                                ParameterRequest.builder()
-                                    .index(index)
-                                    .text(labels().missingParameter(context, TelegramHtml.escape(labels().resolve(parameter.getDisplayName(), context))))
-                                    .parameterType(parameter.getParameterType())
-                                    .required(parameter.isRequired())
-                                    .context(context)
-                                    .options(parameter.getOptions())
-                                    .build()
-                            );
+                            invocationResult.invocationArgument = prompt(parameter, index, context,
+                                labels().missingParameter(context, escapedDisplayName(parameter, context)));
                             return invocationResult;
                         }
                     }
@@ -174,6 +168,25 @@ public class CommandsDispatcher {
                 });
         }
         return Optional.empty();
+    }
+
+    /** Asks for a parameter, offering its options. */
+    private Publisher<? extends PartialBotApiMethod<?>> prompt(ParameterDescriptor parameter, Integer index,
+                                                              CommandContext context, String text) {
+        var renderer = getRenderer(parameter);
+        return parameterOptions.of(parameter, context)
+            .<PartialBotApiMethod<?>>flatMapMany(options -> renderer.render(ParameterRequest.builder()
+                .index(index)
+                .text(text)
+                .parameterType(parameter.getParameterType())
+                .required(parameter.isRequired())
+                .context(context)
+                .options(options)
+                .build()));
+    }
+
+    private String escapedDisplayName(ParameterDescriptor parameter, CommandContext context) {
+        return TelegramHtml.escape(labels().resolve(parameter.getDisplayName(), context));
     }
 
     private BotLabels labels() {
