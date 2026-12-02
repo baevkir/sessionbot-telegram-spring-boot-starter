@@ -70,6 +70,41 @@ class CommandContextTest {
     }
 
     @Test
+    @DisplayName("getOpeningCallbackMessage is the opening card after a tap on a prompt")
+    void openingCallbackMessageIsTheCardAfterAPromptTap() {
+        var context = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/order"))
+            .addUpdate(Fixtures.answerWrapper(2, 555, "book"));
+
+        assertThat(context.getOpeningCallbackMessage()).get()
+            .extracting(message -> message.getMessageId()).isEqualTo(100);
+        assertThat(context.getCallbackMessage()).get()
+            .extracting(message -> message.getMessageId()).isEqualTo(555);
+    }
+
+    @Test
+    @DisplayName("getOpeningCallbackMessage is empty for a typed command")
+    void noOpeningCallbackMessageForTypedCommand() {
+        var context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order"));
+
+        assertThat(context.getOpeningCallbackMessage()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("getOpeningCallbackMessage is the tapped message of a bare tap")
+    void openingCallbackMessageOfABareTap() {
+        var context = CommandContext.of(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, "stray"));
+
+        assertThat(context.getOpeningCallbackMessage()).get()
+            .extracting(message -> message.getMessageId()).isEqualTo(300);
+    }
+
+    @Test
+    @DisplayName("getOpeningCallbackMessage is empty before any update")
+    void noOpeningCallbackMessageBeforeAnyUpdate() {
+        assertThat(ConversationState.empty().getOpeningCallbackMessage()).isEmpty();
+    }
+
+    @Test
     @DisplayName("getAnswers is unmodifiable")
     void answersAreUnmodifiable() {
         var context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy"));
