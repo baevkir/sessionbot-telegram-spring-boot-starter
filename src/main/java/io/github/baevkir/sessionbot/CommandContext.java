@@ -38,8 +38,17 @@ public interface CommandContext {
     /** The latest update of the conversation. */
     Optional<UpdateWrapper> getCurrentUpdate();
 
-    /** The message whose inline button was tapped: the latest update's, else the opening update's. */
+    /**
+     * The message whose inline button was tapped: the latest update's, else the opening update's. After a tap on a
+     * parameter prompt it is the prompt, which the library deletes once the command has run; the card a command was
+     * opened from is {@link #getOpeningCallbackMessage()}.
+     */
     Optional<MaybeInaccessibleMessage> getCallbackMessage();
+
+    /** The message whose inline button opened the context; empty when it was opened by typing. */
+    default Optional<MaybeInaccessibleMessage> getOpeningCallbackMessage() {
+        return Optional.ofNullable(getCommandUpdate()).flatMap(UpdateWrapper::getCallbackMessage);
+    }
 
     DynamicParameters getDynamicParams();
 }

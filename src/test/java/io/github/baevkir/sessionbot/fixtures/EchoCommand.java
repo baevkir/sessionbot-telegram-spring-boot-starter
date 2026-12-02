@@ -9,6 +9,7 @@ import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
@@ -63,5 +64,11 @@ public class EchoCommand {
     @CommandMethod(arguments = "sentAfter&{word}")
     public Mono<Message> sentAfter(@Parameter("word") String word) {
         return Mono.just(Fixtures.message(Fixtures.CHAT_ID, 501, word));
+    }
+
+    @CommandMethod(arguments = "card&{word}")
+    public SendMessage card(@Parameter("word") String word, CommandContext context) {
+        var card = context.getOpeningCallbackMessage().map(MaybeInaccessibleMessage::getMessageId).orElse(null);
+        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("card:" + card).build();
     }
 }

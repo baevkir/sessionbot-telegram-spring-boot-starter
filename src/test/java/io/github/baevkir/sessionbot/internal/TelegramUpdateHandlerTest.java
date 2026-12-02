@@ -240,6 +240,23 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("a command opened from a card sees that card after a prompt, and the card is not deleted")
+    @Test
+    void aCommandOpenedFromACardSeesItAfterAPrompt() throws Exception {
+        var handler = handler(ALLOW);
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?card")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "hi")));
+
+        StepVerifier.create(handler.handleUpdates(updates).filter(SendMessage.class::isInstance)
+                .map(sent -> ((SendMessage) sent).getText()))
+            .expectNextMatches(text -> text.contains("word"))
+            .expectNext("card:100")
+            .verifyComplete();
+
+        assertThat(deletedIds()).contains(999).doesNotContain(100);
+    }
+
     @DisplayName("a close tap during a command deletes the tapped message and keeps the conversation")
     @Test
     void aCloseTapDuringACommandKeepsTheConversation() throws Exception {
