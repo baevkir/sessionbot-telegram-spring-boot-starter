@@ -47,6 +47,12 @@
   dropped with the answers after it and the parameter asked again with the new `param.notAnOption`
   label. A provider that fails reaches the command error handlers. Both `options` and `optionsProvider`,
   `onlyOptions` with no options, or a provider type with no bean fail startup.
+- **Every button tap is answered.** Telegram shows a spinner on a pressed button until the bot answers
+  the callback query; the starter now answers each tap once it has been handled — close taps, guard
+  denials and failures included — or after `sessionbot.telegram.callback-answer-timeout` (default 3 s)
+  if that takes longer. A command that returns its own `AnswerCallbackQuery` for the tap (a toast or an
+  alert) before the timeout is not answered again. `TelegramUpdateHandler` has a constructor that takes
+  the `CallbackAnswers` last.
 
 ### Changed
 
