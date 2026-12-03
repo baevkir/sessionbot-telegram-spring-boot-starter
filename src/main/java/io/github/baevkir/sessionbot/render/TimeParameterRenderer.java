@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -52,6 +53,7 @@ public class TimeParameterRenderer implements ParameterRenderer {
             return SendMessage.builder()
                 .chatId(context.getChatId())
                 .text(parameterRequest.getText())
+                .parseMode(ParseMode.HTML)
                 .replyMarkup(keyboard)
                 .build();
         });

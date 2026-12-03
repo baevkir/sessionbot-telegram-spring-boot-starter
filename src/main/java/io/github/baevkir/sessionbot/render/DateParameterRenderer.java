@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
@@ -49,6 +50,7 @@ public class DateParameterRenderer implements ParameterRenderer {
                 .builder()
                 .chatId(parameterRequest.getContext().getChatId())
                 .text(labels.dateFormatHint(parameterRequest.getContext(), parameterRequest.getText(), LocalDate.now().format(ISO_DATE)))
+                .parseMode(ParseMode.HTML)
                 .replyMarkup(buildKeyBoard(parameterRequest, date))
                 .build();
         });

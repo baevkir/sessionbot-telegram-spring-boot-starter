@@ -14,6 +14,7 @@ import java.util.List;
 public class ParameterRequest {
     private final CommandContext context;
     private final Integer index;
+    /** The prompt's text, already HTML-escaped: send it with {@code ParseMode.HTML}. */
     private final String text;
     private final Class<?> parameterType;
     private final boolean required;

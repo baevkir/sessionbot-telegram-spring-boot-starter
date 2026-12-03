@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.internal.ConversationState;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.CommandContext;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -13,6 +14,7 @@ import reactor.test.StepVerifier;
 
 import java.time.LocalTime;
 import java.util.Locale;
+
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -105,6 +107,20 @@ class TimeParameterRendererTest {
 
         StepVerifier.create(Mono.from(factory.render(request(commandContext(), true))))
             .assertNext(method -> assertThat(method).isInstanceOf(SendMessage.class))
+            .verifyComplete();
+    }
+
+    @Test
+    void thePromptIsSentAsHtml() {
+        var request = ParameterRequest.builder()
+            .context(commandContext()).index(0).text("Q&amp;A").parameterType(LocalTime.class).required(true).build();
+
+        StepVerifier.create(Mono.from(renderer.render(request)))
+            .assertNext(method -> {
+                var prompt = (SendMessage) method;
+                assertThat(prompt.getParseMode()).isEqualTo(ParseMode.HTML);
+                assertThat(prompt.getText()).contains("Q&amp;A");
+            })
             .verifyComplete();
     }
 }
