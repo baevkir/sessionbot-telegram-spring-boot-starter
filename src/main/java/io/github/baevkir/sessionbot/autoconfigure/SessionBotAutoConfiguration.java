@@ -49,7 +49,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
@@ -75,7 +74,7 @@ import java.util.stream.Collectors;
  * applies instead.
  */
 @AutoConfiguration
-@ConditionalOnProperty(value = {"token", "bot-username"}, prefix = "sessionbot.telegram")
+@ConditionalOnSessionBot
 @EnableConfigurationProperties(SessionBotProperties.class)
 public class SessionBotAutoConfiguration {
 

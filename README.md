@@ -471,7 +471,7 @@ and in a group anyone can close.
 
 ## Without a token
 
-When `sessionbot.telegram.token` or `bot-username` is not set (an empty value counts as set), the bot does
+When `sessionbot.telegram.token` or `bot-username` is not set (blank or `false` counts as not set), the bot does
 not start, but the beans an application injects to talk to Telegram still exist, so a test or a local run
 starts without mocking them. Nothing reaches Telegram, and a warning at startup says so:
 
@@ -486,8 +486,8 @@ wins, as it does with a token. A `MessageExecutor` of your own sees only the cal
 directly, since the offline `MessageSender` does not go through it.
 
 Since these beans exist with or without a token, a missing `MessageExecutor` or `CommandMenuService` no
-longer means the bot is off. Code that runs only with the bot should check the properties instead, e.g.
-`@ConditionalOnProperty(prefix = "sessionbot.telegram", name = {"token", "bot-username"})`.
+longer means the bot is off. Annotate code that runs only with the bot with `@ConditionalOnSessionBot`, the
+condition the starter itself uses.
 
 ## Configuration reference
 

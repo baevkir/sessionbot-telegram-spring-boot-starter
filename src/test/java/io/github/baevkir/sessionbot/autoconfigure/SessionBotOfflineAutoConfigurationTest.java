@@ -25,6 +25,8 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
@@ -111,5 +113,65 @@ class SessionBotOfflineAutoConfigurationTest {
         runner.run(context -> assertThat(context).hasNotFailed());
 
         assertThat(output).contains("nothing is sent to Telegram");
+    }
+
+    @DisplayName("a blank token is no token: the context is offline")
+    @Test
+    void aBlankTokenIsOffline() {
+        withoutNetwork().withPropertyValues("sessionbot.telegram.token=   ", "sessionbot.telegram.bot-username=test-bot")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(MessageSender.class)).isInstanceOf(OfflineMessageSender.class);
+                    assertThat(context).doesNotHaveBean(CommandsSessionBot.class);
+                });
+    }
+
+    @DisplayName("a blank bot username keeps the context offline")
+    @Test
+    void aBlankBotUsernameIsOffline() {
+        withoutNetwork().withPropertyValues("sessionbot.telegram.token=test-token", "sessionbot.telegram.bot-username=")
+                .run(context -> {
+                    assertThat(context.getBean(MessageSender.class)).isInstanceOf(OfflineMessageSender.class);
+                    assertThat(context).doesNotHaveBean(CommandsSessionBot.class);
+                });
+    }
+
+    @DisplayName("a token of false keeps the context offline, as before")
+    @Test
+    void falseIsOffline() {
+        withoutNetwork().withPropertyValues("sessionbot.telegram.token=false", "sessionbot.telegram.bot-username=test-bot")
+                .run(context -> {
+                    assertThat(context.getBean(MessageSender.class)).isInstanceOf(OfflineMessageSender.class);
+                    assertThat(context).doesNotHaveBean(CommandsSessionBot.class);
+                });
+    }
+
+    @DisplayName("@ConditionalOnSessionBot follows whether the bot starts")
+    @Test
+    void conditionalOnSessionBotFollowsTheBot() {
+        var runner = withoutNetwork().withUserConfiguration(BotOnly.class);
+
+        runner.withPropertyValues("sessionbot.telegram.token=test-token", "sessionbot.telegram.bot-username=test-bot")
+                .run(context -> assertThat(context).hasBean("botOnly"));
+        runner.withPropertyValues("sessionbot.telegram.token=   ", "sessionbot.telegram.bot-username=test-bot")
+                .run(context -> assertThat(context).doesNotHaveBean("botOnly"));
+    }
+
+    /** The two network beans mocked, so a context that goes online by mistake never reaches Telegram. */
+    private ApplicationContextRunner withoutNetwork() {
+        return runner
+                .withBean(TelegramClient.class, () -> Mockito.mock(TelegramClient.class))
+                .withBean(TelegramBotsLongPollingApplication.class,
+                        () -> Mockito.mock(TelegramBotsLongPollingApplication.class));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class BotOnly {
+
+        @Bean
+        @ConditionalOnSessionBot
+        String botOnly() {
+            return "bot";
+        }
     }
 }
