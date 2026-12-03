@@ -29,6 +29,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.util.concurrent.Queues;
 
 import java.time.Duration;
 import java.util.List;
@@ -215,7 +216,8 @@ public class TelegramUpdateHandler {
             var conversation = new AtomicReference<>(ConversationState.empty());
             return updates
                 .filter(this::addressedToThisBot)
-                // a tap's deadline counts from its arrival, while it waits for its turn
+                // a tap's deadline counts from its arrival, while it waits for its turn; the prefetch lets
+                // updates arrive here ahead of their turn, which is still taken strictly one at a time
                 .map(callbackAnswers::arrived)
                 .concatMap(pending -> Mono.defer(() -> {
                     var update = pending.update();
@@ -230,7 +232,7 @@ public class TelegramUpdateHandler {
                         .map(results -> new DispatchOutcome(conversation.get(), results));
                 })
                     .doOnNext(outcome -> pending.sent(outcome.results()))
-                    .doFinally(signal -> pending.settle()))
+                    .doFinally(signal -> pending.settle()), Queues.XS_BUFFER_SIZE)
                 .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
                 .concatMapIterable(DispatchOutcome::results);
         });

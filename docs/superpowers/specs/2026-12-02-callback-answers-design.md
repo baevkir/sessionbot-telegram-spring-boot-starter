@@ -43,7 +43,10 @@ command that answers the tap itself (a toast or an alert) is not answered again.
   - `Pending.settle()` stops the deadline and answers (`AnswerCallbackQuery` with the query id only)
     unless the query was already answered by the deadline or the command. It answers at most once.
 - `TelegramUpdateHandler.handleUpdates` maps each update to its `Pending` as it arrives in the chat's
-  stream, before the queue of `concatMap`, so the deadline counts while the tap waits its turn; after the
+  stream, before the queue of `concatMap`, so the deadline counts while the tap waits its turn (amended
+  after review: `concatMap` takes a prefetch for this, since without one it pulls the next update only
+  after the previous dispatch; behind a dispatch that blocks the chat's thread a tap still reaches the
+  queue only once it ends); after the
   update's dispatch it calls `sent` with the results and `settle` on any end — completion, error or
   cancellation. Close taps, guard denials, bare taps and failures are therefore all answered. A tap
   queued behind an update that ends the chat's stream is still answered by its deadline.

@@ -147,8 +147,14 @@ separator.
 
 Every button tap is answered, which stops the spinner Telegram shows on the button: once the tap has been
 handled, or after `sessionbot.telegram.callback-answer-timeout` (3 s) if that takes longer. To show a toast
-or an alert, a command returns its own `AnswerCallbackQuery` for the tap
-(`command.getUpdate().getCallbackQuery().getId()`) before that timeout; the tap is then not answered again.
+or an alert, a command returns its own `AnswerCallbackQuery` for the tap that ran it before that timeout;
+the tap is then not answered again. That tap is the latest update, which after a prompt is not the one that
+opened the command:
+
+```java
+var tap = context.getCurrentUpdate().orElse(context.getCommandUpdate());
+return AnswerCallbackQuery.builder().callbackQueryId(tap.getUpdate().getCallbackQuery().getId()).text("Saved").build();
+```
 
 Only button presses are read as wire format. Text the user types while a command waits for input is
 taken as one answer, verbatim — `Tom & Jerry` stays a single value — and a typed command such as

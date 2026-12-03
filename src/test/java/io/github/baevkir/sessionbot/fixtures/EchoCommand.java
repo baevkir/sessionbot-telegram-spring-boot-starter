@@ -14,6 +14,8 @@ import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessa
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
+
 @BotCommand(value = "echo", description = "Echo fixture")
 public class EchoCommand {
 
@@ -79,5 +81,24 @@ public class EchoCommand {
             .callbackQueryId(command.getUpdate().getCallbackQuery().getId())
             .text("Saved")
             .build();
+    }
+
+    @CommandMethod(arguments = "hang")
+    public Mono<SendMessage> hang() {
+        return Mono.never();
+    }
+
+    @CommandMethod(arguments = "toastAfter&{word}")
+    public AnswerCallbackQuery toastAfter(@Parameter("word") String word, CommandContext context) {
+        var tap = context.getCurrentUpdate().orElse(context.getCommandUpdate());
+        return AnswerCallbackQuery.builder()
+            .callbackQueryId(tap.getUpdate().getCallbackQuery().getId())
+            .text("Saved " + word)
+            .build();
+    }
+
+    @CommandMethod(arguments = "later")
+    public Mono<SendMessage> later() {
+        return Mono.delay(Duration.ofSeconds(1)).thenReturn(SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("later").build());
     }
 }

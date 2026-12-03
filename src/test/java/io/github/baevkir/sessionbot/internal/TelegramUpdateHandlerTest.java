@@ -47,6 +47,8 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.publisher.SignalType;
 import reactor.test.StepVerifier;
 import reactor.test.scheduler.VirtualTimeScheduler;
@@ -61,6 +63,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
@@ -127,6 +130,15 @@ class TelegramUpdateHandlerTest {
             commandsFactory, auth,
             new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory),
             documentHandlers, contactHandlers, textHandlers, photoHandlers, List.of());
+    }
+
+    private TelegramUpdateHandler handlerAnsweringOn(Scheduler scheduler) {
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
+            List.of(), List.of(), List.of(), List.of(), List.of(),
+            new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
+            new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new CallbackAnswers(executor, Duration.ofSeconds(3), scheduler));
     }
 
     private TelegramUpdateHandler handlerFor(String botUsername) {
@@ -430,6 +442,52 @@ class TelegramUpdateHandlerTest {
         StepVerifier.create(handler(ALLOW).handleUpdates(updates)).expectNextCount(1).verifyComplete();
 
         assertThat(answers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isEqualTo("Saved"));
+    }
+
+    @DisplayName("a tap waiting behind a slow dispatch is answered at its deadline from arrival")
+    @Test
+    void aTapWaitingBehindASlowDispatchIsAnsweredAtItsDeadline() throws Exception {
+        var scheduler = VirtualTimeScheduler.create();
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?hang")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 101, "/order?buy&book")));
+
+        var subscription = handlerAnsweringOn(scheduler).handleUpdates(updates).subscribe();
+        scheduler.advanceTimeBy(Duration.ofSeconds(3));
+        subscription.dispose();
+
+        assertThat(answers()).extracting(AnswerCallbackQuery::getCallbackQueryId).containsExactlyInAnyOrder("cb-1", "cb-2");
+    }
+
+    @DisplayName("a tap dropped behind an update that closes the chat's stream is still answered at its deadline")
+    @Test
+    void aTapDroppedBehindAClosingUpdateIsAnsweredAtItsDeadline() throws Exception {
+        var scheduler = VirtualTimeScheduler.getOrSet();
+        try {
+            var updates = Flux.just(
+                Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?later")),
+                Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 101, "/order?buy&milk")));
+
+            handlerAnsweringOn(scheduler).handleUpdates(updates).subscribe();
+            scheduler.advanceTimeBy(Duration.ofSeconds(3));
+        } finally {
+            VirtualTimeScheduler.reset();
+        }
+
+        assertThat(answers()).extracting(AnswerCallbackQuery::getCallbackQueryId).containsExactly("cb-1", "cb-2");
+    }
+
+    @DisplayName("a command that answers a later tap of its conversation answers that tap, once")
+    @Test
+    void aToastFromALaterTapAnswersThatTap() throws Exception {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?toastAfter")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "hi")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates)).thenConsumeWhile(sent -> true).verifyComplete();
+
+        assertThat(answers()).extracting(AnswerCallbackQuery::getCallbackQueryId, AnswerCallbackQuery::getText)
+            .containsExactly(tuple("cb-1", null), tuple("cb-2", "Saved hi"));
     }
 
     @DisplayName("a close tap during a command deletes the tapped message and keeps the conversation")
