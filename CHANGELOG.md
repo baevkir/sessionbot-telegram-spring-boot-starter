@@ -53,6 +53,9 @@
   if that takes longer. A command that returns its own `AnswerCallbackQuery` for the tap (a toast or an
   alert) before the timeout is not answered again. `TelegramUpdateHandler` has a constructor that takes
   the `CallbackAnswers` last.
+- **`@ConditionalOnSessionBot`.** Applies when the bot starts (`sessionbot.telegram.token` and
+  `bot-username` set, not blank, not `false`); the auto-configurations use it, and application code that
+  runs only with the bot can too.
 
 ### Changed
 
@@ -63,8 +66,14 @@
   `EphemeralMessages`, `OutboundMessageBus`, `CommandMenuService` and `FileDownloader` used to be absent
   without `sessionbot.telegram.token` and `bot-username`; they are now offline beans (see Added). Code
   that took a missing bean (`ObjectProvider.getIfAvailable() == null`, `@ConditionalOnBean`) to mean
-  that the bot is off should check the properties instead:
-  `@ConditionalOnProperty(prefix = "sessionbot.telegram", name = {"token", "bot-username"})`.
+  that the bot is off should use `@ConditionalOnSessionBot` instead.
+- **A blank token or bot username keeps the bot offline.** An empty `sessionbot.telegram.token` (e.g.
+  `${SESSIONBOT_TELEGRAM_TOKEN:}` without the variable) used to start the bot, which then long-polled
+  Telegram with an empty token in an error loop; blank values now count as not set, like `false`. A
+  bot that ran with an empty `bot-username` (it worked in private chats) now stays offline: set it.
+- **Date and time prompts are sent as HTML**, so a parameter name with `&`, `<` or `>` reads right
+  instead of showing its entities. Their labels are HTML now, as the text prompts' already were: an
+  override of `date.formatHint` escapes `<` and `&`.
 - **A command may return what `MessageSender` emits.** A value a command method returns that is not a
   Telegram method (the `Message` of `send`, a `Boolean`, a list) is skipped and logged at `DEBUG`; the
   methods around it are executed in order and the command completes and cleans up as usual. It used

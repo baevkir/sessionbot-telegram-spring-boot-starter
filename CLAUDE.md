@@ -24,7 +24,7 @@ Note: `.gitignore` references Gradle, but this project builds with Maven (`pom.x
 
 ## How it wires up (auto-configuration)
 
-`src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `io.github.baevkir.sessionbot.autoconfigure.SessionBotAutoConfiguration` (an `@AutoConfiguration` class, registered via the Spring Boot 3 imports mechanism), which is `@ConditionalOnProperty(prefix = "sessionbot.telegram", value = {"token", "bot-username"})`. A consuming app activates the bot purely by setting:
+`src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `io.github.baevkir.sessionbot.autoconfigure.SessionBotAutoConfiguration` (an `@AutoConfiguration` class, registered via the Spring Boot 3 imports mechanism), which is `@ConditionalOnSessionBot` (both properties set, not blank, not `false`; app code can use it too). A consuming app activates the bot purely by setting:
 
 ```
 sessionbot.telegram.token=...
