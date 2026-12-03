@@ -149,6 +149,17 @@ public final class ConversationState implements CommandContext {
         return this;
     }
 
+    /**
+     * A fresh conversation from the opening command, latest update {@code update}, that keeps this one's question
+     * messages and updates, so its close still deletes what came before the refresh.
+     */
+    public ConversationState refresh(UpdateWrapper update) {
+        var refreshed = forCommand(openingUpdate);
+        refreshed.questionMessages.addAll(questionMessages);
+        refreshed.updates.addAll(updates);
+        return refreshed.addUpdate(update);
+    }
+
     public ConversationState addQuestionMessage(Message message) {
         Objects.requireNonNull(message, "Message is null");
         questionMessages.add(message);

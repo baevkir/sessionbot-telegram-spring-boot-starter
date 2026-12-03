@@ -670,6 +670,28 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("a refreshed command still deletes the prompts and answers from before the refresh")
+    @Test
+    void aRefreshedCommandDeletesWhatCameBeforeTheRefresh() throws Exception {
+        var ids = new AtomicInteger(1000);
+        Mockito.when(telegramClient.execute(any(BotApiMethod.class))).thenAnswer(call -> call.getArgument(0) instanceof SendMessage
+            ? Fixtures.message(Fixtures.CHAT_ID, ids.incrementAndGet(), "sent")
+            : Boolean.TRUE);
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?note")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "first")),
+            Fixtures.wrap(Fixtures.callbackUpdate(3, Fixtures.CHAT_ID, 1002, CommandBuilder.create().refreshContext().build())),
+            Fixtures.wrap(Fixtures.messageUpdate(4, Fixtures.CHAT_ID, 102, "second")),
+            Fixtures.wrap(Fixtures.callbackUpdate(5, Fixtures.CHAT_ID, 1004, CommandBuilder.create().skipAnswer(2).build())));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextCount(4)
+            .expectNext("note:second/null")
+            .verifyComplete();
+
+        assertThat(deletedIds()).contains(1001, 101, 1002, 1003, 102, 1004);
+    }
+
     @DisplayName("auth rejection surfaces BotAuthException")
     @Test
     void authRejectSurfacesError() {
