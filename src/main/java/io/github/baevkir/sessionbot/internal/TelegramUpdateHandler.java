@@ -247,7 +247,7 @@ public class TelegramUpdateHandler {
             return ConversationState.forBareUpdate(update);
         }
         if (update.getDynamicParams().needRefreshContext()) {
-            return ConversationState.forCommand(context.getCommandUpdate()).addUpdate(update);
+            return context.refresh(update);
         }
         return context.addUpdate(update);
     }

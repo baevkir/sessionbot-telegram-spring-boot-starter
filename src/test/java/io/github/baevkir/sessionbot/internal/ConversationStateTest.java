@@ -171,4 +171,21 @@ class ConversationStateTest {
         assertThat(context.getAnswers()).containsExactly("size");
         assertThat(context.getPendingArguments()).isEmpty();
     }
+
+    @Test
+    @DisplayName("refresh starts again from the opening command but keeps what the close cleans up")
+    void refreshKeepsWhatTheCloseCleansUp() {
+        var typed = Fixtures.answerWrapper(2, 101, "a");
+        var refreshTap = Fixtures.answerWrapper(3, 1001, "#refreshContext");
+        var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?size&xl"))
+            .addUpdate(typed)
+            .addQuestionMessage(Fixtures.message(Fixtures.CHAT_ID, 1001, "ask"));
+
+        var refreshed = context.refresh(refreshTap);
+
+        assertThat(refreshed.getAnswers()).containsExactly("size", "xl");
+        assertThat(refreshed.getQuestionMessages()).extracting(message -> message.getMessageId()).containsExactly(1001);
+        assertThat(refreshed.getUpdates()).containsExactly(typed, refreshTap);
+        assertThat(refreshed.getCurrentUpdate()).containsSame(refreshTap);
+    }
 }

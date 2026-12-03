@@ -71,6 +71,9 @@
   `${SESSIONBOT_TELEGRAM_TOKEN:}` without the variable) used to start the bot, which then long-polled
   Telegram with an empty token in an error loop; blank values now count as not set, like `false`. A
   bot that ran with an empty `bot-username` (it worked in private chats) now stays offline: set it.
+- **A refreshed command cleans up after itself.** A button built with `CommandBuilder.refreshContext()`
+  rebuilt the conversation without the prompts and typed answers that came before it, so they stayed in
+  the chat after the command closed; they are now deleted with the rest.
 - **Date and time prompts are sent as HTML**, so a parameter name with `&`, `<` or `>` reads right
   instead of showing its entities. Their labels are HTML now, as the text prompts' already were: an
   override of `date.formatHint` escapes `<` and `&`.
