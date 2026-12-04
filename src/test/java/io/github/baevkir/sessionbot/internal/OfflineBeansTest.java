@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.menu.CommandMenuService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
@@ -11,7 +12,11 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageTe
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
 import reactor.test.StepVerifier;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -69,5 +74,23 @@ class OfflineBeansTest {
 
     private static SendMessage text() {
         return SendMessage.builder().chatId("42").text("hi").build();
+    }
+
+    @DisplayName("the offline menu service overrides every public method, since it is built over nulls")
+    @Test
+    void theOfflineMenuServiceOverridesEveryPublicMethod() {
+        var overridden = Arrays.stream(OfflineCommandMenuService.class.getDeclaredMethods())
+            .map(OfflineBeansTest::signature)
+            .collect(Collectors.toSet());
+
+        assertThat(Arrays.stream(CommandMenuService.class.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers()))
+                .map(OfflineBeansTest::signature))
+            .isNotEmpty()
+            .allMatch(overridden::contains);
+    }
+
+    private static String signature(Method method) {
+        return method.getName() + Arrays.toString(method.getParameterTypes());
     }
 }

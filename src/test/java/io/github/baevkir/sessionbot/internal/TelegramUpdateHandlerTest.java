@@ -378,6 +378,34 @@ class TelegramUpdateHandlerTest {
             .verify();
     }
 
+    @DisplayName("an answer rejected in the middle is asked again, and so are the answers after it")
+    @Test
+    void aRejectionInTheMiddleAsksForTheLaterAnswersAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?book&p9&3")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "p1")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "4")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("choose one of the options"))
+            .expectNextMatches(text -> text.contains("qty"))
+            .expectNext("book:p1/4")
+            .verifyComplete();
+    }
+
+    @DisplayName("a provider with no options leaves the parameter unanswerable: no buttons, every answer asked again")
+    @Test
+    void anEmptyProviderRejectsEveryAnswer() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?empty")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "anything")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates).filter(SendMessage.class::isInstance).cast(SendMessage.class))
+            .assertNext(prompt -> assertThat(prompt.getReplyMarkup()).isNull())
+            .assertNext(prompt -> assertThat(prompt.getText()).contains("choose one of the options"))
+            .verifyComplete();
+    }
+
     @DisplayName("options without onlyOptions still accept free text")
     @Test
     void plainOptionsStillAcceptFreeText() {
@@ -724,15 +752,16 @@ class TelegramUpdateHandlerTest {
             Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?note")),
             Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "first")),
             Fixtures.wrap(Fixtures.callbackUpdate(3, Fixtures.CHAT_ID, 1002, CommandBuilder.create().refreshContext().build())),
-            Fixtures.wrap(Fixtures.messageUpdate(4, Fixtures.CHAT_ID, 102, "second")),
-            Fixtures.wrap(Fixtures.callbackUpdate(5, Fixtures.CHAT_ID, 1004, CommandBuilder.create().skipAnswer(2).build())));
+            Fixtures.wrap(Fixtures.callbackUpdate(4, Fixtures.CHAT_ID, 1003, CommandBuilder.create().refreshContext().build())),
+            Fixtures.wrap(Fixtures.messageUpdate(5, Fixtures.CHAT_ID, 102, "second")),
+            Fixtures.wrap(Fixtures.callbackUpdate(6, Fixtures.CHAT_ID, 1005, CommandBuilder.create().skipAnswer(2).build())));
 
         StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
-            .expectNextCount(4)
+            .expectNextCount(5)
             .expectNext("note:second/null")
             .verifyComplete();
 
-        assertThat(deletedIds()).contains(1001, 101, 1002, 1003, 102, 1004);
+        assertThat(deletedIds()).containsExactlyInAnyOrder(1001, 1002, 1003, 1004, 1005, 101, 102);
     }
 
     @DisplayName("auth rejection surfaces BotAuthException")

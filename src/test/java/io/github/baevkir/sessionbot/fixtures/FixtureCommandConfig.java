@@ -33,6 +33,11 @@ public class FixtureCommandConfig {
     }
 
     @Bean
+    public NoOptions noOptions() {
+        return new NoOptions();
+    }
+
+    @Bean
     public EchoCommand echoCommand() {
         return new EchoCommand();
     }
