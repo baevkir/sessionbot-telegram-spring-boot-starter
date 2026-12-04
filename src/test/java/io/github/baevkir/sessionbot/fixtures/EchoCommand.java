@@ -101,4 +101,12 @@ public class EchoCommand {
     public Mono<SendMessage> later() {
         return Mono.delay(Duration.ofSeconds(1)).thenReturn(SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("later").build());
     }
+
+    @CommandMethod(arguments = "toastLater")
+    public Mono<AnswerCallbackQuery> toastLater(UpdateWrapper command) {
+        return Mono.delay(Duration.ofSeconds(2)).map(tick -> AnswerCallbackQuery.builder()
+            .callbackQueryId(command.getUpdate().getCallbackQuery().getId())
+            .text("Late")
+            .build());
+    }
 }

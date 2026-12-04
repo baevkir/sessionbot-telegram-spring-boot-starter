@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.CommandBuilder;
+import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.handler.ContactHandler;
 import io.github.baevkir.sessionbot.handler.DocumentHandler;
@@ -23,6 +24,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -53,6 +57,7 @@ import reactor.core.publisher.SignalType;
 import reactor.test.StepVerifier;
 import reactor.test.scheduler.VirtualTimeScheduler;
 
+import java.io.Serializable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -70,6 +75,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+@ExtendWith(OutputCaptureExtension.class)
 class TelegramUpdateHandlerTest {
 
     private static final AuthInterceptor ALLOW = ctx -> Mono.just(true);
@@ -488,6 +494,43 @@ class TelegramUpdateHandlerTest {
 
         assertThat(answers()).extracting(AnswerCallbackQuery::getCallbackQueryId, AnswerCallbackQuery::getText)
             .containsExactly(tuple("cb-1", null), tuple("cb-2", "Saved hi"));
+    }
+
+    @DisplayName("a command's answer that comes after the deadline answered the tap is not sent")
+    @Test
+    void aCommandsLateAnswerIsNotSent() throws Exception {
+        var scheduler = VirtualTimeScheduler.getOrSet();
+        try {
+            var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+            var handler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
+                List.of(), List.of(), List.of(), List.of(), List.of(),
+                new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
+                new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+                new CallbackAnswers(executor, Duration.ofSeconds(1), scheduler));
+            var updates = Flux.just(Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?toastLater")));
+
+            handler.handleUpdates(updates).subscribe();
+            scheduler.advanceTimeBy(Duration.ofSeconds(3));
+        } finally {
+            VirtualTimeScheduler.reset();
+        }
+
+        assertThat(answers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
+    }
+
+    @DisplayName("a handler built with an old constructor does not warn about executeOrThrow")
+    @Test
+    void theOldConstructorLogsNoExecuteOrThrowWarning(CapturedOutput output) {
+        MessageExecutor executor = new MessageExecutor() {
+            @Override
+            public <T extends Serializable> T execute(PartialBotApiMethod<T> message) {
+                return null;
+            }
+        };
+
+        new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(), List.of(), List.of());
+
+        assertThat(output).doesNotContain("does not override executeOrThrow");
     }
 
     @DisplayName("a close tap during a command deletes the tapped message and keeps the conversation")

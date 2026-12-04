@@ -30,8 +30,13 @@ public class ExecutorMessageSender implements MessageSender {
     private final MessageExecutor messageExecutor;
 
     public ExecutorMessageSender(MessageExecutor messageExecutor) {
+        this(messageExecutor, true);
+    }
+
+    /** Without the warning: for a sender the application never asked for, such as a default handler's. */
+    ExecutorMessageSender(MessageExecutor messageExecutor, boolean warnWithoutExecuteOrThrow) {
         this.messageExecutor = messageExecutor;
-        if (inheritsExecuteOrThrow(messageExecutor)) {
+        if (warnWithoutExecuteOrThrow && inheritsExecuteOrThrow(messageExecutor)) {
             log.warn("{} does not override executeOrThrow, so MessageSender cannot tell why a call failed: an edit "
                 + "that changes nothing or a delete of a message already gone fails instead of completing",
                 messageExecutor.getClass().getName());

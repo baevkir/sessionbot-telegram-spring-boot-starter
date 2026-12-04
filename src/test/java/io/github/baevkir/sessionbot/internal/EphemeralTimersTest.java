@@ -224,4 +224,16 @@ class EphemeralTimersTest {
     private static InlineKeyboardButton button(String text, String data) {
         return InlineKeyboardButton.builder().text(text).callbackData(data).build();
     }
+
+    @DisplayName("nothing is scheduled after shutdown")
+    @Test
+    void nothingIsScheduledAfterShutdown() {
+        timers.shutdown();
+        timers.schedule("42", 7, Duration.ofSeconds(5));
+
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+
+        verify(sender, never()).delete("42", 7);
+        assertThat(timers.pendingCount()).isZero();
+    }
 }
