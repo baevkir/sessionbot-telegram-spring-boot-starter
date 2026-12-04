@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot;
 
+import io.github.baevkir.sessionbot.internal.ActionType;
 import io.github.baevkir.sessionbot.internal.WireFormat;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import static io.github.baevkir.sessionbot.internal.CommandConstants.*;
@@ -32,6 +34,12 @@ public class CommandBuilder {
 
     public static CommandBuilder create() {
         return new CommandBuilder();
+    }
+
+    /** A builder seeded with a {@code @CallbackAction} record: its key as the command, its components as answers. */
+    public static CommandBuilder action(Object action) {
+        var type = ActionType.of(Objects.requireNonNull(action, "action").getClass());
+        return create().command(type.key()).addAnswers(type.encode(action));
     }
 
     public CommandBuilder command(String command) {
