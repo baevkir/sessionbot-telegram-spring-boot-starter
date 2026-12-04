@@ -2,21 +2,22 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
-import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Answers each callback query once, so its button stops spinning: when its dispatch ends, or at a deadline from
  * its arrival if that comes first; not at all when the command answered it itself.
  */
+@Slf4j
 public final class CallbackAnswers {
 
     private final MessageExecutor messageExecutor;
@@ -56,13 +57,15 @@ public final class CallbackAnswers {
             return update;
         }
 
-        /** Notes what the dispatch sent: its own answer to this query means nothing more is owed. */
-        public void sent(List<? extends PartialBotApiMethod<?>> results) {
-            boolean answeredByCommand = queryId != null && results.stream()
-                .anyMatch(result -> result instanceof AnswerCallbackQuery answer && queryId.equals(answer.getCallbackQueryId()));
-            if (answeredByCommand) {
-                answered.set(true);
+        /**
+         * Whether the command may send {@code answer}: yes for another query's answer, and for this tap's while it is
+         * still unanswered (nothing more is then owed); no once the deadline has answered it.
+         */
+        public boolean claim(AnswerCallbackQuery answer) {
+            if (queryId == null || !queryId.equals(answer.getCallbackQueryId())) {
+                return true;
             }
+            return answered.compareAndSet(false, true);
         }
 
         /** Stops the deadline and answers, unless the query is answered already. */
@@ -73,7 +76,12 @@ public final class CallbackAnswers {
 
         private void answer() {
             if (queryId != null && answered.compareAndSet(false, true)) {
-                messageExecutor.execute(AnswerCallbackQuery.builder().callbackQueryId(queryId).build());
+                try {
+                    messageExecutor.executeOrThrow(AnswerCallbackQuery.builder().callbackQueryId(queryId).build());
+                } catch (TelegramApiException ex) {
+                    // most often "query is too old": the tap took longer than Telegram waits
+                    log.debug("Telegram refused the answer to tap {}", queryId, ex);
+                }
             }
         }
     }

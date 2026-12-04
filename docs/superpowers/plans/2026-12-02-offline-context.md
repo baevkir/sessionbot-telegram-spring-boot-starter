@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-offline-context-design.md`
 
+> **Amended during execution:** the labels beans stayed on `SessionBotAutoConfiguration` (applications call its bean methods directly); `SessionBotOfflineAutoConfiguration` declares its own, sharing the message-source setup. There is no `SessionBotLabelsConfiguration`. See the spec.
+
 ## Global Constraints
 
 - The online wiring is unchanged when both properties are set; bean names and `@ConditionalOnMissingBean` conditions as today.

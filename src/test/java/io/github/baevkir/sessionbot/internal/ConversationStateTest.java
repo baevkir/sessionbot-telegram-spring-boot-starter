@@ -119,7 +119,7 @@ class ConversationStateTest {
     void refreshRebuildSemantics() {
         var command = Fixtures.commandWrapper("/order?buy");
         var refreshUpdate = Fixtures.answerWrapper(2, 100, "book#refreshContext");
-        var rebuilt = ConversationState.forCommand(command).addUpdate(refreshUpdate);
+        var rebuilt = ConversationState.forCommand(command).refresh(refreshUpdate);
 
         assertThat(rebuilt.getCommand()).isEqualTo("order");
         assertThat(rebuilt.getAnswers()).containsExactly("buy", "book");

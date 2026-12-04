@@ -51,8 +51,8 @@
   the callback query; the starter now answers each tap once it has been handled — close taps, guard
   denials and failures included — or after `sessionbot.telegram.callback-answer-timeout` (default 3 s)
   if that takes longer. A command that returns its own `AnswerCallbackQuery` for the tap (a toast or an
-  alert) before the timeout is not answered again. `TelegramUpdateHandler` has a constructor that takes
-  the `CallbackAnswers` last.
+  alert) before the timeout is not answered again; one that comes after it is not sent, since the tap was
+  answered already. `TelegramUpdateHandler` has a constructor that takes the `CallbackAnswers` last.
 - **`@ConditionalOnSessionBot`.** Applies when the bot starts (`sessionbot.telegram.token` and
   `bot-username` set, not blank, not `false`); the auto-configurations use it, and application code that
   runs only with the bot can too.
@@ -72,7 +72,7 @@
   Telegram with an empty token in an error loop; blank values now count as not set, like `false`. A
   bot that ran with an empty `bot-username` (it worked in private chats) now stays offline: set it.
 - **A refreshed command cleans up after itself.** A button built with `CommandBuilder.refreshContext()`
-  rebuilt the conversation without the prompts and typed answers that came before it, so they stayed in
+  forgot the prompts and typed answers that came before it, so they were never deleted and stayed in
   the chat after the command closed; they are now deleted with the rest.
 - **Date and time prompts are sent as HTML**, so a parameter name with `&`, `<` or `>` reads right
   instead of showing its entities. Their labels are HTML now, as the text prompts' already were: an

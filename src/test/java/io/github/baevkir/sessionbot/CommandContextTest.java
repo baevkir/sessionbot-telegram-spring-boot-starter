@@ -82,6 +82,16 @@ class CommandContextTest {
     }
 
     @Test
+    @DisplayName("getOpeningCallbackMessage is the opening card after a typed answer")
+    void openingCallbackMessageIsTheCardAfterATypedAnswer() {
+        var context = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/order"))
+            .addUpdate(Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "typed")));
+
+        assertThat(context.getOpeningCallbackMessage()).get()
+            .extracting(message -> message.getMessageId()).isEqualTo(100);
+    }
+
+    @Test
     @DisplayName("getOpeningCallbackMessage is empty for a typed command")
     void noOpeningCallbackMessageForTypedCommand() {
         var context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order"));

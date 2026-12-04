@@ -205,6 +205,18 @@ class EphemeralTimersTest {
         verify(sender, never()).edit(any());
     }
 
+    @DisplayName("nothing is scheduled after shutdown")
+    @Test
+    void nothingIsScheduledAfterShutdown() {
+        timers.shutdown();
+        timers.schedule("42", 7, Duration.ofSeconds(5));
+
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+
+        verify(sender, never()).delete("42", 7);
+        assertThat(timers.pendingCount()).isZero();
+    }
+
     private void refuseTheDelete() {
         when(sender.delete("42", 7)).thenReturn(
             Mono.error(new MessageUnavailableException(null, "42", 400, "Bad Request: message can't be deleted", null, null)));

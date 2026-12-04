@@ -84,6 +84,19 @@ public class OrderCommand {
         return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("broken:" + plan).build();
     }
 
+    @CommandMethod(arguments = "book&{plan}&{qty}")
+    public SendMessage book(@Parameter(value = "plan",
+        rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan,
+        @Parameter("qty") Long qty) {
+        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("book:" + plan + "/" + qty).build();
+    }
+
+    @CommandMethod(arguments = "empty&{choice}")
+    public SendMessage empty(@Parameter(value = "choice",
+        rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice) {
+        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("empty:" + choice).build();
+    }
+
     public List<String> capturedContextAnswers() {
         return capturedContextAnswers;
     }

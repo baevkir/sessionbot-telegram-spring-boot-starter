@@ -20,4 +20,9 @@ class TelegramHtmlTest {
     void nullBecomesEmpty() {
         assertThat(TelegramHtml.escape(null)).isEmpty();
     }
+
+    @Test
+    void anEntityIsEscapedAgain() {
+        assertThat(TelegramHtml.escape("&amp;")).isEqualTo("&amp;amp;");
+    }
 }

@@ -8,6 +8,6 @@ public class OfflineFileDownloader implements FileDownloader {
 
     @Override
     public Mono<byte[]> download(String fileId, long maxBytes) {
-        return Mono.error(new IllegalStateException("sessionbot.telegram.token is not set, so no file can be downloaded"));
+        return Mono.error(new IllegalStateException("sessionbot.telegram.token or bot-username is not set, so no file can be downloaded"));
     }
 }

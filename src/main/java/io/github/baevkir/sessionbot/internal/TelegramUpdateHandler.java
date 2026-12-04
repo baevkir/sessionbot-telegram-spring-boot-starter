@@ -22,6 +22,7 @@ import org.reactivestreams.Publisher;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
@@ -30,6 +31,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import reactor.util.concurrent.Queues;
+import reactor.util.context.Context;
+import reactor.util.context.ContextView;
 
 import java.time.Duration;
 import java.util.List;
@@ -153,7 +156,7 @@ public class TelegramUpdateHandler {
     ) {
         this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
             photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters,
-            new EphemeralTimers(new ExecutorMessageSender(messageExecutor), Schedulers.parallel()));
+            new EphemeralTimers(new ExecutorMessageSender(messageExecutor, false), Schedulers.parallel()));
     }
 
     public TelegramUpdateHandler(
@@ -231,8 +234,8 @@ public class TelegramUpdateHandler {
                         .collectList()
                         .map(results -> new DispatchOutcome(conversation.get(), results));
                 })
-                    .doOnNext(outcome -> pending.sent(outcome.results()))
-                    .doFinally(signal -> pending.settle()), Queues.XS_BUFFER_SIZE)
+                    .doFinally(signal -> pending.settle())
+                    .contextWrite(Context.of(CallbackAnswers.Pending.class, pending)), Queues.XS_BUFFER_SIZE)
                 .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
                 .concatMapIterable(DispatchOutcome::results);
         });
@@ -318,12 +321,28 @@ public class TelegramUpdateHandler {
                         return Flux.<PartialBotApiMethod<?>>from(command.process(context));
                     });
             })
-            .doOnNext(message -> {
+            .doOnEach(signal -> {
+                if (!signal.isOnNext()) {
+                    return;
+                }
+                var message = signal.get();
+                if (message instanceof AnswerCallbackQuery answer && !mayAnswer(signal.getContextView(), answer)) {
+                    log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
+                        + "so the command's answer is not sent", answer.getCallbackQueryId());
+                    return;
+                }
                 var result = messageExecutor.execute(message);
                 if (result instanceof Message resultMessage && ContextState.progress.equals(context.getState())) {
                     context.addQuestionMessage(resultMessage);
                 }
             });
+    }
+
+    /** Whether a command's own answer may go out: the tap it answers is claimed for it, unless already answered. */
+    private static boolean mayAnswer(ContextView contextView, AnswerCallbackQuery answer) {
+        return contextView.<CallbackAnswers.Pending>getOrEmpty(CallbackAnswers.Pending.class)
+            .map(pending -> pending.claim(answer))
+            .orElse(true);
     }
 
     private Optional<Flux<PartialBotApiMethod<?>>> dispatchOutsideCommand(ConversationState context,

@@ -88,8 +88,7 @@ public final class ConversationState implements CommandContext {
 
     @Override
     public Optional<MaybeInaccessibleMessage> getCallbackMessage() {
-        return getCurrentUpdate().flatMap(UpdateWrapper::getCallbackMessage)
-            .or(() -> Optional.ofNullable(openingUpdate).flatMap(UpdateWrapper::getCallbackMessage));
+        return getCurrentUpdate().flatMap(UpdateWrapper::getCallbackMessage).or(this::getOpeningCallbackMessage);
     }
 
     @Override
