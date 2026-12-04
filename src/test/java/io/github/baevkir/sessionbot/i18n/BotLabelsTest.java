@@ -4,13 +4,21 @@ import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.meta.api.objects.User;
 
 import java.time.DayOfWeek;
 import java.util.Locale;
 
+import static io.github.baevkir.sessionbot.text.Text.of;
+import static io.github.baevkir.sessionbot.text.Text.t;
+import static io.github.baevkir.sessionbot.text.Text.trusted;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class BotLabelsTest {
 
@@ -93,5 +101,36 @@ class BotLabelsTest {
     void notAnOptionInUkrainian() {
         assertThat(labels(Locale.forLanguageTag("uk")).notAnOption(null, "size"))
             .isEqualTo("Будь ласка, оберіть один із варіантів для поля 'size'.");
+    }
+
+    @Test
+    @DisplayName("html resolves a Text's labels in the viewer's locale and escapes their arguments")
+    void htmlResolvesLabelsInTheViewersLocale() {
+        assertThat(labels(Locale.ENGLISH).html(of(t("consumer.card", "A&B", 3)), null))
+            .isEqualTo("<b>A&amp;B</b> · members: 3");
+        assertThat(labels(Locale.forLanguageTag("uk")).html(of(t("consumer.card", "A&B", 3)), null))
+            .endsWith("учасників: 3");
+    }
+
+    @Test
+    @DisplayName("resolveLabels keeps a Text, its labels resolved")
+    void resolveLabelsKeepsAText() {
+        assertThat(labels(Locale.ENGLISH).resolveLabels(of("» ", t("consumer.greeting")), null))
+            .isEqualTo(of("» ", trusted("Hello")));
+    }
+
+    @Test
+    @DisplayName("resolve(String, User) is the only resolve taking a user, so a stub with any() still compiles")
+    void resolveTakingAUserIsNotOverloaded() {
+        var labels = mock(BotLabels.class);
+        when(labels.resolve(any(), any(User.class))).thenReturn("stubbed");
+        assertThat(labels.resolve("{consumer.greeting}", Fixtures.user("ann"))).isEqualTo("stubbed");
+    }
+
+    @Test
+    @DisplayName("a label missing from every bundle fails")
+    void anUnknownLabelFails() {
+        assertThatThrownBy(() -> labels(Locale.ENGLISH).html(t("consumer.missing"), null))
+            .isInstanceOf(NoSuchMessageException.class);
     }
 }

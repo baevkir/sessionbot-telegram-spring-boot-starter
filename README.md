@@ -439,6 +439,47 @@ SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)
         .text("<b>" + TelegramHtml.escape(item.name()) + "</b>").build();
 ```
 
+### Composing text
+
+`Text` builds a message's text from components and renders it to Telegram HTML, escaped by
+construction:
+
+```java
+import static io.github.baevkir.sessionbot.text.Text.*;
+
+Text familyCard(FamilyView family, String note) {
+    return lines(
+        line(bold(family.name()), " · ", t("family.members", family.memberCount())),
+        when(family.deletedAt() != null, () -> line("🗑 deleted ", family.deletedAt())),
+        each(family.members(), member -> line("• ", link(member.name(), member.url()))),
+        note);                                             // null: skipped, no blank line
+}
+
+// labels: the BotLabels bean; user: the viewer, whose locale the labels take (null: the bot-wide one)
+SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)
+        .text(labels.html(familyCard(family, note), user)).build();
+```
+
+- A part is any object: a string is always text and is escaped, a `Text` is kept, `null` is skipped,
+  a collection gives its elements as parts (`lines(rows)` puts each row on its own line) and anything
+  else is its `String.valueOf`, escaped.
+- `of` and `line` put parts one after another, `lines` on separate lines and `paragraphs` with a
+  blank line between them; an empty part leaves no empty line. `when(condition, supplier)` calls the
+  supplier only when the condition holds; `each(items, mapper)` puts its parts on separate lines.
+- Formatting nests: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `blockquote`,
+  `link(label, url)`, `mention(label, userId)`. `code(value)`, `pre(value)` and `pre(value, language)`
+  take a plain string, since Telegram lets nothing nest inside them.
+- `t(key, args)` is a label from the app's message bundle, resolved in the viewer's locale. Its
+  pattern is trusted HTML, like the library's own prompts; its arguments are escaped, except a number
+  or a `Date`, passed as is for the pattern to format (`{0,number}`), and a `Text`, rendered. A plain
+  `{0}` formats a number for the locale too (`2,026`), so write `{0,number,#}` for an id or a year.
+  Render a text with labels through `BotLabels.html(text, user)`: `html()` alone fails on an
+  unresolved label.
+- `trusted(html)` keeps HTML the app vouches for, for presenters that already build HTML.
+- `length()` is the visible length, which Telegram counts against its limit (4096 for a message).
+
+Texts built from the same parts are equal, so a test can compare them directly.
+
 ### Messages that delete themselves
 
 The `EphemeralMessages` bean sends a message that deletes itself after a time-to-live, optionally
