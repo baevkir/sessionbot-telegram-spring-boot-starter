@@ -219,6 +219,57 @@ chat's conversation: `getChatId()`, `getUser()`, `getCommand()`, `getAnswers()`,
 To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a tap on a
 parameter prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
 
+## Buttons with typed actions
+
+A button can carry a typed action instead of a hand-built command string: a record annotated
+`@CallbackAction`, handled by an `@OnCallback` method on any bean, so the compiler checks that a button
+and its handler agree.
+
+```java
+@CallbackAction("sb")                          // the key: a hidden command name
+public record OpenBoard(long listId) {}
+
+@Component
+public class BoardActions {                    // any bean; @Guarded on the class applies
+
+    @OnCallback
+    public Mono<SendMessage> open(OpenBoard action, String chatId) {
+        return Mono.just(SendMessage.builder().chatId(chatId).text("Board " + action.listId()).build());
+    }
+
+    @OnCallback                                // a @Parameter besides the action is asked for
+    public SendMessage rename(RenameList action, @Parameter("name") String name, String chatId) { ... }
+}
+
+var button = InlineKeyboardButton.builder()
+    .text("Open")
+    .callbackData(CommandBuilder.action(new OpenBoard(42)).build())   // "/sb?42"
+    .build();
+```
+
+An action travels as a hidden command: its key, then its components as answers in declaration order. A
+tap folds, authorizes (`permit-commands` takes action keys too), runs the guards and asks for the
+handler's `@Parameter`s, after the components, exactly as a tap on a command button does; actions are
+absent from `/help` and the menus. A handler takes what a `@CommandMethod` can and returns what it may.
+Handlers are found once the singletons exist, so a proxied bean (`@Transactional`) is invoked through
+its proxy, and the bot starts polling after they are registered.
+
+- **Components** are `String`, `boolean`, `int`, `long`, `BigDecimal`, `UUID`, `LocalDate`, their boxes
+  and enums, written with fixed rules (ISO dates, enum `name()`, plain decimals), not through your
+  `ObjectMapper`. A component that is not a primitive may be `null`.
+- **64 bytes.** Telegram caps callback data at 64 bytes and `build()` warns over it: keep keys and
+  components short.
+- **Startup checks.** A key that is empty, holds whitespace or one of `/ @ ? & # : %`, or equals `help`
+  or another command's or action's key; a component of another type; two handlers for one record; a
+  handler without exactly one action: each fails startup, naming the record and the method. Without a
+  token nothing is registered or checked.
+- **Stale buttons.** Buttons stay in chats after the record changes. A component appended at the end is
+  `null` on older buttons. A missing primitive component, a value that no longer decodes (a renamed enum
+  constant) or a constructor rejecting the values makes a tap stale: it gets a toast ("This button is out
+  of date", label `action.stale`) and no handler runs. Dropping or reordering components needs a new key.
+- **Trust.** Callback data can be forged and a user can type `/sb 42`, as with any hidden command: a
+  handler checks that the caller may act on the ids its action carries.
+
 ## Bare updates
 
 An update that is not a command — plain text, a shared contact, an uploaded document, a photo — is routed to
