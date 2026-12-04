@@ -141,6 +141,14 @@ public final class ConversationState implements CommandContext {
         return this;
     }
 
+    /** Appends {@code filler} to the committed answers, before any pending ones, until there are {@code count}. */
+    public ConversationState fillAnswers(int count, String filler) {
+        while (answers.size() < count) {
+            answers.add(filler);
+        }
+        return this;
+    }
+
     public ConversationState addUpdate(UpdateWrapper update) {
         Assert.isTrue(!update.isCommand(), "Command should create new context");
         updates.add(update);

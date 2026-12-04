@@ -7,7 +7,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a record a button carries as its action, handled by an {@code @OnCallback} method. The
+ * Marks a record a button carries as its action, handled by an {@link OnCallback} method. The
  * components travel by position: one appended later is {@code null} on older buttons, while dropping or
  * reordering one needs a new key.
  */

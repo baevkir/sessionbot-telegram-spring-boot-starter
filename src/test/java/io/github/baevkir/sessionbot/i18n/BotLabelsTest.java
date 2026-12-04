@@ -133,4 +133,11 @@ class BotLabelsTest {
         assertThatThrownBy(() -> labels(Locale.ENGLISH).html(t("consumer.missing"), null))
             .isInstanceOf(NoSuchMessageException.class);
     }
+
+    @Test
+    void staleActionIsTranslated() {
+        assertThat(labels(Locale.ENGLISH).staleAction(null)).isEqualTo("This button is out of date");
+        assertThat(labels(Locale.forLanguageTag("uk")).staleAction(null)).isEqualTo("Ця кнопка застаріла");
+        assertThat(labels(Locale.forLanguageTag("ru")).staleAction(null)).isEqualTo("Эта кнопка устарела");
+    }
 }

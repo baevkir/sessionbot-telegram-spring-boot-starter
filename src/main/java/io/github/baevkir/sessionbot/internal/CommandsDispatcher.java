@@ -44,23 +44,40 @@ public class CommandsDispatcher {
     @Getter private final String commandDescription;
     @Getter private final boolean hidden;
     private final MethodMatcher methodMatcher;
+    /** The action an {@code @OnCallback} method takes; {@code null} for a {@code @BotCommand}. */
+    private final ActionType action;
     private final ParameterOptions parameterOptions;
     private final ObjectMapper mapper;
     private final ApplicationContext applicationContext;
 
     public CommandsDispatcher(Object command, ApplicationContext applicationContext) {
+        this(command, botCommand(command), applicationContext);
+    }
+
+    private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext) {
+        this(command, botCommand.value(), botCommand.description(), botCommand.hidden(), MethodMatcher.create(command),
+            null, applicationContext);
+    }
+
+    private CommandsDispatcher(Object command, String commandId, String commandDescription, boolean hidden,
+                               MethodMatcher methodMatcher, ActionType action, ApplicationContext applicationContext) {
         this.command = command;
-        var commandType = ClassUtils.getUserClass(AopUtils.getTargetClass(command));
-        var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
-        Assert.notNull(botCommand, () -> commandType.getName() + " is not annotated with @BotCommand");
-        this.commandId = botCommand.value();
-        this.commandDescription = botCommand.description();
-        this.hidden = botCommand.hidden();
-        this.methodMatcher = MethodMatcher.create(command);
+        this.commandId = commandId;
+        this.commandDescription = commandDescription;
+        this.hidden = hidden;
+        this.methodMatcher = methodMatcher;
+        this.action = action;
         mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
         this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper);
         this.applicationContext = applicationContext;
+    }
+
+    /** A hidden command, keyed by the action, for one {@code @OnCallback} method; the action binds from the first answers. */
+    public static CommandsDispatcher forAction(Object bean, Method method, ActionType action,
+                                               ApplicationContext applicationContext) {
+        return new CommandsDispatcher(bean, action.key(), "", true,
+            MethodMatcher.forAction(bean, method, action.componentCount()), action, applicationContext);
     }
 
     public InvocationResult invoke(CommandContext context) {
@@ -105,7 +122,10 @@ public class CommandsDispatcher {
                     continue;
                 }
 
-                if (UpdateWrapper.class.equals(parameter.getParameterType()) && parameter.getName().equals("command")) {
+                if (action != null && action.type().equals(parameter.getParameterType())) {
+                    args.add(action.decode(answers).orElseThrow(() -> new IllegalStateException(
+                        "The answers " + answers + " do not decode to " + action.type().getSimpleName())));
+                } else if (UpdateWrapper.class.equals(parameter.getParameterType()) && parameter.getName().equals("command")) {
                     args.add(context.getCommandUpdate());
                 } else if (UpdateWrapper.class.equals(parameter.getParameterType()) && parameter.getName().equals("update")) {
                     args.add(context.getCurrentUpdate().orElse(null));
@@ -174,6 +194,13 @@ public class CommandsDispatcher {
             rejected.parameter().getName(), commandId);
         return prompt(rejected.parameter(), rejected.index(), context,
             labels().notAnOption(context, escapedDisplayName(rejected.parameter(), context)));
+    }
+
+    private static BotCommand botCommand(Object command) {
+        var commandType = ClassUtils.getUserClass(AopUtils.getTargetClass(command));
+        var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
+        Assert.notNull(botCommand, () -> commandType.getName() + " is not annotated with @BotCommand");
+        return botCommand;
     }
 
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
