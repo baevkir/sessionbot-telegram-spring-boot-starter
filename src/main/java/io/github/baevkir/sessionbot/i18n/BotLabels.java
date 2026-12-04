@@ -85,14 +85,14 @@ public class BotLabels {
     }
 
     /** The text with its labels resolved in the user's locale; {@code null} for the bot-wide one. */
-    public Text resolve(Text text, User user) {
+    public Text resolveLabels(Text text, User user) {
         var locale = localeProvider.getLocale(user);
         return text.resolve((key, arguments) -> messages.getMessage(key, arguments, locale));
     }
 
     /** The text's HTML with its labels resolved in the user's locale; {@code null} for the bot-wide one. */
     public String html(Text text, User user) {
-        return resolve(text, user).html();
+        return resolveLabels(text, user).html();
     }
 
     private String get(String key, CommandContext ctx, Object... args) {

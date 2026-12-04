@@ -13,8 +13,12 @@ import java.util.Locale;
 
 import static io.github.baevkir.sessionbot.text.Text.of;
 import static io.github.baevkir.sessionbot.text.Text.t;
+import static io.github.baevkir.sessionbot.text.Text.trusted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class BotLabelsTest {
 
@@ -106,6 +110,21 @@ class BotLabelsTest {
             .isEqualTo("<b>A&amp;B</b> · members: 3");
         assertThat(labels(Locale.forLanguageTag("uk")).html(of(t("consumer.card", "A&B", 3)), null))
             .endsWith("учасників: 3");
+    }
+
+    @Test
+    @DisplayName("resolveLabels keeps a Text, its labels resolved")
+    void resolveLabelsKeepsAText() {
+        assertThat(labels(Locale.ENGLISH).resolveLabels(of("» ", t("consumer.greeting")), null))
+            .isEqualTo(of("» ", trusted("Hello")));
+    }
+
+    @Test
+    @DisplayName("resolve(String, User) is the only resolve taking a user, so a stub with any() still compiles")
+    void resolveTakingAUserIsNotOverloaded() {
+        var labels = mock(BotLabels.class);
+        when(labels.resolve(any(), any(User.class))).thenReturn("stubbed");
+        assertThat(labels.resolve("{consumer.greeting}", Fixtures.user("ann"))).isEqualTo("stubbed");
     }
 
     @Test

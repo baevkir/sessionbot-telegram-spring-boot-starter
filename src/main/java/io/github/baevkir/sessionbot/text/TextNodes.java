@@ -3,13 +3,14 @@ package io.github.baevkir.sessionbot.text;
 import io.github.baevkir.sessionbot.TelegramHtml;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** The nodes a {@link Text} is built from, and how they render. An element with no content renders nothing. */
 final class TextNodes {
@@ -24,15 +25,17 @@ final class TextNodes {
         return switch (part) {
             case null -> Text.of();
             case Text text -> text;
+            case Collection<?> collection -> new Concat(texts(collection.toArray()));
             default -> new Plain(String.valueOf(part));
         };
     }
 
+    /** The parts as texts: {@code null} skipped, a collection's elements in its place. */
     static List<Text> texts(Object[] parts) {
         if (parts == null) {
             return List.of();
         }
-        return Arrays.stream(parts).filter(Objects::nonNull).map(TextNodes::text).toList();
+        return Arrays.stream(parts).flatMap(TextNodes::elements).map(TextNodes::text).toList();
     }
 
     /** A value for a double-quoted attribute: {@code & < > "} escaped. */
@@ -87,6 +90,14 @@ final class TextNodes {
             case Element element -> new Element(element.tag(), element.attributes(), resolve(element.body(), messages));
             case Label label -> Text.trusted(messages.apply(label.key(),
                 label.arguments().stream().map(argument -> argument(argument, messages)).toArray()));
+        };
+    }
+
+    private static Stream<Object> elements(Object part) {
+        return switch (part) {
+            case null -> Stream.empty();
+            case Collection<?> collection -> collection.stream().flatMap(TextNodes::elements);
+            default -> Stream.of(part);
         };
     }
 

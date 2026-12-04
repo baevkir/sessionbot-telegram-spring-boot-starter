@@ -7,10 +7,10 @@
 - **`Text`** (#56). Message text composed from components instead of string building and hand
   escaping: `of`, `line`, `lines`, `paragraphs`, `when`, `each`, the formatting tags, `link`,
   `mention`, `code`, `pre` and `trusted`. `html()` renders Telegram HTML and `length()` the visible
-  length. A string part is always escaped; texts built from the same parts are equal. `t(key, args)`
-  is a label from the app's message bundle, a trusted HTML pattern with escaped arguments, rendered in
-  the viewer's locale by the new `BotLabels.html(text, user)` (`BotLabels.resolve(text, user)` keeps it
-  a `Text`).
+  length. A string part is always escaped, a collection gives its elements as parts; texts built
+  from the same parts are equal. `t(key, args)` is a label from the app's message bundle, a trusted
+  HTML pattern with escaped arguments, rendered in the viewer's locale by the new
+  `BotLabels.html(text, user)` (`BotLabels.resolveLabels(text, user)` keeps it a `Text`).
 
 ## 0.3.0 — 2026-12-04
 

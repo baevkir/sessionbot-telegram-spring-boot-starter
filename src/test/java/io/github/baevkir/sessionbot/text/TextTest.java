@@ -36,6 +36,13 @@ class TextTest {
     }
 
     @Test
+    void aCollectionPartIsItsElements() {
+        assertThat(lines(List.of(bold("a"), bold("b")), "c").html()).isEqualTo("<b>a</b>\n<b>b</b>\nc");
+        assertThat(of("x", Arrays.asList("a", null, List.of("<b>"))).html()).isEqualTo("xa&lt;b&gt;");
+        assertThat(when(true, () -> List.of("a", "b")).html()).isEqualTo("ab");
+    }
+
+    @Test
     void formattingNests() {
         assertThat(bold("a ", italic("b")).html()).isEqualTo("<b>a <i>b</i></b>");
     }

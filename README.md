@@ -460,8 +460,9 @@ SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)
         .text(labels.html(familyCard(family, note), user)).build();
 ```
 
-- A part is any object: a string is always text and is escaped, a `Text` is kept, `null` is skipped
-  and anything else is its `String.valueOf`, escaped.
+- A part is any object: a string is always text and is escaped, a `Text` is kept, `null` is skipped,
+  a collection gives its elements as parts (`lines(rows)` puts each row on its own line) and anything
+  else is its `String.valueOf`, escaped.
 - `of` and `line` put parts one after another, `lines` on separate lines and `paragraphs` with a
   blank line between them; an empty part leaves no empty line. `when(condition, supplier)` calls the
   supplier only when the condition holds; `each(items, mapper)` puts its parts on separate lines.
@@ -470,8 +471,10 @@ SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)
   take a plain string, since Telegram lets nothing nest inside them.
 - `t(key, args)` is a label from the app's message bundle, resolved in the viewer's locale. Its
   pattern is trusted HTML, like the library's own prompts; its arguments are escaped, except a number
-  or a `Date`, passed as is for the pattern to format (`{0,number}`), and a `Text`, rendered. Render a
-  text with labels through `BotLabels.html(text, user)`: `html()` alone fails on an unresolved label.
+  or a `Date`, passed as is for the pattern to format (`{0,number}`), and a `Text`, rendered. A plain
+  `{0}` formats a number for the locale too (`2,026`), so write `{0,number,#}` for an id or a year.
+  Render a text with labels through `BotLabels.html(text, user)`: `html()` alone fails on an
+  unresolved label.
 - `trusted(html)` keeps HTML the app vouches for, for presenters that already build HTML.
 - `length()` is the visible length, which Telegram counts against its limit (4096 for a message).
 

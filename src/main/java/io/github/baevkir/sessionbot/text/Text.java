@@ -18,8 +18,9 @@ import java.util.function.Supplier;
 /**
  * Message text composed from components and rendered to Telegram HTML
  * ({@code import static io.github.baevkir.sessionbot.text.Text.*}). A part is an {@code Object}: a
- * string is always text and is escaped, a {@code Text} is kept, {@code null} is skipped and any other
- * value is its {@code String.valueOf}, escaped. Texts built from the same parts are equal.
+ * string is always text and is escaped, a {@code Text} is kept, {@code null} is skipped, a collection
+ * gives its elements as parts and any other value is its {@code String.valueOf}, escaped. Texts built
+ * from the same parts are equal.
  */
 public sealed interface Text permits Plain, Trusted, Concat, Joined, Element, Label {
 
