@@ -20,8 +20,9 @@
 ### Changed
 
 - **The bot starts polling once the context has started**, after the `@OnCallback` handlers are
-  registered, instead of when its `TelegramBotsLongPollingApplication` bean is created. An app that
-  declares its own application bean still registers the bot itself.
+  registered, instead of when its `TelegramBotsLongPollingApplication` bean is created, and stops
+  polling when the context stops, before any bean is destroyed. An app that declares its own
+  application bean still registers the bot itself, and should do so once the context has started.
 
 ## 0.3.0 — 2026-12-04
 

@@ -8,8 +8,8 @@ import java.lang.annotation.Target;
 
 /**
  * Marks a record a button carries as its action, handled by an {@link OnCallback} method. The
- * components travel by position: one appended later is {@code null} on older buttons, while dropping or
- * reordering one needs a new key.
+ * components travel by position: one appended later is {@code null} on older buttons that carry no
+ * {@code @Parameter} answers, while dropping or reordering one needs a new key.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

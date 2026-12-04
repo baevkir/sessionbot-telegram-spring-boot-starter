@@ -264,7 +264,8 @@ its proxy, and the bot starts polling after they are registered.
   handler without exactly one action: each fails startup, naming the record and the method. Without a
   token nothing is registered or checked.
 - **Stale buttons.** Buttons stay in chats after the record changes. A component appended at the end is
-  `null` on older buttons. A missing primitive component, a value that no longer decodes (a renamed enum
+  `null` on older buttons, unless they also carry answers for the handler's `@Parameter`s: those would
+  be read as the new component, so such buttons need a new key. A missing primitive component, a value that no longer decodes (a renamed enum
   constant) or a constructor rejecting the values makes a tap stale: it gets a toast ("This button is out
   of date", label `action.stale`) and no handler runs. Dropping or reordering components needs a new key.
 - **Trust.** Callback data can be forged and a user can type `/sb 42`, as with any hidden command: a
@@ -630,6 +631,11 @@ also covers subclasses of its exception type, and the most specific one wins.
 
 A `CommandGuard` is not one of these beans — it is resolved by the type named in `@Guarded`, so it
 only needs to exist, under any bean name.
+
+An app that declares its own `TelegramBotsLongPollingApplication` registers the bot itself. Register it
+once the context has started (an `ApplicationReadyEvent` listener, say), not when the bean is created:
+the `@OnCallback` handlers are registered only after every singleton exists, so a tap that arrives
+earlier finds no action and gets the reply to an unknown command.
 
 ## Releases & support
 
