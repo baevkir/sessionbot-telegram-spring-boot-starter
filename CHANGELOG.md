@@ -2,6 +2,13 @@
 
 ## 0.4.0 — unreleased
 
+### Added
+
+- **`Text`** (#56). Message text composed from components instead of string building and hand
+  escaping: `of`, `line`, `lines`, `paragraphs`, `when`, `each`, the formatting tags, `link`,
+  `mention`, `code`, `pre` and `trusted`. `html()` renders Telegram HTML and `length()` the visible
+  length. A string part is always escaped; texts built from the same parts are equal.
+
 ## 0.3.0 — 2026-12-04
 
 ### Added
