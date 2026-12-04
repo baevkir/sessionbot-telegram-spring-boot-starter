@@ -3,8 +3,10 @@ package io.github.baevkir.sessionbot.text;
 import io.github.baevkir.sessionbot.TelegramHtml;
 
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -46,6 +48,7 @@ final class TextNodes {
             case Joined joined -> shown(joined).stream().map(TextNodes::html).collect(Collectors.joining(joined.separator()));
             case Element element -> isEmpty(element.body()) ? ""
                 : "<" + element.tag() + element.attributes() + ">" + html(element.body()) + "</" + element.tag() + ">";
+            case Label label -> throw unresolved(label);
         };
     }
 
@@ -60,6 +63,7 @@ final class TextNodes {
                     + Math.max(0, shown.size() - 1) * joined.separator().length();
             }
             case Element element -> length(element.body());
+            case Label label -> throw unresolved(label);
         };
     }
 
@@ -70,7 +74,25 @@ final class TextNodes {
             case Concat concat -> concat.parts().stream().allMatch(TextNodes::isEmpty);
             case Joined joined -> joined.parts().stream().allMatch(TextNodes::isEmpty);
             case Element element -> isEmpty(element.body());
+            case Label ignored -> false;
         };
+    }
+
+    static Text resolve(Text text, BiFunction<String, Object[], String> messages) {
+        return switch (text) {
+            case Plain plain -> plain;
+            case Trusted trusted -> trusted;
+            case Concat concat -> new Concat(resolve(concat.parts(), messages));
+            case Joined joined -> new Joined(resolve(joined.parts(), messages), joined.separator());
+            case Element element -> new Element(element.tag(), element.attributes(), resolve(element.body(), messages));
+            case Label label -> Text.trusted(messages.apply(label.key(),
+                label.arguments().stream().map(argument -> argument(argument, messages)).toArray()));
+        };
+    }
+
+    private static IllegalStateException unresolved(Label label) {
+        return new IllegalStateException("The label '" + label.key()
+            + "' is not resolved: render the text with BotLabels.html(text, user)");
     }
 
     private static List<Text> shown(Joined joined) {
@@ -98,6 +120,21 @@ final class TextNodes {
         return Character.isValidCodePoint(codePoint) ? Character.charCount(codePoint) : entity.group().length();
     }
 
+    private static List<Text> resolve(List<Text> parts, BiFunction<String, Object[], String> messages) {
+        return parts.stream().map(part -> resolve(part, messages)).toList();
+    }
+
+    /** A number or a date stays as is for the pattern to format; text is escaped, since the pattern is HTML. */
+    private static Object argument(Object argument, BiFunction<String, Object[], String> messages) {
+        return switch (argument) {
+            case null -> "";
+            case Text text -> html(resolve(text, messages));
+            case Number number -> number;
+            case Date date -> date;
+            default -> TelegramHtml.escape(String.valueOf(argument));
+        };
+    }
+
     /** Text shown as is, escaped when rendered. */
     record Plain(String value) implements Text {
     }
@@ -116,5 +153,9 @@ final class TextNodes {
 
     /** {@code <tag attributes>body</tag>}; the attributes are rendered already, with a leading space. */
     record Element(String tag, String attributes, Text body) implements Text {
+    }
+
+    /** A label from the app's message bundle, unresolved; the arguments may hold {@code null}. */
+    record Label(String key, List<Object> arguments) implements Text {
     }
 }

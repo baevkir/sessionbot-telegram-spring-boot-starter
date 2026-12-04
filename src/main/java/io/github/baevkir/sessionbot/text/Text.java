@@ -3,12 +3,15 @@ package io.github.baevkir.sessionbot.text;
 import io.github.baevkir.sessionbot.text.TextNodes.Concat;
 import io.github.baevkir.sessionbot.text.TextNodes.Element;
 import io.github.baevkir.sessionbot.text.TextNodes.Joined;
+import io.github.baevkir.sessionbot.text.TextNodes.Label;
 import io.github.baevkir.sessionbot.text.TextNodes.Plain;
 import io.github.baevkir.sessionbot.text.TextNodes.Trusted;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -18,7 +21,7 @@ import java.util.function.Supplier;
  * string is always text and is escaped, a {@code Text} is kept, {@code null} is skipped and any other
  * value is its {@code String.valueOf}, escaped. Texts built from the same parts are equal.
  */
-public sealed interface Text permits Plain, Trusted, Concat, Joined, Element {
+public sealed interface Text permits Plain, Trusted, Concat, Joined, Element, Label {
 
     /** The parts one after another. */
     static Text of(Object... parts) {
@@ -116,7 +119,18 @@ public sealed interface Text permits Plain, Trusted, Concat, Joined, Element {
         return new Trusted(Objects.requireNonNullElse(html, ""));
     }
 
-    /** The Telegram HTML of this text, for a message sent with {@code ParseMode.HTML}. */
+    /**
+     * A label from the app's message bundle, resolved in the viewer's locale by
+     * {@code BotLabels.html(text, user)}. Its pattern is trusted HTML. Its arguments are escaped, except
+     * a number or a {@code java.util.Date}, passed as is for the pattern to format, and a {@code Text},
+     * rendered; {@code null} is empty.
+     */
+    static Text t(String key, Object... args) {
+        var arguments = args == null ? List.of() : Arrays.stream(args).toList();
+        return new Label(Objects.requireNonNull(key, "key"), arguments);
+    }
+
+    /** The Telegram HTML of this text, for a message sent with {@code ParseMode.HTML}; a label must be resolved first. */
     default String html() {
         return TextNodes.html(this);
     }
@@ -124,6 +138,11 @@ public sealed interface Text permits Plain, Trusted, Concat, Joined, Element {
     /** The visible length, without tags, in UTF-16 units as Telegram counts a message's limit. */
     default int length() {
         return TextNodes.length(this);
+    }
+
+    /** This text with every label replaced by the HTML that {@code messages} gives for its key and prepared arguments. */
+    default Text resolve(BiFunction<String, Object[], String> messages) {
+        return TextNodes.resolve(this, messages);
     }
 
     private static Plain plain(String value) {

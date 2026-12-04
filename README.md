@@ -449,13 +449,15 @@ import static io.github.baevkir.sessionbot.text.Text.*;
 
 Text familyCard(FamilyView family, String note) {
     return lines(
-        line(bold(family.name()), " · members: ", family.memberCount()),
+        line(bold(family.name()), " · ", t("family.members", family.memberCount())),
         when(family.deletedAt() != null, () -> line("🗑 deleted ", family.deletedAt())),
         each(family.members(), member -> line("• ", link(member.name(), member.url()))),
         note);                                             // null: skipped, no blank line
 }
 
-SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML).text(familyCard(family, note).html()).build();
+// labels: the BotLabels bean; user: the viewer, whose locale the labels take (null: the bot-wide one)
+SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML)
+        .text(labels.html(familyCard(family, note), user)).build();
 ```
 
 - A part is any object: a string is always text and is escaped, a `Text` is kept, `null` is skipped
@@ -466,6 +468,10 @@ SendMessage.builder().chatId(chatId).parseMode(ParseMode.HTML).text(familyCard(f
 - Formatting nests: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `blockquote`,
   `link(label, url)`, `mention(label, userId)`. `code(value)`, `pre(value)` and `pre(value, language)`
   take a plain string, since Telegram lets nothing nest inside them.
+- `t(key, args)` is a label from the app's message bundle, resolved in the viewer's locale. Its
+  pattern is trusted HTML, like the library's own prompts; its arguments are escaped, except a number
+  or a `Date`, passed as is for the pattern to format (`{0,number}`), and a `Text`, rendered. Render a
+  text with labels through `BotLabels.html(text, user)`: `html()` alone fails on an unresolved label.
 - `trusted(html)` keeps HTML the app vouches for, for presenters that already build HTML.
 - `length()` is the visible length, which Telegram counts against its limit (4096 for a message).
 

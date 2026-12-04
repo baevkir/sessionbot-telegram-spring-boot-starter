@@ -2,11 +2,15 @@ package io.github.baevkir.sessionbot.text;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import static io.github.baevkir.sessionbot.text.Text.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TextTest {
 
@@ -126,5 +130,56 @@ class TextTest {
     @Test
     void nothingIsEmpty() {
         assertThat(of().html()).isEmpty();
+    }
+
+    @Test
+    void aLabelMustBeResolvedBeforeRendering() {
+        var label = t("family.card");
+        assertThatThrownBy(label::html).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("family.card").hasMessageContaining("BotLabels.html");
+        assertThatThrownBy(label::length).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("family.card");
+    }
+
+    @Test
+    void aNestedLabelMustBeResolvedToo() {
+        assertThatThrownBy(() -> lines(each(List.of(1), item -> t("k"))).html())
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void resolvePreparesTheArguments() {
+        var recorded = new ArrayList<Object>();
+        BiFunction<String, Object[], String> messages = (key, arguments) -> {
+            recorded.addAll(Arrays.asList(arguments));
+            return "<b>ok</b>";
+        };
+        assertThat(of("» ", t("greet", "<Ann>", 3, bold("x"), null)).resolve(messages).html())
+            .isEqualTo("» <b>ok</b>");
+        assertThat(recorded).containsExactly("&lt;Ann&gt;", 3, "<b>x</b>", "");
+        assertThat(recorded.get(1)).isInstanceOf(Integer.class);
+    }
+
+    @Test
+    void aNullLabelArgumentIsEmpty() {
+        var recorded = new ArrayList<Object>();
+        t("greet", (Object) null).resolve((key, arguments) -> {
+            recorded.addAll(Arrays.asList(arguments));
+            return "";
+        });
+        assertThat(recorded).containsExactly("");
+    }
+
+    @Test
+    void aLabelInsideAnArgumentIsResolvedFirst() {
+        BiFunction<String, Object[], String> messages = (key, arguments) ->
+            key.equals("inner") ? "<i>in</i>" : "o:" + arguments[0];
+        assertThat(t("outer", t("inner")).resolve(messages).html()).isEqualTo("o:<i>in</i>");
+    }
+
+    @Test
+    void resolveKeepsTheRest() {
+        var text = lines(of("a", bold("b")), link("c", "https://e.com"), trusted("<i>d</i>"));
+        assertThat(text.resolve((key, arguments) -> "x")).isEqualTo(text);
     }
 }

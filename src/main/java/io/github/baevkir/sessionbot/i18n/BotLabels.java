@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.i18n;
 
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.text.Text;
 import org.springframework.context.MessageSource;
 import org.telegram.telegrambots.meta.api.objects.User;
 
@@ -81,6 +82,17 @@ public class BotLabels {
             return messages.getMessage(code, null, fallback, localeProvider.getLocale(user));
         }
         return text;
+    }
+
+    /** The text with its labels resolved in the user's locale; {@code null} for the bot-wide one. */
+    public Text resolve(Text text, User user) {
+        var locale = localeProvider.getLocale(user);
+        return text.resolve((key, arguments) -> messages.getMessage(key, arguments, locale));
+    }
+
+    /** The text's HTML with its labels resolved in the user's locale; {@code null} for the bot-wide one. */
+    public String html(Text text, User user) {
+        return resolve(text, user).html();
     }
 
     private String get(String key, CommandContext ctx, Object... args) {
