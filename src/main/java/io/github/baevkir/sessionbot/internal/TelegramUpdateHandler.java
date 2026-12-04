@@ -327,7 +327,8 @@ public class TelegramUpdateHandler {
                 }
                 var message = signal.get();
                 if (message instanceof AnswerCallbackQuery answer && !mayAnswer(signal.getContextView(), answer)) {
-                    log.debug("Tap {} was answered already, so the command's answer is not sent", answer.getCallbackQueryId());
+                    log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
+                        + "so the command's answer is not sent", answer.getCallbackQueryId());
                     return;
                 }
                 var result = messageExecutor.execute(message);

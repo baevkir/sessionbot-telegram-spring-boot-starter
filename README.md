@@ -148,7 +148,8 @@ separator.
 Every button tap is answered, which stops the spinner Telegram shows on the button: once the tap has been
 handled, or after `sessionbot.telegram.callback-answer-timeout` (3 s) if that takes longer. To show a toast
 or an alert, a command returns its own `AnswerCallbackQuery` for the tap that ran it before that timeout;
-the tap is then not answered again. That tap is the latest update, which after a prompt is not the one that
+the tap is then not answered again, while an answer that comes after the timeout is dropped with a warning.
+That tap is the latest update, which after a prompt is not the one that
 opened the command:
 
 ```java
@@ -201,8 +202,9 @@ conversation, so keep it cheap; if its options change, an answer no longer among
 provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
 return at least one, or give the parameter a renderer of its own, which receives the empty list and can
 say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no options, or a provider type
-with no bean fails startup. A rejected answer is asked again in its place only when no literal segment
-follows it in the template, so put literals first: `size&{size}`, not `{size}&go`.
+with no bean fails startup. Rejecting an answer also drops every answer after it, literals included, so
+with `{size}&go` the command no longer matches once the size is asked again: put literals first
+(`size&{size}`).
 
 ### The conversation: `CommandContext`
 
@@ -508,8 +510,9 @@ condition the starter itself uses.
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 
-Setting `token` and `bot-username` (not blank) is what starts the bot; without them only `language`
-still matters, for the offline close caption.
+Setting `token` and `bot-username` (not blank) is what starts the bot. Without them every property is
+still bound, so a malformed value fails startup, but only `language` has an effect: on the offline labels
+and the close caption.
 
 ## Overriding beans
 

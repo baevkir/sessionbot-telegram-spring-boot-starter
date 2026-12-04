@@ -526,7 +526,7 @@ class TelegramUpdateHandlerTest {
 
     @DisplayName("a command's answer that comes after the deadline answered the tap is not sent")
     @Test
-    void aCommandsLateAnswerIsNotSent() throws Exception {
+    void aCommandsLateAnswerIsNotSent(CapturedOutput output) throws Exception {
         var scheduler = VirtualTimeScheduler.getOrSet();
         try {
             var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
@@ -544,6 +544,8 @@ class TelegramUpdateHandlerTest {
         }
 
         assertThat(answers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isNull());
+        assertThat(output.getAll().lines())
+            .anyMatch(line -> line.contains("WARN") && line.contains("callback-answer-timeout"));
     }
 
     @DisplayName("a handler built with an old constructor does not warn about executeOrThrow")

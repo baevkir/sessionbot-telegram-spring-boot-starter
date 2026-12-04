@@ -72,10 +72,6 @@ class OfflineBeansTest {
             .verify();
     }
 
-    private static SendMessage text() {
-        return SendMessage.builder().chatId("42").text("hi").build();
-    }
-
     @DisplayName("the offline menu service overrides every public method, since it is built over nulls")
     @Test
     void theOfflineMenuServiceOverridesEveryPublicMethod() {
@@ -92,5 +88,9 @@ class OfflineBeansTest {
 
     private static String signature(Method method) {
         return method.getName() + Arrays.toString(method.getParameterTypes());
+    }
+
+    private static SendMessage text() {
+        return SendMessage.builder().chatId("42").text("hi").build();
     }
 }
