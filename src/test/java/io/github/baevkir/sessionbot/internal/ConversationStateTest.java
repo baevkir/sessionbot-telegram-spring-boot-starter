@@ -188,4 +188,16 @@ class ConversationStateTest {
         assertThat(refreshed.getUpdates()).containsExactly(typed, refreshTap);
         assertThat(refreshed.getCurrentUpdate()).containsSame(refreshTap);
     }
+
+    @Test
+    void fillAnswersPadsTheCommittedAnswers() {
+        assertThat(Fixtures.contextFor("/x?a").fillAnswers(3, "null").getAnswers()).containsExactly("a", "null", "null");
+        assertThat(Fixtures.contextFor("/x?a").fillAnswers(1, "null").getAnswers()).containsExactly("a");
+    }
+
+    @Test
+    void fillAnswersGoesBeforeThePendingAnswers() {
+        var conversation = Fixtures.contextFor("/x?a").addUpdate(Fixtures.answerWrapper(2, 100, "b"));
+        assertThat(conversation.fillAnswers(2, "null").getAnswers()).containsExactly("a", "null", "b");
+    }
 }

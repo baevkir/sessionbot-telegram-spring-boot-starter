@@ -33,7 +33,13 @@ public class DispatcherBotCommand implements RegisteredCommand {
     private final List<CommandGuard> guards;
 
     public DispatcherBotCommand(Object handler, ApplicationContext applicationContext) {
-        this.commandsDispatcher = new CommandsDispatcher(handler, applicationContext);
+        this(handler, new CommandsDispatcher(handler, applicationContext), applicationContext);
+    }
+
+    /** Over a dispatcher built for the handler; {@code @Guarded} on the handler's class applies. */
+    protected DispatcherBotCommand(Object handler, CommandsDispatcher commandsDispatcher,
+                                   ApplicationContext applicationContext) {
+        this.commandsDispatcher = commandsDispatcher;
         this.applicationContext = applicationContext;
         this.guards = GuardResolver.guardTypes(AopUtils.getTargetClass(handler)).stream()
             .map(this::resolveGuard)

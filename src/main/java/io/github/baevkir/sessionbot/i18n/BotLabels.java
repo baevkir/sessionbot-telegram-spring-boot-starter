@@ -35,6 +35,7 @@ public class BotLabels {
     public String closeButton()                        { return getForUser("button.close", null); }
     public String errorGeneric(CommandContext ctx)     { return get("error.generic", ctx); }
     public String unauthorized(CommandContext ctx)     { return get("error.unauthorized", ctx); }
+    public String staleAction(CommandContext ctx)      { return get("action.stale", ctx); }
 
     public String month(CommandContext ctx, Month month) {
         return get("month." + month.name().toLowerCase().substring(0, 3), ctx);

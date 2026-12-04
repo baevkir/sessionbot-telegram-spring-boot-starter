@@ -6,6 +6,8 @@ import io.github.baevkir.sessionbot.render.DateParameterRenderer;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import io.github.baevkir.sessionbot.render.TextParameterRenderer;
 import io.github.baevkir.sessionbot.render.TimeParameterRenderer;
+import io.github.baevkir.sessionbot.internal.ActionHandlers;
+import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CallbackAnswers;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
@@ -53,10 +55,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
-import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -82,15 +84,6 @@ public class SessionBotAutoConfiguration {
     @ConditionalOnMissingBean
     public TelegramClient telegramClient(SessionBotProperties properties) {
         return new OkHttpTelegramClient(properties.getToken());
-    }
-
-    @Bean(destroyMethod = "close")
-    @ConditionalOnMissingBean
-    public TelegramBotsLongPollingApplication telegramBotsApplication(
-            CommandsSessionBot bot, SessionBotProperties properties) throws TelegramApiException {
-        var application = new TelegramBotsLongPollingApplication();
-        application.registerBot(properties.getToken(), bot);
-        return application;
     }
 
     @Bean
@@ -212,6 +205,11 @@ public class SessionBotAutoConfiguration {
     }
 
     @Bean
+    public ActionHandlers actionHandlers(ApplicationContext applicationContext, CommandsFactory commandsFactory) {
+        return new ActionHandlers(applicationContext, commandsFactory);
+    }
+
+    @Bean
     @ConditionalOnMissingBean(name = "defaultParameterRenderer")
     public ParameterRenderer defaultParameterRenderer(ParameterRenderer textParameterRenderer, ParameterRenderer dateParameterRenderer,
                                                       ParameterRenderer booleanParameterRenderer, ParameterRenderer timeParameterRenderer) {
@@ -296,5 +294,25 @@ public class SessionBotAutoConfiguration {
         labels.setUseCodeAsDefaultMessage(false);
         appMessageSource.ifAvailable(labels::setParentMessageSource);
         return labels;
+    }
+
+    /**
+     * The library's own long-polling application, unless the app declares one and registers the bot itself.
+     * The bot is registered once the context has started, after the {@code @OnCallback} handlers.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnMissingBean(TelegramBotsLongPollingApplication.class)
+    static class LongPollingConfiguration {
+
+        @Bean(destroyMethod = "close")
+        public TelegramBotsLongPollingApplication telegramBotsApplication() {
+            return new TelegramBotsLongPollingApplication();
+        }
+
+        @Bean
+        public BotRegistration botRegistration(TelegramBotsLongPollingApplication telegramBotsApplication,
+                                               CommandsSessionBot bot, SessionBotProperties properties) {
+            return new BotRegistration(telegramBotsApplication, properties.getToken(), bot);
+        }
     }
 }

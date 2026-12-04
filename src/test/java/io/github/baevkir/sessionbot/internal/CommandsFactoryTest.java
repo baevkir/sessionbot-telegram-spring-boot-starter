@@ -40,6 +40,48 @@ class CommandsFactoryTest {
             .hasMessageContaining("/help");
     }
 
+    @Test
+    void anActionIsFoundButNotListed() {
+        var factory = factory(List.of(command("order")));
+        var action = action("sb", "OpenBoard (handled by BoardActions.open)");
+        factory.registerActions(List.of(action));
+
+        assertThat(factory.getCommand("sb")).isSameAs(action);
+        assertThat(factory.getCommands()).doesNotContain(action);
+    }
+
+    @Test
+    void anActionClashingWithACommandFails() {
+        var factory = factory(List.of(command("sb")));
+
+        assertThatThrownBy(() -> factory.registerActions(List.of(action("sb", "OpenBoard (handled by BoardActions.open)"))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageStartingWith("OpenBoard (handled by BoardActions.open)")
+            .hasMessageContaining("/sb");
+    }
+
+    @Test
+    void anActionClashingWithHelpFails() {
+        var factory = factory(List.of());
+
+        assertThatThrownBy(() -> factory.registerActions(List.of(action("help", "Help (handled by BoardActions.help)"))))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageStartingWith("Help (handled by BoardActions.help)")
+            .hasMessageContaining("/help");
+    }
+
+    @Test
+    void anActionClashingWithAnotherActionFails() {
+        var factory = factory(List.of());
+        var first = action("sb", "OpenBoard (handled by BoardActions.open)");
+        var second = action("sb", "ShowBoard (handled by OtherActions.show)");
+
+        assertThatThrownBy(() -> factory.registerActions(List.of(first, second)))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageStartingWith("ShowBoard (handled by OtherActions.show)")
+            .hasMessageContaining("OpenBoard (handled by BoardActions.open)");
+    }
+
     private static CommandsFactory factory(List<RegisteredCommand> commands) {
         var factory = new CommandsFactory(help(), commands);
         factory.start();
@@ -48,6 +90,13 @@ class CommandsFactoryTest {
 
     private static HelpCommand help() {
         return new HelpCommand(List.of(), Fixtures.labels(Locale.ENGLISH));
+    }
+
+    private static ActionCommand action(String key, String origin) {
+        ActionCommand action = mock(ActionCommand.class);
+        when(action.getCommandIdentifier()).thenReturn(key);
+        when(action.origin()).thenReturn(origin);
+        return action;
     }
 
     private static RegisteredCommand command(String identifier) {

@@ -11,6 +11,18 @@
   from the same parts are equal. `t(key, args)` is a label from the app's message bundle, a trusted
   HTML pattern with escaped arguments, rendered in the viewer's locale by the new
   `BotLabels.html(text, user)` (`BotLabels.resolveLabels(text, user)` keeps it a `Text`).
+- **Typed button actions** (#47). A record annotated `@CallbackAction("key")` is a button's action and
+  an `@OnCallback` method on any bean handles a tap on it, as a hidden command that authorizes, runs
+  guards and asks `@Parameter`s like any other. `CommandBuilder.action(record)` builds the callback
+  data. A tap on a button whose action no longer decodes gets an "out of date" toast (label
+  `action.stale`).
+
+### Changed
+
+- **The bot starts polling once the context has started**, after the `@OnCallback` handlers are
+  registered, instead of when its `TelegramBotsLongPollingApplication` bean is created, and stops
+  polling when the context stops, before any bean is destroyed. An app that declares its own
+  application bean still registers the bot itself, and should do so once the context has started.
 
 ## 0.3.0 — 2026-12-04
 

@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot;
 
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.internal.MessageDescriptor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -180,5 +181,24 @@ class CommandBuilderTest {
             assertThat(wire.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isEqualTo(65);
             // Same string under the platform default could miscount; the builder must use UTF-8 for its limit check.
         }
+    }
+
+    @Nested
+    @DisplayName("action()")
+    class Action {
+
+        @Test
+        void actionSeedsTheBuilder() {
+            assertThat(CommandBuilder.action(new OpenBoard(42)).build()).isEqualTo("/sb?42");
+        }
+
+        @Test
+        void aSeededBuilderTakesMore() {
+            assertThat(CommandBuilder.action(new OpenBoard(42)).addAnswer("x").build()).isEqualTo("/sb?42&x");
+        }
+    }
+
+    @CallbackAction("sb")
+    record OpenBoard(long listId) {
     }
 }

@@ -11,6 +11,7 @@ import org.springframework.util.StringUtils;
 import reactor.util.function.Tuple2;
 import reactor.util.function.Tuples;
 
+import java.lang.reflect.Method;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -67,6 +68,33 @@ public class MethodMatcher {
                 },
                 LinkedHashMap::new));
 
+        return new MethodMatcher(methods);
+    }
+
+    /**
+     * The one method of an action's handler: a placeholder for each of the action's components, then one for
+     * each {@code @Parameter} in declaration order, so the parameters are asked for after the components.
+     */
+    public static MethodMatcher forAction(Object bean, Method method, int componentCount) {
+        var template = new ArrayList<>(Collections.nCopies(componentCount, PLACEHOLDER_START + PLACEHOLDER_FINISH));
+        var placeholders = new HashMap<String, Integer>();
+        var parameters = Arrays.stream(method.getParameters())
+            .map(ParameterDescriptor::handleParameter)
+            .map(ParameterDescriptor.ParameterDescriptorBuilder::build)
+            .toList();
+        parameters.stream().filter(ParameterDescriptor::isAnnotated).forEach(parameter -> {
+            placeholders.put(parameter.getName(), template.size());
+            template.add(PLACEHOLDER_START + parameter.getName() + PLACEHOLDER_FINISH);
+        });
+        var descriptor = MethodDescriptor.builder()
+            .method(AopUtils.selectInvocableMethod(method, bean.getClass()))
+            .arguments(String.join(CommandConstants.PARAMETER_SEPARATOR, template))
+            .template(List.copyOf(template))
+            .placeholderIndexes(placeholders)
+            .parameters(parameters)
+            .build();
+        var methods = new LinkedHashMap<String, MethodDescriptor>();
+        methods.put(descriptor.getArguments(), descriptor);
         return new MethodMatcher(methods);
     }
 

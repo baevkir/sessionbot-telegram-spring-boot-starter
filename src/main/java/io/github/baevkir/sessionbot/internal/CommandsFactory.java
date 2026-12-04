@@ -32,6 +32,24 @@ public class CommandsFactory {
         });
     }
 
+    /** Registers the actions as hidden commands, failing startup when a key is taken; they stay out of {@link #getCommands()}. */
+    public void registerActions(Collection<ActionCommand> actions) {
+        actions.forEach(action -> {
+            var key = action.getCommandIdentifier();
+            if (helpCommand.getCommandIdentifier().equals(key)) {
+                throw new IllegalStateException(action.origin() + ": the key '" + key
+                    + "' clashes with the built-in /" + key + " command; give the action another key");
+            }
+            var taken = commandRegistryMap.putIfAbsent(key, action);
+            if (taken instanceof ActionCommand other) {
+                throw new IllegalStateException(action.origin() + ": the key '" + key + "' is taken by " + other.origin());
+            }
+            if (taken != null) {
+                throw new IllegalStateException(action.origin() + ": the key '" + key + "' is taken by the command /" + key);
+            }
+        });
+    }
+
     public final HelpCommand getHelpCommand() {
         return helpCommand;
     }
