@@ -45,7 +45,7 @@ public interface CommandContext {
      */
     Optional<MaybeInaccessibleMessage> getCallbackMessage();
 
-    /** The message whose inline button opened the context; empty when it was opened by typing. */
+    /** The message whose inline button opened the context; empty when no button opened it. */
     default Optional<MaybeInaccessibleMessage> getOpeningCallbackMessage() {
         return Optional.ofNullable(getCommandUpdate()).flatMap(UpdateWrapper::getCallbackMessage);
     }

@@ -201,7 +201,8 @@ conversation, so keep it cheap; if its options change, an answer no longer among
 provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
 return at least one, or give the parameter a renderer of its own, which receives the empty list and can
 say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no options, or a provider type
-with no bean fails startup.
+with no bean fails startup. A rejected answer is asked again in its place only when no literal segment
+follows it in the template, so put literals first: `size&{size}`, not `{size}&go`.
 
 ### The conversation: `CommandContext`
 
@@ -454,20 +455,21 @@ sender.send(SendMessage.builder().chatId(chatId).text(text)
 ```
 
 `send` emits the sent `Message` as soon as Telegram answers and does not wait for the delete; a
-failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds the close row under
-the message's inline keyboard (a message with a reply keyboard cannot carry it). `closeRow()` works
-on any inline keyboard, with or without a TTL.
+failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds the close row to the
+`SendMessage` it is given, under its inline keyboard (a message with a reply keyboard cannot carry it).
+`closeRow()` works on any inline keyboard, with or without a TTL. The close button's callback data is the
+reserved `sessionbot:close`; give your own buttons other data.
 
 The timers live in memory: a restart loses the pending deletes, and those messages stay until
 someone closes them; the close button keeps working. Its caption is the `button.close` label in the
 bot's own language (a message sent outside a command knows no person); override it like any other
 label. Telegram deletes a message only within 48 hours of sending it, so closing an older one
-removes just the close button and keeps the card and its other buttons.
+removes just the close button and keeps the card and its other buttons. A failed delete is logged by
+`MessageSender`, as each of its failures is; a `MessageSender` of your own should log them too.
 
 A tap on the close button is handled before conversations: it never touches a command the person is
 in the middle of, needs no authorization (it only deletes a message the person can already see),
 and in a group anyone can close.
-
 
 ## Without a token
 
@@ -476,10 +478,14 @@ not start, but the beans an application injects to talk to Telegram still exist,
 starts without mocking them. Nothing reaches Telegram, and a warning at startup says so:
 
 - `MessageSender` and `EphemeralMessages` complete every call empty;
-- `MessageExecutor.execute` returns `null`;
+- `MessageExecutor.execute` returns `null`, so `executeOrThrow` throws `TelegramApiException` ("No result");
 - `OutboundMessageBus` drops what it is sent;
 - `CommandMenuService` completes at once;
 - `FileDownloader.download` fails with an `IllegalStateException`.
+
+An application with a bean of its own named like an offline one (`messageSender`, `messageExecutor`, ...)
+but of another type can switch the offline beans off with
+`spring.autoconfigure.exclude=io.github.baevkir.sessionbot.autoconfigure.SessionBotOfflineAutoConfiguration`.
 
 Commands are not dispatched. To check what a test sends, declare or mock your own `MessageSender`: yours
 wins, as it does with a token. A `MessageExecutor` of your own sees only the calls your code makes on it
@@ -502,8 +508,8 @@ condition the starter itself uses.
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 
-Setting `token` and `bot-username` is what activates the auto-configuration at all; every other
-property is inert until then.
+Setting `token` and `bot-username` (not blank) is what starts the bot; without them only `language`
+still matters, for the offline close caption.
 
 ## Overriding beans
 
