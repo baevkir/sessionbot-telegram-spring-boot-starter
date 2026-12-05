@@ -140,4 +140,14 @@ class BotLabelsTest {
         assertThat(labels(Locale.forLanguageTag("uk")).staleAction(null)).isEqualTo("Ця кнопка застаріла");
         assertThat(labels(Locale.forLanguageTag("ru")).staleAction(null)).isEqualTo("Эта кнопка устарела");
     }
+
+    @Test
+    void invalidAnswerIsTranslated() {
+        assertThat(labels(Locale.ENGLISH).invalidAnswer(null, "count"))
+            .isEqualTo("Please enter a valid value for the field 'count'.");
+        assertThat(labels(Locale.forLanguageTag("uk")).invalidAnswer(null, "count"))
+            .isEqualTo("Будь ласка, введіть коректне значення для поля 'count'.");
+        assertThat(labels(Locale.forLanguageTag("ru")).invalidAnswer(null, "count"))
+            .isEqualTo("Пожалуйста, введите корректное значение для поля 'count'.");
+    }
 }

@@ -37,6 +37,12 @@
   polling when the context stops, before any bean is destroyed. An app that declares its own
   application bean still registers the bot itself, and should do so once the context has started.
 
+- **An answer that does not convert is asked again** (#49). A typed `abc` for a `Long` parameter, or a
+  date that does not parse, no longer fails the command with the generic error reply and ends the
+  conversation: the answer is dropped and the parameter asked again with "Please enter a valid value for
+  the field …" (label `param.invalid`). An app whose `ErrorHandler` caught these conversion errors no longer
+  gets them.
+
 ### Fixed
 
 - **No deprecation warning for command bean names** (#65). `@BotCommand`'s `value` is declared the

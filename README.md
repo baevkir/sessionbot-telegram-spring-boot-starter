@@ -202,6 +202,10 @@ answer — typed, tapped or carried by the command itself — is dropped and the
 saying to choose one of the options. An enum parameter accepts any answer that converts to one of its
 constants and asks again otherwise.
 
+Any parameter asks again, saying to enter a valid value (label `param.invalid`), when an answer does not
+convert to its type: `abc` for a `Long`, a date that does not parse. The same renderer prompts again, so a
+date picker or a yes/no keyboard is shown anew.
+
 A provider is called when the parameter is asked for and, with `onlyOptions`, on every later step of the
 conversation, so keep it cheap; if its options change, an answer no longer among them is asked again. A
 provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:

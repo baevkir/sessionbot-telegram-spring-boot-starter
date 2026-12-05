@@ -29,6 +29,11 @@ public class BoardActions {
     }
 
     @OnCallback
+    public SendMessage count(CountList action, @Parameter("count") Long count) {
+        return reply(Fixtures.CHAT_ID + "", "count:" + action.listId() + ":" + count);
+    }
+
+    @OnCallback
     public SendMessage named(NamedList action) {
         return reply(Fixtures.CHAT_ID + "", "named:" + action.name());
     }
