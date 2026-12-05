@@ -2,6 +2,12 @@
 
 ## 0.5.0 — unreleased
 
+### Added
+
+- **`CommandContext.getCallbackMessageId()` and `getOpeningCallbackMessageId()`** (#74). The id of the
+  tapped message and of the card that opened the conversation, for storing it or handing it to a
+  service, instead of `getCallbackMessage().map(MaybeInaccessibleMessage::getMessageId)`.
+
 ## 0.4.0 — 2026-12-05
 
 ### Added

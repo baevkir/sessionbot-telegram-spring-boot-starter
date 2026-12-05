@@ -50,5 +50,15 @@ public interface CommandContext {
         return Optional.ofNullable(getCommandUpdate()).flatMap(UpdateWrapper::getCallbackMessage);
     }
 
+    /** The id of {@link #getCallbackMessage()}; empty when no button was tapped. */
+    default Optional<Integer> getCallbackMessageId() {
+        return getCallbackMessage().map(MaybeInaccessibleMessage::getMessageId);
+    }
+
+    /** The id of {@link #getOpeningCallbackMessage()}; empty when no button opened the context. */
+    default Optional<Integer> getOpeningCallbackMessageId() {
+        return getOpeningCallbackMessage().map(MaybeInaccessibleMessage::getMessageId);
+    }
+
     DynamicParameters getDynamicParams();
 }

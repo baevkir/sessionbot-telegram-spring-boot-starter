@@ -4,6 +4,10 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.internal.ConversationState;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -112,6 +116,53 @@ class CommandContextTest {
     @DisplayName("getOpeningCallbackMessage is empty before any update")
     void noOpeningCallbackMessageBeforeAnyUpdate() {
         assertThat(ConversationState.empty().getOpeningCallbackMessage()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the ids: the opening card's and the latest tapped message's, after a tap on a prompt")
+    void messageIdsAfterAPromptTap() {
+        var context = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/order"))
+            .addUpdate(Fixtures.answerWrapper(2, 555, "book"));
+
+        assertThat(context.getOpeningCallbackMessageId()).contains(100);
+        assertThat(context.getCallbackMessageId()).contains(555);
+    }
+
+    @Test
+    @DisplayName("the ids of a tap that opened the context are the same message")
+    void messageIdsOfAnOpeningTap() {
+        var context = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/order"));
+
+        assertThat(context.getOpeningCallbackMessageId()).contains(100);
+        assertThat(context.getCallbackMessageId()).contains(100);
+    }
+
+    @Test
+    @DisplayName("no ids for a typed command")
+    void noMessageIdsForATypedCommand() {
+        var context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order"));
+
+        assertThat(context.getOpeningCallbackMessageId()).isEmpty();
+        assertThat(context.getCallbackMessageId()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an inaccessible tapped message still has its id")
+    void anInaccessibleMessageHasItsId() {
+        var callback = new CallbackQuery();
+        callback.setId("cb-1");
+        callback.setData("stray");
+        callback.setFrom(Fixtures.user("tester"));
+        callback.setMessage(InaccessibleMessage.builder()
+            .chat(Chat.builder().id(Fixtures.CHAT_ID).type("private").build())
+            .messageId(300)
+            .date(0)
+            .build());
+        var update = new Update();
+        update.setUpdateId(1);
+        update.setCallbackQuery(callback);
+
+        assertThat(CommandContext.of(update).getOpeningCallbackMessageId()).contains(300);
     }
 
     @Test
