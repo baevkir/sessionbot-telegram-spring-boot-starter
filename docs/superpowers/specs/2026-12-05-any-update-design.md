@@ -57,7 +57,7 @@ The path is chosen by whether the update may wait its turn in its chat's queue, 
   `chat_join_request`, `message_reaction`, `message_reaction_count`, `chat_boost`, `removed_chat_boost`.
 - **The free path** (concurrently, never behind a running dispatch): `inline_query`, `chosen_inline_result`,
   `callback_query` on an inline message (no message), `shipping_query`, `pre_checkout_query` (Telegram waits
-  10 seconds for its answer), `poll`, `poll_answer`, `business_connection`, `paid_media_purchased`, `managed_bot`,
+  10 seconds for its answer), `poll`, `poll_answer`, `business_connection`, `purchased_paid_media`, `managed_bot`,
   `subscription`, `stopped_message_generation` (it must not wait behind the dispatch whose generation it stops),
   `widget_query`, `shared_widget_query`, and any kind telegrambots adds later.
 - `UpdateWrapper.getChatId()` resolves the chat of every update that names one, on either path, and returns `null`
