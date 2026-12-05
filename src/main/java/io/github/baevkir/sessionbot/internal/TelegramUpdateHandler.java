@@ -70,7 +70,7 @@ public class TelegramUpdateHandler {
     private final CommandsFactory commandsFactory;
     private final AuthInterceptor authInterceptor;
     private final MessageExecutor messageExecutor;
-    private final EphemeralTimers ephemeralTimers;
+    private final TemporaryMessageTimers temporaryMessageTimers;
     private final CallbackAnswers callbackAnswers;
     private final List<DocumentHandler> documentHandlers;
     private final List<ContactHandler> contactHandlers;
@@ -162,7 +162,7 @@ public class TelegramUpdateHandler {
     ) {
         this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
             photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters,
-            new EphemeralTimers(new ExecutorMessageSender(messageExecutor, false), Schedulers.parallel()));
+            new TemporaryMessageTimers(new ExecutorMessageSender(messageExecutor, false), Schedulers.parallel()));
     }
 
     public TelegramUpdateHandler(
@@ -178,10 +178,10 @@ public class TelegramUpdateHandler {
         String botUsername,
         List<ReplyHandler> replyHandlers,
         List<TextRouter> textRouters,
-        EphemeralTimers ephemeralTimers
+        TemporaryMessageTimers temporaryMessageTimers
     ) {
         this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
-            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, ephemeralTimers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, temporaryMessageTimers,
             new CallbackAnswers(messageExecutor, DEFAULT_CALLBACK_ANSWER_TIMEOUT, Schedulers.boundedElastic()));
     }
 
@@ -198,11 +198,11 @@ public class TelegramUpdateHandler {
         String botUsername,
         List<ReplyHandler> replyHandlers,
         List<TextRouter> textRouters,
-        EphemeralTimers ephemeralTimers,
+        TemporaryMessageTimers temporaryMessageTimers,
         CallbackAnswers callbackAnswers
     ) {
         this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
-            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, ephemeralTimers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, temporaryMessageTimers,
             callbackAnswers, List.of(), List.of());
     }
 
@@ -219,7 +219,7 @@ public class TelegramUpdateHandler {
         String botUsername,
         List<ReplyHandler> replyHandlers,
         List<TextRouter> textRouters,
-        EphemeralTimers ephemeralTimers,
+        TemporaryMessageTimers temporaryMessageTimers,
         CallbackAnswers callbackAnswers,
         List<UpdateHandler> updateHandlers,
         List<BotMembershipHandler> membershipHandlers
@@ -236,7 +236,7 @@ public class TelegramUpdateHandler {
         this.botUsername = botUsername == null || !botUsername.startsWith("@") ? botUsername : botUsername.substring(1);
         this.replyHandlers = replyHandlers == null ? List.of() : List.copyOf(replyHandlers);
         this.textRouters = textRouters == null ? List.of() : List.copyOf(textRouters);
-        this.ephemeralTimers = Objects.requireNonNull(ephemeralTimers, "ephemeralTimers");
+        this.temporaryMessageTimers = Objects.requireNonNull(temporaryMessageTimers, "temporaryMessageTimers");
         this.callbackAnswers = Objects.requireNonNull(callbackAnswers, "callbackAnswers");
         this.updateHandlers = updateHandlers == null ? List.of() : List.copyOf(updateHandlers);
         this.membershipHandlers = membershipHandlers == null ? List.of() : List.copyOf(membershipHandlers);
@@ -329,7 +329,7 @@ public class TelegramUpdateHandler {
 
     private static boolean isCloseTap(UpdateWrapper update) {
         var callback = update.getUpdate().getCallbackQuery();
-        return callback != null && EphemeralTimers.CLOSE_DATA.equals(callback.getData());
+        return callback != null && TemporaryMessageTimers.CLOSE_DATA.equals(callback.getData());
     }
 
     /**
@@ -344,13 +344,13 @@ public class TelegramUpdateHandler {
                     log.debug("Ignoring a close request on message {} without a close button", tapped.getMessageId());
                     return Mono.empty();
                 }
-                return ephemeralTimers.close(String.valueOf(tapped.getChatId()), tapped.getMessageId(), keyboard);
+                return temporaryMessageTimers.close(String.valueOf(tapped.getChatId()), tapped.getMessageId(), keyboard);
             });
     }
 
     private static boolean holdsCloseButton(InlineKeyboardMarkup keyboard) {
         return keyboard != null && keyboard.getKeyboard().stream().flatMap(List::stream)
-            .anyMatch(button -> EphemeralTimers.CLOSE_DATA.equals(button.getCallbackData()));
+            .anyMatch(button -> TemporaryMessageTimers.CLOSE_DATA.equals(button.getCallbackData()));
     }
 
     /** In a group, {@code /order@OtherBot} is meant for another bot: leave it alone. */

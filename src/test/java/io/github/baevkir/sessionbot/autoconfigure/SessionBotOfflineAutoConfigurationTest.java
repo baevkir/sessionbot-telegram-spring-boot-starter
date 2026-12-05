@@ -1,13 +1,13 @@
 package io.github.baevkir.sessionbot.autoconfigure;
 
-import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.TemporaryMessages;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
-import io.github.baevkir.sessionbot.internal.EphemeralTimers;
+import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.internal.OfflineCommandMenuService;
 import io.github.baevkir.sessionbot.internal.OfflineFileDownloader;
@@ -15,7 +15,7 @@ import io.github.baevkir.sessionbot.internal.OfflineMessageExecutor;
 import io.github.baevkir.sessionbot.internal.OfflineMessageSender;
 import io.github.baevkir.sessionbot.internal.OfflineOutboundMessageBus;
 import io.github.baevkir.sessionbot.internal.SinkOutboundMessageBus;
-import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
+import io.github.baevkir.sessionbot.internal.TimedTemporaryMessages;
 import io.github.baevkir.sessionbot.menu.CommandMenuService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,7 +58,7 @@ class SessionBotOfflineAutoConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(MessageExecutor.class)).isInstanceOf(OfflineMessageExecutor.class);
             assertThat(context.getBean(MessageSender.class)).isInstanceOf(OfflineMessageSender.class);
-            assertThat(context.getBean(EphemeralMessages.class)).isInstanceOf(TimedEphemeralMessages.class);
+            assertThat(context.getBean(TemporaryMessages.class)).isInstanceOf(TimedTemporaryMessages.class);
             assertThat(context.getBean(OutboundMessageBus.class)).isInstanceOf(OfflineOutboundMessageBus.class);
             assertThat(context.getBean(CommandMenuService.class)).isInstanceOf(OfflineCommandMenuService.class);
             assertThat(context.getBean(FileDownloader.class)).isInstanceOf(OfflineFileDownloader.class);
@@ -121,11 +121,11 @@ class SessionBotOfflineAutoConfigurationTest {
     @DisplayName("the offline close row carries the close caption")
     @Test
     void theOfflineCloseRowCarriesTheCaption() {
-        runner.run(context -> assertThat(context.getBean(EphemeralMessages.class).closeRow())
+        runner.run(context -> assertThat(context.getBean(TemporaryMessages.class).closeRow())
                 .singleElement()
                 .satisfies(close -> {
                     assertThat(close.getText()).isEqualTo("Close");
-                    assertThat(close.getCallbackData()).isEqualTo(EphemeralTimers.CLOSE_DATA);
+                    assertThat(close.getCallbackData()).isEqualTo(TemporaryMessageTimers.CLOSE_DATA);
                 }));
     }
 
@@ -200,15 +200,15 @@ class SessionBotOfflineAutoConfigurationTest {
                 });
     }
 
-    @DisplayName("an app's own MessageSender is the one the offline EphemeralMessages uses")
+    @DisplayName("an app's own MessageSender is the one the offline TemporaryMessages uses")
     @Test
-    void anAppsSenderIsUsedByTheOfflineEphemeralMessages() {
+    void anAppsSenderIsUsedByTheOfflineTemporaryMessages() {
         MessageSender appSender = Mockito.mock(MessageSender.class);
         Mockito.when(appSender.send(Mockito.any())).thenReturn(Mono.empty());
         var text = SendMessage.builder().chatId("42").text("hi").build();
 
         runner.withBean(MessageSender.class, () -> appSender).run(context -> {
-            context.getBean(EphemeralMessages.class).send(text, Duration.ofSeconds(5)).block();
+            context.getBean(TemporaryMessages.class).send(text, Duration.ofSeconds(5)).block();
 
             Mockito.verify(appSender).send(text);
         });

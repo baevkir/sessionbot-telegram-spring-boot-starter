@@ -650,26 +650,27 @@ Texts built from the same parts are equal, so a test can compare them directly.
 
 ### Messages that delete themselves
 
-The `EphemeralMessages` bean sends a message that deletes itself after a time-to-live, optionally
+The `TemporaryMessages` bean sends a message that deletes itself after a time-to-live, optionally
 with a close button:
 
 ```java
 // a notice that disappears after five seconds
-ephemeral.send(SendMessage.builder().chatId(chatId).text("Saved").build(), Duration.ofSeconds(5))
+temporaryMessages.send(SendMessage.builder().chatId(chatId).text("Saved").build(), Duration.ofSeconds(5))
 
 // a detail card the person can close, gone after five minutes anyway
-ephemeral.sendClosable(card, Duration.ofMinutes(5))
+temporaryMessages.sendClosable(card, Duration.ofMinutes(5))
 
 // a card that stays until closed: add the row to its own keyboard and send it normally
 sender.send(SendMessage.builder().chatId(chatId).text(text)
-        .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(ephemeral.closeRow()).build()).build())
+        .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(temporaryMessages.closeRow()).build()).build())
 ```
 
 `send` emits the sent `Message` as soon as Telegram answers and does not wait for the delete; a
 failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds the close row to the
 `SendMessage` it is given, under its inline keyboard (a message with a reply keyboard cannot carry it).
 `closeRow()` works on any inline keyboard, with or without a TTL. The close button's callback data is the
-reserved `sessionbot:close`; give your own buttons other data.
+reserved `sessionbot:close`; give your own buttons other data. These are ordinary messages everyone in the chat
+sees, not Telegram's ephemeral messages.
 
 The timers live in memory: a restart loses the pending deletes, and those messages stay until
 someone closes them; the close button keeps working. Its caption is the `button.close` label in the
@@ -688,7 +689,7 @@ When `sessionbot.telegram.token` or `bot-username` is not set (blank or `false` 
 not start, but the beans an application injects to talk to Telegram still exist, so a test or a local run
 starts without mocking them. Nothing reaches Telegram, and a warning at startup says so:
 
-- `MessageSender` and `EphemeralMessages` complete every call empty;
+- `MessageSender` and `TemporaryMessages` complete every call empty;
 - `MessageExecutor.execute` returns `null`, so `executeOrThrow` throws `TelegramApiException` ("No result");
 - `OutboundMessageBus` drops what it is sent;
 - `CommandMenuService` completes at once;
@@ -731,7 +732,7 @@ consuming app overrides any of them by simply declaring its own bean of the same
 name-qualified ones below, the same bean name:
 
 - By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `GetUpdatesFactory`, `MessageExecutor`, `MessageSender`, `ScreenSender`,
-  `EphemeralMessages`, `FileDownloader`,
+  `TemporaryMessages`, `FileDownloader`,
   `OutboundMessageBus`, `GuardDeniedHandler`, `CommandMenuService`, `InboundUpdateBus`,
   `AuthInterceptor`, `LocaleProvider`, `BotLabels`. (`HelpCommand` and `CommandsFactory` are
   internal and no longer overridable beans; to change the reply to unknown or refused commands

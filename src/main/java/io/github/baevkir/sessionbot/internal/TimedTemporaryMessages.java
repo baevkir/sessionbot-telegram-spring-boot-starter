@@ -1,6 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
-import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.TemporaryMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -15,14 +15,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The default {@link EphemeralMessages}: sends through {@link MessageSender}, deletes through {@link EphemeralTimers}. */
-public class TimedEphemeralMessages implements EphemeralMessages {
+/** The default {@link TemporaryMessages}: sends through {@link MessageSender}, deletes through {@link TemporaryMessageTimers}. */
+public class TimedTemporaryMessages implements TemporaryMessages {
 
     private final MessageSender messageSender;
-    private final EphemeralTimers timers;
+    private final TemporaryMessageTimers timers;
     private final BotLabels labels;
 
-    public TimedEphemeralMessages(MessageSender messageSender, EphemeralTimers timers, BotLabels labels) {
+    public TimedTemporaryMessages(MessageSender messageSender, TemporaryMessageTimers timers, BotLabels labels) {
         this.messageSender = messageSender;
         this.timers = timers;
         this.labels = labels;
@@ -52,7 +52,7 @@ public class TimedEphemeralMessages implements EphemeralMessages {
     public InlineKeyboardRow closeRow() {
         return new InlineKeyboardRow(InlineKeyboardButton.builder()
             .text(labels.closeButton())
-            .callbackData(EphemeralTimers.CLOSE_DATA)
+            .callbackData(TemporaryMessageTimers.CLOSE_DATA)
             .build());
     }
 
@@ -69,7 +69,7 @@ public class TimedEphemeralMessages implements EphemeralMessages {
             keyboard.getKeyboard().forEach(row -> rows.add(new InlineKeyboardRow(row)));
         }
         boolean hasClose = rows.stream().flatMap(List::stream)
-            .anyMatch(button -> EphemeralTimers.CLOSE_DATA.equals(button.getCallbackData()));
+            .anyMatch(button -> TemporaryMessageTimers.CLOSE_DATA.equals(button.getCallbackData()));
         if (!hasClose) {
             rows.add(closeRow());
         }

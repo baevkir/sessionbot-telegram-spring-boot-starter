@@ -1,6 +1,6 @@
 package io.github.baevkir.sessionbot.autoconfigure;
 
-import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.TemporaryMessages;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageSender;
@@ -8,7 +8,7 @@ import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.i18n.ConfiguredLocaleProvider;
 import io.github.baevkir.sessionbot.i18n.LocaleProvider;
-import io.github.baevkir.sessionbot.internal.EphemeralTimers;
+import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
 import io.github.baevkir.sessionbot.internal.MessageScreenSender;
 import io.github.baevkir.sessionbot.internal.OfflineCommandMenuService;
 import io.github.baevkir.sessionbot.internal.OfflineFileDownloader;
@@ -16,7 +16,7 @@ import io.github.baevkir.sessionbot.internal.OfflineMessageExecutor;
 import io.github.baevkir.sessionbot.internal.OfflineMessageSender;
 import io.github.baevkir.sessionbot.internal.OfflineOutboundMessageBus;
 import io.github.baevkir.sessionbot.internal.ScreenRenderer;
-import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
+import io.github.baevkir.sessionbot.internal.TimedTemporaryMessages;
 import io.github.baevkir.sessionbot.menu.CommandMenuService;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import lombok.extern.slf4j.Slf4j;
@@ -61,15 +61,15 @@ public class SessionBotOfflineAutoConfiguration {
     }
 
     @Bean
-    public EphemeralTimers ephemeralTimers(MessageSender messageSender) {
-        return new EphemeralTimers(messageSender, Schedulers.parallel());
+    public TemporaryMessageTimers temporaryMessageTimers(MessageSender messageSender) {
+        return new TemporaryMessageTimers(messageSender, Schedulers.parallel());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public EphemeralMessages ephemeralMessages(MessageSender messageSender, EphemeralTimers ephemeralTimers,
+    public TemporaryMessages temporaryMessages(MessageSender messageSender, TemporaryMessageTimers temporaryMessageTimers,
                                                BotLabels botLabels) {
-        return new TimedEphemeralMessages(messageSender, ephemeralTimers, botLabels);
+        return new TimedTemporaryMessages(messageSender, temporaryMessageTimers, botLabels);
     }
 
     @Bean

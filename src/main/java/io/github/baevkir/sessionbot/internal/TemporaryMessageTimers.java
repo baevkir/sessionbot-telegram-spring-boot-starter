@@ -18,11 +18,11 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The pending deletes of ephemeral messages, in memory, and the close a tap on their close button performs. A
+ * The pending deletes of temporary messages, in memory, and the close a tap on their close button performs. A
  * restart loses the pending deletes; the close button keeps working, since its tap carries everything it needs.
  */
 @Slf4j
-public class EphemeralTimers {
+public class TemporaryMessageTimers {
 
     /** The callback data of the close button. */
     public static final String CLOSE_DATA = "sessionbot:close";
@@ -32,7 +32,7 @@ public class EphemeralTimers {
     private final Map<String, Disposable> pending = new ConcurrentHashMap<>();
     private volatile boolean stopped;
 
-    public EphemeralTimers(MessageSender messageSender, Scheduler scheduler) {
+    public TemporaryMessageTimers(MessageSender messageSender, Scheduler scheduler) {
         this.messageSender = messageSender;
         this.scheduler = scheduler;
     }
@@ -106,7 +106,7 @@ public class EphemeralTimers {
 
     /** The default {@link MessageSender} logs each failure already, so this only adds a debug line. */
     private static Mono<Void> failed(String action, String chatId, Integer messageId, Throwable error) {
-        log.debug("Ephemeral {} of message {} in chat {} failed", action, messageId, chatId, error);
+        log.debug("The {} of temporary message {} in chat {} failed", action, messageId, chatId, error);
         return Mono.empty();
     }
 

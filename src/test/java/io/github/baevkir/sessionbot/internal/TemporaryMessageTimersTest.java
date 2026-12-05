@@ -30,9 +30,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class EphemeralTimersTest {
+class TemporaryMessageTimersTest {
 
-    private final InlineKeyboardButton close = button("Close", EphemeralTimers.CLOSE_DATA);
+    private final InlineKeyboardButton close = button("Close", TemporaryMessageTimers.CLOSE_DATA);
     private final InlineKeyboardButton buttonA = button("A", "a");
     private final InlineKeyboardButton buttonB = button("B", "b");
     private final InlineKeyboardButton buttonC = button("C", "c");
@@ -40,7 +40,7 @@ class EphemeralTimersTest {
 
     private MessageSender sender;
     private VirtualTimeScheduler scheduler;
-    private EphemeralTimers timers;
+    private TemporaryMessageTimers timers;
 
     @BeforeEach
     void setUp() {
@@ -48,7 +48,7 @@ class EphemeralTimersTest {
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
         when(sender.edit(any())).thenReturn(Mono.empty());
         scheduler = VirtualTimeScheduler.create();
-        timers = new EphemeralTimers(sender, scheduler);
+        timers = new TemporaryMessageTimers(sender, scheduler);
     }
 
     @DisplayName("a scheduled message is deleted after its TTL, not before, and leaves no entry")
