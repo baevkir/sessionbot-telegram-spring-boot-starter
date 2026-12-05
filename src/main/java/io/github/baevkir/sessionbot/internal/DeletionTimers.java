@@ -18,11 +18,11 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The pending deletes of temporary messages, in memory, and the close a tap on their close button performs. A
+ * The pending deletes of self-deleting messages, in memory, and the close a tap on their close button performs. A
  * restart loses the pending deletes; the close button keeps working, since its tap carries everything it needs.
  */
 @Slf4j
-public class TemporaryMessageTimers {
+public class DeletionTimers {
 
     /** The callback data of the close button. */
     public static final String CLOSE_DATA = "sessionbot:close";
@@ -32,7 +32,7 @@ public class TemporaryMessageTimers {
     private final Map<String, Disposable> pending = new ConcurrentHashMap<>();
     private volatile boolean stopped;
 
-    public TemporaryMessageTimers(MessageSender messageSender, Scheduler scheduler) {
+    public DeletionTimers(MessageSender messageSender, Scheduler scheduler) {
         this.messageSender = messageSender;
         this.scheduler = scheduler;
     }
@@ -106,7 +106,7 @@ public class TemporaryMessageTimers {
 
     /** The default {@link MessageSender} logs each failure already, so this only adds a debug line. */
     private static Mono<Void> failed(String action, String chatId, Integer messageId, Throwable error) {
-        log.debug("The {} of temporary message {} in chat {} failed", action, messageId, chatId, error);
+        log.debug("The {} of self-deleting message {} in chat {} failed", action, messageId, chatId, error);
         return Mono.empty();
     }
 

@@ -126,7 +126,7 @@ class TelegramUpdateHandlerTest {
         return new TelegramUpdateHandler(commandsFactory, auth, executor,
             List.of(), List.of(), List.of(), List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
-            new TemporaryMessageTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()),
             updateHandlers, membershipHandlers);
     }
@@ -206,7 +206,7 @@ class TelegramUpdateHandlerTest {
         return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
             List.of(), List.of(), List.of(), List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
-            new TemporaryMessageTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), scheduler));
     }
 
@@ -229,8 +229,8 @@ class TelegramUpdateHandlerTest {
 
     /** A tap on a real close button: the tapped message's keyboard holds it. */
     private static UpdateWrapper closeTap(int updateId, int messageId) {
-        var update = Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, TemporaryMessageTimers.CLOSE_DATA);
-        var close = InlineKeyboardButton.builder().text("Close").callbackData(TemporaryMessageTimers.CLOSE_DATA).build();
+        var update = Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, DeletionTimers.CLOSE_DATA);
+        var close = InlineKeyboardButton.builder().text("Close").callbackData(DeletionTimers.CLOSE_DATA).build();
         ((Message) update.getCallbackQuery().getMessage())
             .setReplyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(close)).build());
         return Fixtures.wrap(update);
@@ -910,7 +910,7 @@ class TelegramUpdateHandlerTest {
             var handler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
-                new TemporaryMessageTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+                new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
                 new CallbackAnswers(executor, Duration.ofSeconds(1), scheduler));
             var updates = Flux.just(Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 100, "/echo?toastLater")));
 
@@ -984,7 +984,7 @@ class TelegramUpdateHandlerTest {
     @Test
     void aCloseTapCancelsAPendingDelete() {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
-        var timers = new TemporaryMessageTimers(new ExecutorMessageSender(executor), VirtualTimeScheduler.create());
+        var timers = new DeletionTimers(new ExecutorMessageSender(executor), VirtualTimeScheduler.create());
         timers.schedule(String.valueOf(Fixtures.CHAT_ID), 300, Duration.ofMinutes(5));
         var handler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
             List.of(), List.of(), List.of(), List.of(), List.of(),
@@ -999,7 +999,7 @@ class TelegramUpdateHandlerTest {
     @Test
     void aCloseRequestOnAMessageWithoutACloseButtonDeletesNothing() throws Exception {
         var handler = handler(ALLOW);
-        var forged = Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, TemporaryMessageTimers.CLOSE_DATA));
+        var forged = Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, DeletionTimers.CLOSE_DATA));
 
         StepVerifier.create(handler.handleUpdates(Flux.just(forged))).verifyComplete();
 
@@ -1011,7 +1011,7 @@ class TelegramUpdateHandlerTest {
     @Test
     void aCloseTapOnAnInaccessibleMessageStillDeletesIt() throws Exception {
         var handler = handler(ALLOW);
-        var update = Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, TemporaryMessageTimers.CLOSE_DATA);
+        var update = Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 300, DeletionTimers.CLOSE_DATA);
         update.getCallbackQuery().setMessage(InaccessibleMessage.builder()
             .chat(Chat.builder().id(Fixtures.CHAT_ID).type("private").build())
             .messageId(300)

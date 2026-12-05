@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Breaking:** `EphemeralMessages` is now `TemporaryMessages` (bean `temporaryMessages`), so it is not confused
+- **Breaking:** `EphemeralMessages` is now `SelfDeletingMessages` (bean `selfDeletingMessages`), so it is not confused
   with Telegram's ephemeral messages, which only one member of a group sees (#91). Rename the type where you inject
   or override it. Behaviour, the close button and the buttons already in chats are unchanged.
 

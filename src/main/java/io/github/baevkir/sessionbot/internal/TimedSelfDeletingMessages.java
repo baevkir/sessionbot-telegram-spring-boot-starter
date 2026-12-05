@@ -1,6 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
-import io.github.baevkir.sessionbot.TemporaryMessages;
+import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -15,14 +15,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The default {@link TemporaryMessages}: sends through {@link MessageSender}, deletes through {@link TemporaryMessageTimers}. */
-public class TimedTemporaryMessages implements TemporaryMessages {
+/**
+ * The default {@link SelfDeletingMessages}: sends through {@link MessageSender}, deletes through
+ * {@link DeletionTimers}.
+ */
+public class TimedSelfDeletingMessages implements SelfDeletingMessages {
 
     private final MessageSender messageSender;
-    private final TemporaryMessageTimers timers;
+    private final DeletionTimers timers;
     private final BotLabels labels;
 
-    public TimedTemporaryMessages(MessageSender messageSender, TemporaryMessageTimers timers, BotLabels labels) {
+    public TimedSelfDeletingMessages(MessageSender messageSender, DeletionTimers timers, BotLabels labels) {
         this.messageSender = messageSender;
         this.timers = timers;
         this.labels = labels;
@@ -52,7 +55,7 @@ public class TimedTemporaryMessages implements TemporaryMessages {
     public InlineKeyboardRow closeRow() {
         return new InlineKeyboardRow(InlineKeyboardButton.builder()
             .text(labels.closeButton())
-            .callbackData(TemporaryMessageTimers.CLOSE_DATA)
+            .callbackData(DeletionTimers.CLOSE_DATA)
             .build());
     }
 
@@ -69,7 +72,7 @@ public class TimedTemporaryMessages implements TemporaryMessages {
             keyboard.getKeyboard().forEach(row -> rows.add(new InlineKeyboardRow(row)));
         }
         boolean hasClose = rows.stream().flatMap(List::stream)
-            .anyMatch(button -> TemporaryMessageTimers.CLOSE_DATA.equals(button.getCallbackData()));
+            .anyMatch(button -> DeletionTimers.CLOSE_DATA.equals(button.getCallbackData()));
         if (!hasClose) {
             rows.add(closeRow());
         }
