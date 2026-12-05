@@ -3,6 +3,8 @@ package io.github.baevkir.sessionbot.internal;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
+import io.github.baevkir.sessionbot.GetUpdatesFactory;
+import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.updates.GetUpdates;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
@@ -22,7 +24,7 @@ class BotRegistrationTest {
 
     private final TelegramBotsLongPollingApplication application = mock(TelegramBotsLongPollingApplication.class);
     private final LongPollingUpdateConsumer bot = mock(LongPollingUpdateConsumer.class);
-    private final Function<Integer, GetUpdates> getUpdates = offset -> GetUpdates.builder().offset(offset).build();
+    private final GetUpdatesFactory getUpdates = lastUpdateId -> GetUpdates.builder().offset(lastUpdateId + 1).build();
 
     @Test
     void startRegistersTheBot() throws TelegramApiException {
@@ -31,7 +33,10 @@ class BotRegistrationTest {
 
         registration.start();
 
-        verify(application).registerBot(eq("token"), any(), same(getUpdates), same(bot));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Function<Integer, GetUpdates>> generator = ArgumentCaptor.forClass(Function.class);
+        verify(application).registerBot(eq("token"), any(), generator.capture(), same(bot));
+        assertThat(generator.getValue().apply(41).getOffset()).isEqualTo(42);
         assertThat(registration.isRunning()).isTrue();
         registration.stop();
         assertThat(registration.isRunning()).isFalse();
@@ -61,7 +66,7 @@ class BotRegistrationTest {
 
     @Test
     void aRefusedRegistrationFailsStartup() throws TelegramApiException {
-        when(application.registerBot(eq("token"), any(), same(getUpdates), same(bot)))
+        when(application.registerBot(eq("token"), any(), any(), same(bot)))
             .thenThrow(new TelegramApiException("refused"));
         var registration = new BotRegistration(application, "token", bot, getUpdates);
 

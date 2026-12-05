@@ -22,7 +22,8 @@ import jakarta.annotation.PreDestroy;
  * Reactive long-polling coordinator. Incoming updates are pushed to an {@link InboundUpdateBus},
  * whose per-chat {@link ChatUpdateStream}s are dispatched through a {@link TelegramUpdateHandler};
  * out-of-band messages from the {@link OutboundMessageBus} and the startup command list are executed
- * through a {@link MessageExecutor}. Three independent subscriptions are disposed on shutdown.
+ * through a {@link MessageExecutor}; updates that name no chat are handled on their own. Four independent
+ * subscriptions are disposed on shutdown.
  */
 @Slf4j
 public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
@@ -104,7 +105,11 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
             return;
         }
         try {
-            inboundUpdateBus.emit(update);
+            if (UpdateKinds.inChatQueue(update)) {
+                inboundUpdateBus.emit(update);
+            } else {
+                inboundUpdateBus.emitFree(update);
+            }
         } catch (RuntimeException ex) {
             log.warn("Dropped update {}: the inbound bus refused it", update.getUpdateId(), ex);
         }

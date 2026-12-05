@@ -75,9 +75,11 @@ with edits and channel posts after upgrading, and its private conversations woul
 
 ### The bus
 
-- `SinkInboundUpdateBus.updates()` groups every chat-queue update by chat, as it does messages and taps today. A
-  new default method on `InboundUpdateBus`, `Flux<UpdateWrapper> freeUpdates()`, carries the free-path ones; its
-  default is empty, so an app's own bus keeps compiling (and sees no free-path update until it implements it).
+- `SinkInboundUpdateBus.updates()` groups every chat-queue update by chat, as it does messages and taps today.
+  `CommandsSessionBot.consume` routes: `emit` gets only chat-queue updates; two new default methods on
+  `InboundUpdateBus`, `emitFree(Update)` (a no-op) and `Flux<UpdateWrapper> freeUpdates()` (empty), carry the
+  free-path ones. An app's own bus keeps compiling and sees no free-path update until it implements both (changed
+  after the review: routing inside `emit` would have handed a chatless update to a bus that groups by chat).
 - `CommandsSessionBot` subscribes to `freeUpdates()` next to `updates()`: concurrently, at most
   `max-concurrent-chats` at once, each handled on `boundedElastic`, its results executed as the other bare
   handlers' are.
@@ -150,19 +152,21 @@ public record BotMembership(Change change, ChatMemberUpdated update) {
   `callback_query`, `chat_member`, `message_reaction`). Unset: an empty list, as today, which Telegram reads as
   everything except `chat_member`, `message_reaction` and `message_reaction_count`. A name Telegram does not know
   fails startup.
-- Bean `sessionbotGetUpdates` of type `Function<Integer, GetUpdates>` (`@ConditionalOnMissingBean` by name), built
-  from the property, telegrambots' limit (100) and timeout (50 s). `BotRegistration` registers the bot with it. An
-  app replaces it by declaring a bean of that name; the property then does not apply.
+- Bean of the starter's own interface `GetUpdatesFactory` (`GetUpdates create(int lastUpdateId)`,
+  `@ConditionalOnMissingBean`), built from the property, telegrambots' limit (100) and timeout (50 s).
+  `BotRegistration` registers the bot with it. An app replaces it by declaring its own; the property then does not
+  apply. (Changed after the review from a `java.util.function.Function` bean, which Spring Cloud Function would
+  take for one of the app's functions.) A non-empty list without `message` or `callback_query` logs a warning.
 
 ## Compatibility
 
-- Additive API: `UpdateHandler`, `BotMembershipHandler`, `BotMembership`, `InboundUpdateBus.freeUpdates()` (a
-  default method), the property and the bean.
+- Additive API: `UpdateHandler`, `BotMembershipHandler`, `BotMembership`, `InboundUpdateBus.emitFree()` and
+  `freeUpdates()` (default methods), `GetUpdatesFactory`, the property.
 - Behaviour of today's updates is unchanged, except that a bare non-text message nobody handles reaches the
   `UpdateHandler`s before `/help`, and updates no handler takes are dropped at DEBUG instead of WARN.
 - `UpdateWrapper.getChatId()` returns `null` instead of throwing, only for kinds that never reached an app.
-- An app with its own `InboundUpdateBus` sees no free-path update until it implements `freeUpdates()`; the
-  CHANGELOG says so.
+- An app with its own `InboundUpdateBus` sees no free-path update until it implements `emitFree()` and
+  `freeUpdates()`; the CHANGELOG says so.
 
 ## Left to the builder
 

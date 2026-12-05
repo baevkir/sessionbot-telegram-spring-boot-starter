@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
@@ -13,15 +14,19 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What kind an update is, in Telegram's name, and what it names: its chat and its acting user. An update waits in
  * its chat's queue when it may wait its turn there; every other kind, an unknown one included, takes the free path.
  */
+@Slf4j
 public final class UpdateKinds {
 
     private static final String UNKNOWN = "unknown";
     private static final String UPDATE_ID = "update_id";
+    private static final String MESSAGE = "message";
+    private static final String CALLBACK_QUERY = "callback_query";
     private static final List<Kind> KINDS = List.of(
         queued("message", Update::hasMessage, Update::getMessage),
         queued("edited_message", Update::hasEditedMessage, Update::getEditedMessage),
@@ -113,6 +118,11 @@ public final class UpdateKinds {
             throw new IllegalStateException("sessionbot.telegram.allowed-updates: '" + name
                 + "' is no update type Telegram knows; known: " + known);
         });
+        var missing = Stream.of(MESSAGE, CALLBACK_QUERY).filter(name -> !names.isEmpty() && !names.contains(name)).toList();
+        if (!missing.isEmpty()) {
+            log.warn("sessionbot.telegram.allowed-updates {} leaves out {}: Telegram will not send those, so no command, "
+                + "text or button tap arrives", names, missing);
+        }
         return List.copyOf(names);
     }
 

@@ -15,6 +15,7 @@ import io.github.baevkir.sessionbot.internal.ScreenRenderer;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
+import io.github.baevkir.sessionbot.GetUpdatesFactory;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.EphemeralMessages;
@@ -65,7 +66,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
-import org.telegram.telegrambots.meta.api.methods.updates.GetUpdates;
 import org.telegram.telegrambots.longpolling.util.DefaultGetUpdatesGenerator;
 import io.github.baevkir.sessionbot.internal.UpdateKinds;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -73,7 +73,6 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
-import java.util.function.Function;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
@@ -237,11 +236,11 @@ public class SessionBotAutoConfiguration {
             botLabels);
     }
 
-    /** What each poll asks Telegram for: the {@code allowed-updates}, 100 updates at most, waiting up to 50 seconds. */
     @Bean
-    @ConditionalOnMissingBean(name = "sessionbotGetUpdates")
-    public Function<Integer, GetUpdates> sessionbotGetUpdates(SessionBotProperties properties) {
-        return new DefaultGetUpdatesGenerator(UpdateKinds.checkedNames(properties.getAllowedUpdates()));
+    @ConditionalOnMissingBean
+    public GetUpdatesFactory getUpdatesFactory(SessionBotProperties properties) {
+        var generator = new DefaultGetUpdatesGenerator(UpdateKinds.checkedNames(properties.getAllowedUpdates()));
+        return generator::apply;
     }
 
     @Bean
@@ -352,7 +351,7 @@ public class SessionBotAutoConfiguration {
         @Bean
         public BotRegistration botRegistration(TelegramBotsLongPollingApplication telegramBotsApplication,
                                                CommandsSessionBot bot, SessionBotProperties properties,
-                                               @Qualifier("sessionbotGetUpdates") Function<Integer, GetUpdates> getUpdates) {
+                                               GetUpdatesFactory getUpdates) {
             return new BotRegistration(telegramBotsApplication, properties.getToken(), bot, getUpdates);
         }
     }

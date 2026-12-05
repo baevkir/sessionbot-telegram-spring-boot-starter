@@ -54,7 +54,7 @@ import java.util.function.Supplier;
  * via {@link MessageExecutor} (so the {@code progress}-state {@code addQuestionMessage} coupling
  * sees the executed {@link Message}). Each context's results are collected, and the stream
  * completes once a command reaches {@link ContextState#close} — so the per-chat resources are
- * released promptly instead of lingering.
+ * released promptly instead of lingering. An update that names no chat goes to {@link #handleFree} instead.
  */
 @Slf4j
 public class TelegramUpdateHandler {
@@ -310,7 +310,7 @@ public class TelegramUpdateHandler {
         if (update.hasMyChatMember() && !membershipHandlers.isEmpty()) {
             return true;
         }
-        return updateHandlers.stream().anyMatch(handler -> handler.supports(update));
+        return updateHandlers.stream().anyMatch(handler -> supports(handler, update));
     }
 
     private ConversationState fold(ConversationState context, UpdateWrapper update) {
@@ -452,7 +452,7 @@ public class TelegramUpdateHandler {
                 .map(handler -> handler.requiresAuthorization(update.getUpdate())
                     ? dispatchBare(context, UpdateKinds.name(update.getUpdate()),
                         bareContext -> handler.handle(bareContext, update.getUpdate()))
-                    : unchecked(context, handler.handle(context, update.getUpdate())));
+                    : unchecked(context, Flux.defer(() -> handler.handle(context, update.getUpdate()))));
             if (otherDispatch.isPresent()) {
                 return otherDispatch;
             }
@@ -595,8 +595,13 @@ public class TelegramUpdateHandler {
                         return Flux.empty();
                     }));
         }
+        // a failure must not end the chat's stream: that would throw away the conversation the update stayed out of
         return updateHandlerFor(raw)
-            .map(handler -> admittedQuietly(context, raw, handler))
+            .map(handler -> admittedQuietly(context, raw, handler).onErrorResume(error -> {
+                log.warn("{} failed on update {} ({}) in chat {}", handler.getClass().getName(), raw.getUpdateId(),
+                    UpdateKinds.name(raw), context.getChatId(), error);
+                return Flux.empty();
+            }))
             .orElseGet(() -> {
                 log.debug("No handler for update {} ({}) in chat {}", raw.getUpdateId(), UpdateKinds.name(raw),
                     context.getChatId());
@@ -615,7 +620,7 @@ public class TelegramUpdateHandler {
                     UpdateKinds.name(raw), userName(context));
                 return Flux.empty();
             }
-            return unchecked(context, handler.handle(context, raw));
+            return unchecked(context, Flux.defer(() -> handler.handle(context, raw)));
         });
     }
 
@@ -626,7 +631,18 @@ public class TelegramUpdateHandler {
     }
 
     private Optional<UpdateHandler> updateHandlerFor(Update update) {
-        return updateHandlers.stream().filter(handler -> handler.supports(update)).findFirst();
+        return updateHandlers.stream().filter(handler -> supports(handler, update)).findFirst();
+    }
+
+    /** A handler whose {@code supports} throws does not support the update: one bug must not stop the intake or a chat. */
+    private static boolean supports(UpdateHandler handler, Update update) {
+        try {
+            return handler.supports(update);
+        } catch (RuntimeException ex) {
+            log.warn("{}.supports failed on update {} ({})", handler.getClass().getName(), update.getUpdateId(),
+                UpdateKinds.name(update), ex);
+            return false;
+        }
     }
 
     private Flux<PartialBotApiMethod<?>> help(ConversationState context) {

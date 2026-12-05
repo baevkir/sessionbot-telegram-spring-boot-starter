@@ -5,8 +5,9 @@
 ### Changed
 
 - **Updates nobody handles** (#84) are dropped on arrival at DEBUG instead of a WARN. A message with no text that
-  no handler takes reaches the `UpdateHandler`s before `/help`. An app's own `InboundUpdateBus` gets the updates
-  that name no chat only once it implements the new `freeUpdates()`.
+  no handler takes reaches the `UpdateHandler`s before `/help`. `InboundUpdateBus.emit` gets only updates that wait
+  in a chat's queue; an app's own bus gets the others (inline queries, payments, …) only once it implements the new
+  `emitFree()` and `freeUpdates()`.
 
 - **Only current telegrambots API** (#83). `CommandsSessionBot` is a `DefaultLongPollingUpdateConsumer`, with its
   own intake thread instead of the JVM-wide one of the deprecated `LongPollingSingleThreadUpdateConsumer`; an
@@ -25,8 +26,8 @@
   `requiresAuthorization(update)` says not to. A tap on an inline message is answered like every tap.
 - **`BotMembershipHandler`** (#84): the bot was blocked or unblocked by a user, or added to or removed from a
   group or channel.
-- **`sessionbot.telegram.allowed-updates`** and a `sessionbotGetUpdates` bean (#84): what each poll asks
-  Telegram for.
+- **`sessionbot.telegram.allowed-updates`** and a `GetUpdatesFactory` bean (#84): what each poll asks Telegram
+  for. A list that leaves out `message` or `callback_query` is logged as a warning.
 
 - **`CommandContext.getCallbackMessageId()` and `getOpeningCallbackMessageId()`** (#74). The id of the
   tapped message and of the card that opened the conversation, for storing it or handing it to a

@@ -2,11 +2,17 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.objects.Update;
+
+import java.util.List;
 
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+@ExtendWith(OutputCaptureExtension.class)
 class UpdateKindsTest {
 
     private final Update message = Fixtures.messageUpdate(1, CHAT_ID, 100, "hi");
@@ -49,5 +55,14 @@ class UpdateKindsTest {
     private static void assertKind(Update update, String name, boolean inChatQueue) {
         assertThat(UpdateKinds.name(update)).as(name).isEqualTo(name);
         assertThat(UpdateKinds.inChatQueue(update)).as(name).isEqualTo(inChatQueue);
+    }
+
+    @Test
+    void namesThatLeaveOutMessagesOrTapsWarn(CapturedOutput output) {
+        UpdateKinds.checkedNames(List.of("message", "callback_query", "chat_member"));
+        assertThat(output).doesNotContain("allowed-updates");
+
+        UpdateKinds.checkedNames(List.of("chat_member"));
+        assertThat(output).contains("WARN").contains("allowed-updates").contains("message").contains("callback_query");
     }
 }

@@ -413,7 +413,9 @@ class Reactions implements UpdateHandler {
 - **Who may send it.** The `AuthInterceptor` admits the sender first. An update it refuses is dropped
   without a reply, unless it is a message (it then gets the unauthorized reply, as a document does). A
   handler of updates from strangers by nature (a join request, a new member, a first payment) overrides
-  `requiresAuthorization(update)` to return `false`.
+  `requiresAuthorization(update)` to return `false`. An update with no sender (a channel post, an anonymous
+  reaction, a boost, a reaction count) is not checked: its handler decides whom to serve, since anyone can add
+  the bot to their own channel.
 - **Taps on inline messages** are answered like every tap, unless the handler returns its own
   `AnswerCallbackQuery`. Commands and typed actions do not run there: an inline message has no chat for a
   conversation.
@@ -426,9 +428,11 @@ gets each change, without the `AuthInterceptor`. A bot that writes to people on 
 can stop writing to someone who blocked it.
 
 Telegram sends every kind of update except `chat_member`, `message_reaction` and `message_reaction_count`
-unless asked: set `sessionbot.telegram.allowed-updates` to the kinds you want. To change the rest of the
-request (its limit or timeout), declare your own `Function<Integer, GetUpdates>` bean named
-`sessionbotGetUpdates`.
+unless asked: set `sessionbot.telegram.allowed-updates` to the kinds you want. The list replaces Telegram's
+default, so keep `message` and `callback_query` in it (a list without them is logged as a warning: no command
+or tap would arrive). To change the rest of the request (its limit or timeout), declare your own
+`GetUpdatesFactory` bean. An app that declares its own `TelegramBotsLongPollingApplication` registers the bot
+itself, so it passes the `GetUpdatesFactory` to `registerBot` for these to apply.
 
 ## Authentication
 
@@ -714,7 +718,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.permit-commands` | *(empty)* | Commands that run without consulting the `AuthInterceptor` (see Authentication above). |
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
-| `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names (see Every other update above). An unknown name fails startup. |
+| `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |
 
 Setting `token` and `bot-username` (not blank) is what starts the bot. Without them every property is
 still bound, so a malformed value fails startup, but only `language` has an effect: on the offline labels
@@ -726,7 +730,7 @@ Nearly every bean `SessionBotAutoConfiguration` declares is `@ConditionalOnMissi
 consuming app overrides any of them by simply declaring its own bean of the same type — or, for the
 name-qualified ones below, the same bean name:
 
-- By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `MessageExecutor`, `MessageSender`, `ScreenSender`,
+- By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `GetUpdatesFactory`, `MessageExecutor`, `MessageSender`, `ScreenSender`,
   `EphemeralMessages`, `FileDownloader`,
   `OutboundMessageBus`, `GuardDeniedHandler`, `CommandMenuService`, `InboundUpdateBus`,
   `AuthInterceptor`, `LocaleProvider`, `BotLabels`. (`HelpCommand` and `CommandsFactory` are
@@ -734,9 +738,8 @@ name-qualified ones below, the same bean name:
   override `GuardDeniedHandler`, or handle plain text with a `TextHandler`.)
 - By name: the built-in `ParameterRenderer`s (`defaultParameterRenderer`, `textParameterRenderer`,
   `booleanParameterRenderer`, `dateParameterRenderer`, `timeParameterRenderer`), the default
-  `ErrorHandler`s (`botCommandErrorHandler`, `botAuthErrorHandler`),
-  `sessionbotLabelsMessageSource` (the `MessageSource` backing built-in labels) and `sessionbotGetUpdates`
-  (the `Function<Integer, GetUpdates>` each poll asks Telegram with).
+  `ErrorHandler`s (`botCommandErrorHandler`, `botAuthErrorHandler`) and
+  `sessionbotLabelsMessageSource` (the `MessageSource` backing built-in labels).
 
 When a command throws, the default `botCommandErrorHandler` logs the error and replies with a
 generic, localized "something went wrong" — never the exception's own message, which may expose

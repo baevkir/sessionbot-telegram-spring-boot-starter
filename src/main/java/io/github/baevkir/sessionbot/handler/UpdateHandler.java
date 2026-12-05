@@ -19,7 +19,8 @@ public interface UpdateHandler {
 
     /**
      * Whether the {@code AuthInterceptor} must admit the update's sender first. Return {@code false} for updates from
-     * strangers by nature, such as a join request, a new member or a first payment.
+     * strangers by nature, such as a join request, a new member or a first payment. An update with no sender (a channel
+     * post, an anonymous reaction) is never checked: the handler decides whom to serve.
      */
     default boolean requiresAuthorization(Update update) {
         return true;

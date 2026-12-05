@@ -35,6 +35,11 @@ public class SinkInboundUpdateBus implements InboundUpdateBus {
     }
 
     @Override
+    public void emitFree(Update update) {
+        freeSink.emitNext(update, Sinks.EmitFailureHandler.FAIL_FAST);
+    }
+
+    @Override
     public Flux<ChatUpdateStream> updates() {
         return sink.asFlux()
             .<UpdateWrapper>handle((update, downstream) -> wrapped(update).ifPresent(wrapper -> {
@@ -57,7 +62,10 @@ public class SinkInboundUpdateBus implements InboundUpdateBus {
     /** A malformed update must never terminate a shared stream (every update flows through it): logged and dropped. */
     private static Optional<UpdateWrapper> wrapped(Update update) {
         try {
-            return Optional.of(UpdateWrapper.wrap(update));
+            var wrapper = UpdateWrapper.wrap(update);
+            // resolved here, inside the guard, so a malformed message (no chat) is dropped rather than ending the stream
+            wrapper.getChatId();
+            return Optional.of(wrapper);
         } catch (RuntimeException wrapFailure) {
             log.warn("Skipping update {} that failed to wrap", update.getUpdateId(), wrapFailure);
             return Optional.empty();

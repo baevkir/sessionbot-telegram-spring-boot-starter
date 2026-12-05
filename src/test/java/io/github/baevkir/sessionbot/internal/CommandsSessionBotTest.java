@@ -166,6 +166,35 @@ class CommandsSessionBotTest {
         }
     }
 
+    @DisplayName("an update that names no chat goes to emitFree, so a bus that only groups by chat never sees it")
+    @Test
+    void aFreeUpdateGoesToEmitFree() {
+        var bus = new RecordingBus(null);
+        UpdateHandler inline = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasInlineQuery();
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                return Mono.empty();
+            }
+        };
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        var updateHandler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(),
+            List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
+            new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()), List.of(inline), List.of());
+        var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
+
+        bot.consume(Fixtures.inlineQueryUpdate(1, "milk"));
+        bot.consume(update(2));
+
+        assertThat(bus.recorded).extracting(Update::getUpdateId).containsExactly(2);
+        assertThat(bus.recordedFree).extracting(Update::getUpdateId).containsExactly(1);
+    }
+
     @DisplayName("an update no handler wants never reaches the bus, so it opens no chat stream")
     @Test
     void anUnwantedUpdateNeverReachesTheBus() {
@@ -290,6 +319,7 @@ class CommandsSessionBotTest {
     private static final class RecordingBus implements InboundUpdateBus {
 
         private final List<Update> recorded = new CopyOnWriteArrayList<>();
+        private final List<Update> recordedFree = new CopyOnWriteArrayList<>();
         private final Integer refused;
 
         private RecordingBus(Integer refused) {
@@ -302,6 +332,11 @@ class CommandsSessionBotTest {
                 throw new IllegalStateException("refused " + update.getUpdateId());
             }
             recorded.add(update);
+        }
+
+        @Override
+        public void emitFree(Update update) {
+            recordedFree.add(update);
         }
 
         @Override

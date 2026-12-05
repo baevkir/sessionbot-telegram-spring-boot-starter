@@ -397,6 +397,59 @@ class TelegramUpdateHandlerTest {
         assertThat(handled).extracting(Update::getUpdateId).containsExactly(2);
     }
 
+    @DisplayName("an UpdateHandler that fails during a conversation leaves the conversation as it was")
+    @Test
+    void aFailingUpdateHandlerKeepsTheConversation() {
+        var failing = handlerReturning(Update::hasEditedMessage, update -> Mono.error(new IllegalStateException("boom")));
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            Fixtures.wrap(Fixtures.editedMessageUpdate(2, Fixtures.CHAT_ID, 100, "/order?sell")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "book")));
+
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(failing), List.of()).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:book")
+            .verifyComplete();
+    }
+
+    @DisplayName("an UpdateHandler that throws while building its reply is a command error, as other handlers' are")
+    @Test
+    void aThrowingHandleIsACommandError() {
+        UpdateHandler throwing = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasMessage() && update.getMessage().hasLocation();
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public boolean requiresAuthorization(Update update) {
+                return false;
+            }
+        };
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(throwing), List.of())
+                .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.locationUpdate(1, Fixtures.CHAT_ID, 100)))))
+            .expectError(BotCommandException.class)
+            .verify();
+    }
+
+    @DisplayName("a handler whose supports throws is skipped: the update is not wanted, a sticker still gets /help")
+    @Test
+    void aThrowingSupportsIsSkipped() {
+        UpdateHandler broken = handlerReturning(update -> update.getEditedMessage().hasText(), update -> Mono.empty());
+        var handler = handlerWith(ALLOW, List.of(broken), List.of());
+
+        assertThat(handler.wants(Fixtures.inlineQueryUpdate(1, "milk"))).isFalse();
+        StepVerifier.create(texts(handler.handleUpdates(Flux.just(Fixtures.wrap(Fixtures.locationUpdate(2, Fixtures.CHAT_ID, 100))))))
+            .expectNextMatches(text -> text.contains("Help"))
+            .verifyComplete();
+    }
+
     @DisplayName("an edit nobody handles leaves the conversation as it was")
     @Test
     void anUnwantedEditIsIgnored() {

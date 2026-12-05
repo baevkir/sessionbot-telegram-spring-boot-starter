@@ -156,4 +156,19 @@ class SinkInboundUpdateBusTest {
             .verify();
         assertThat(chats).isEmpty();
     }
+
+    @DisplayName("a message without a chat is skipped and does not terminate the chats' stream")
+    @Test
+    void aMessageWithoutAChatIsSkipped() {
+        var bus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
+        var chatless = Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "hi");
+        chatless.getMessage().setChat(null);
+
+        StepVerifier.create(bus.updates().map(ChatUpdateStream::chatId))
+            .then(() -> bus.emit(chatless))
+            .then(() -> bus.emit(Fixtures.messageUpdate(2, 200L, 2, "hi")))
+            .expectNext("200")
+            .thenCancel()
+            .verify();
+    }
 }
