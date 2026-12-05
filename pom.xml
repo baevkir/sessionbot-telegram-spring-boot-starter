@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.0</version>
+        <version>4.2.0</version>
     </parent>
 
     <groupId>io.github.baevkir</groupId>
@@ -41,7 +41,7 @@
 
     <properties>
         <java.version>25</java.version>
-        <telegram-bot.version>10.0.0</telegram-bot.version>
+        <telegram-bot.version>10.4.0</telegram-bot.version>
     </properties>
 
     <dependencies>
