@@ -181,4 +181,9 @@ class UpdateWrapperTest {
         assertThat(UpdateWrapper.wrap(Fixtures.messageUpdate(1, 1L, 1, "/order")).getAddressee()).isEmpty();
         assertThat(UpdateWrapper.wrap(Fixtures.messageUpdate(1, 1L, 1, "hello")).getAddressee()).isEmpty();
     }
+
+    @Test
+    void anUpdateWithoutAChatHasNoChatId() {
+        assertThat(UpdateWrapper.wrap(Fixtures.inlineQueryUpdate(1, "milk")).getChatId()).isNull();
+    }
 }

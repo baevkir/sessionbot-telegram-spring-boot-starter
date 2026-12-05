@@ -11,6 +11,9 @@ import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.inlinequery.InlineQuery;
+import org.telegram.telegrambots.meta.api.objects.message.MessageGenerationStopped;
+import org.telegram.telegrambots.meta.api.objects.reactions.MessageReactionUpdated;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 
@@ -118,6 +121,62 @@ public final class Fixtures {
         update.setUpdateId(updateId);
         update.setCallbackQuery(callback);
         return update;
+    }
+
+    /** An edit of a message the tester sent in the chat. */
+    public static Update editedMessageUpdate(int updateId, long chatId, int messageId, String text) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setEditedMessage(message(chatId, messageId, text));
+        return update;
+    }
+
+    /** An inline query: no chat. */
+    public static Update inlineQueryUpdate(int updateId, String query) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setInlineQuery(InlineQuery.builder().id("iq-" + updateId).from(user("tester")).query(query).offset("").build());
+        return update;
+    }
+
+    /** A tap on a button of an inline message: the callback carries no message, so no chat. */
+    public static Update inlineTapUpdate(int updateId, String inlineMessageId, String data) {
+        var callback = new CallbackQuery();
+        callback.setId("cb-" + updateId);
+        callback.setData(data);
+        callback.setFrom(user("tester"));
+        callback.setInlineMessageId(inlineMessageId);
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setCallbackQuery(callback);
+        return update;
+    }
+
+    /** The tester's reaction to a message in the chat. */
+    public static Update reactionUpdate(int updateId, long chatId, int messageId) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setMessageReaction(MessageReactionUpdated.builder()
+            .chat(chat(chatId))
+            .messageId(messageId)
+            .user(user("tester"))
+            .date(0)
+            .oldReaction(List.of())
+            .newReaction(List.of())
+            .build());
+        return update;
+    }
+
+    /** The user asked the bot to stop generating a draft in the chat. */
+    public static Update stoppedGenerationUpdate(int updateId, long chatId) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setStoppedMessageGeneration(MessageGenerationStopped.builder().chat(chat(chatId)).draftId(1).build());
+        return update;
+    }
+
+    private static Chat chat(long chatId) {
+        return Chat.builder().id(chatId).type("private").build();
     }
 
     public static UpdateWrapper wrap(Update update) {

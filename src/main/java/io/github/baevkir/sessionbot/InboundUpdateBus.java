@@ -19,4 +19,12 @@ public interface InboundUpdateBus {
     void emit(Update update);
 
     Flux<ChatUpdateStream> updates();
+
+    /**
+     * The updates that do not wait in a chat's queue: inline queries, payments, a tap on an inline message, and every
+     * kind that names no chat. Empty by default, so an implementation without it handles no such update.
+     */
+    default Flux<UpdateWrapper> freeUpdates() {
+        return Flux.empty();
+    }
 }
