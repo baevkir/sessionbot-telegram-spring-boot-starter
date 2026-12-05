@@ -17,6 +17,14 @@
   data. A tap on a button whose action no longer decodes gets an "out of date" toast (label
   `action.stale`).
 
+- **Screens and responses** (#54). A `Screen` is a message's text and keyboard as a plain value
+  (`Screen.of(text).row(...)`, `grid`, `Keyboard` fragments, `Button.of(label, action)`, `data`, `url`,
+  `close`, `raw`). A `@CommandMethod` or `@OnCallback` method may return a `Screen` (shown on the card it
+  was opened from) or a `Response` (`onCard`, `send`, `edit`, `deleteCard`, `delete`, `then`, with a
+  `toast` or `alert` answering the tap), mixed with raw methods. The library carries them out with
+  fallbacks: an unchanged edit succeeds, a card that is gone is sent anew, a message too old to delete
+  loses its keyboard. `ScreenSender` does the same from app code and emits the message.
+
 ### Changed
 
 - **The bot starts polling once the context has started**, after the `@OnCallback` handlers are

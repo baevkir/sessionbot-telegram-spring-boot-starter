@@ -233,24 +233,23 @@ public record OpenBoard(long listId) {}
 public class BoardActions {                    // any bean; @Guarded on the class applies
 
     @OnCallback
-    public Mono<SendMessage> open(OpenBoard action, String chatId) {
-        return Mono.just(SendMessage.builder().chatId(chatId).text("Board " + action.listId()).build());
+    public Mono<Screen> open(OpenBoard action, User from) {
+        return boards.find(action.listId(), from).map(boardScreen::render);   // shown on the tapped card
     }
 
     @OnCallback                                // a @Parameter besides the action is asked for
-    public SendMessage rename(RenameList action, @Parameter("name") String name, String chatId) { ... }
+    public Mono<Response> rename(RenameList action, @Parameter("name") String name) { ... }
 }
 
-var button = InlineKeyboardButton.builder()
-    .text("Open")
-    .callbackData(CommandBuilder.action(new OpenBoard(42)).build())   // "/sb?42"
-    .build();
+Button.of("Open", new OpenBoard(42))           // in a Screen (see below); callback data "/sb?42"
+CommandBuilder.action(new OpenBoard(42)).build()   // the same data, for a keyboard built by hand
 ```
 
 An action travels as a hidden command: its key, then its components as answers in declaration order. A
 tap folds, authorizes (`permit-commands` takes action keys too), runs the guards and asks for the
 handler's `@Parameter`s, after the components, exactly as a tap on a command button does; actions are
-absent from `/help` and the menus. A handler takes what a `@CommandMethod` can and returns what it may.
+absent from `/help` and the menus. A handler takes what a `@CommandMethod` can and returns what it may,
+a `Screen` or a `Response` included.
 Handlers are found once the singletons exist, so a proxied bean (`@Transactional`) is invoked through
 its proxy, and the bot starts polling after they are registered.
 
@@ -270,6 +269,64 @@ its proxy, and the bot starts polling after they are registered.
   of date", label `action.stale`) and no handler runs. Dropping or reordering components needs a new key.
 - **Trust.** Callback data can be forged and a user can type `/sb 42`, as with any hidden command: a
   handler checks that the caller may act on the ids its action carries.
+
+## Screens
+
+A screen is what a message shows, built from its data as a plain value: `Text` (see
+[Composing text](#composing-text)) and a keyboard. The same screen is sent, or edited in place.
+
+```java
+public Screen render(List<ShoppingListView> lists, Map<Long, Integer> pending) {
+    return Screen.of(lists.isEmpty() ? t("lists.empty") : line("🛒 ", bold("Shopping lists")))
+        .grid(1, lists, list -> Button.of(list.name() + " · " + pending.getOrDefault(list.id(), 0),
+                                          new OpenBoard(list.id())))
+        .row(Button.of("{button.newList:➕ New list}", new NewList()));
+}
+```
+
+- **Keyboards.** `row(buttons...)`, `grid(perRow, buttons)`, `grid(perRow, items, mapper)` and
+  `keyboard(Keyboard)`. A `Keyboard` has the same methods without text, so a pager or a back row is a
+  method returning one. A `null` button is skipped and an empty row dropped, so a button shown only
+  sometimes is `row(admin ? Button.of(...) : null)`.
+- **Buttons.** `Button.of(label, action)` (a typed action; over 64 bytes it fails when built),
+  `Button.data(label, callbackData)` (an existing command, built with `CommandBuilder`),
+  `Button.url(label, url)`, `Button.close()` (the close button of
+  [messages that delete themselves](#messages-that-delete-themselves)) and `Button.raw(button)` for
+  any other kind. A label is resolved in the viewer's language, so `{code:fallback}` works.
+- **Checks.** Rendering fails with `IllegalArgumentException` when the text is empty or over Telegram's
+  4096 visible characters, or when no `@OnCallback` method handles a button's action.
+
+A `@CommandMethod` or `@OnCallback` method returns a `Screen`, meaning "show it on the card", or a
+`Response`, or a `Mono`/`Flux` of either, mixed with the Telegram methods it may return as before; all
+run in order.
+
+```java
+return Response.onCard(boardScreen.render(view)).toast("Saved");
+return Response.deleteCard().then(Response.send(listsScreen.render(lists)));
+```
+
+- `Response.onCard(screen)` edits the card the conversation was opened from (the message whose button
+  started it), else sends a new message. `send(screen)`, `edit(messageId, screen)` (else send),
+  `deleteCard()`, `delete(messageIds)`, and `then(response)` to add another response's steps.
+- `.toast(text)` or `.alert(text)` answers the tap, before the steps. A conversation completed by a
+  typed reply has no tap to answer, so the toast is dropped there. `Response.empty().toast(...)` only
+  answers.
+- Fallbacks: an edit that changes nothing succeeds; an edit of a card that is gone, or too old to edit,
+  sends a new message; a message too old to delete (48 hours) loses its keyboard instead. A step
+  Telegram still refuses is logged, and the next steps run.
+
+`ScreenSender` does the same from your own code, or when you need the message a screen ended up in:
+`onCard(context, screen)` emits the card or the message sent in its place, and `send(chatId, screen,
+viewer)` / `show(chatId, messageId, screen, viewer)` work outside a command (`viewer` picks the
+language). It works without a token too, sending nothing.
+
+```java
+return screens.onCard(context, boardScreen.render(view))
+    .flatMap(card -> boards.remember(chatId, card.getMessageId(), caller, listId));
+```
+
+Screens and responses compare with `equals`, so a presenter is tested without Telegram:
+`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`.
 
 ## Bare updates
 
@@ -613,7 +670,7 @@ Nearly every bean `SessionBotAutoConfiguration` declares is `@ConditionalOnMissi
 consuming app overrides any of them by simply declaring its own bean of the same type — or, for the
 name-qualified ones below, the same bean name:
 
-- By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `MessageExecutor`, `MessageSender`,
+- By type: `TelegramClient`, `TelegramBotsLongPollingApplication`, `MessageExecutor`, `MessageSender`, `ScreenSender`,
   `EphemeralMessages`, `FileDownloader`,
   `OutboundMessageBus`, `GuardDeniedHandler`, `CommandMenuService`, `InboundUpdateBus`,
   `AuthInterceptor`, `LocaleProvider`, `BotLabels`. (`HelpCommand` and `CommandsFactory` are

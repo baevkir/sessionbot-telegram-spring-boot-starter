@@ -9,6 +9,10 @@ import io.github.baevkir.sessionbot.render.TimeParameterRenderer;
 import io.github.baevkir.sessionbot.internal.ActionHandlers;
 import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CallbackAnswers;
+import io.github.baevkir.sessionbot.internal.MessageScreenSender;
+import io.github.baevkir.sessionbot.internal.ResponseExecutor;
+import io.github.baevkir.sessionbot.internal.ScreenRenderer;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
@@ -202,6 +206,25 @@ public class SessionBotAutoConfiguration {
     @Bean
     public CommandsFactory commandsFactory(HelpCommand helpCommand) {
         return new CommandsFactory(helpCommand, helpCommand.getBotCommands());
+    }
+
+    /** The registry is looked up when a screen is rendered, so a command may take a {@code ScreenSender}. */
+    @Bean
+    public ScreenRenderer sessionbotScreenRenderer(BotLabels botLabels, ObjectProvider<CommandsFactory> commandsFactory) {
+        return new ScreenRenderer(botLabels, actionType -> commandsFactory.getObject().handlesAction(actionType));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenSender screenSender(MessageSender messageSender, ScreenRenderer screenRenderer) {
+        return new MessageScreenSender(messageSender, screenRenderer);
+    }
+
+    /** Over the library's own screen sender, so an app's {@code ScreenSender} bean does not change how responses run. */
+    @Bean
+    public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
+        return new ResponseExecutor(screenRenderer, new MessageScreenSender(messageSender, screenRenderer), messageSender,
+            botLabels);
     }
 
     @Bean

@@ -50,6 +50,12 @@ public class CommandsFactory {
         });
     }
 
+    /** Whether an {@code @OnCallback} method is registered for the action record. */
+    public boolean handlesAction(Class<?> actionType) {
+        return commandRegistryMap.values().stream()
+            .anyMatch(command -> command instanceof ActionCommand action && action.getAction().type().equals(actionType));
+    }
+
     public final HelpCommand getHelpCommand() {
         return helpCommand;
     }

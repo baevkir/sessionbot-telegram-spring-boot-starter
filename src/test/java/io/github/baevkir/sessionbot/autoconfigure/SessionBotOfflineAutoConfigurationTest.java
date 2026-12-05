@@ -23,6 +23,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import io.github.baevkir.sessionbot.fixtures.OpenBoard;
+import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
+import io.github.baevkir.sessionbot.text.Text;
+import reactor.test.StepVerifier;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
@@ -60,6 +66,16 @@ class SessionBotOfflineAutoConfigurationTest {
             assertThat(context).doesNotHaveBean(TelegramClient.class);
             assertThat(context).doesNotHaveBean(CommandsSessionBot.class);
             assertThat(context).doesNotHaveBean(TelegramBotsLongPollingApplication.class);
+        });
+    }
+
+    @Test
+    void aScreenSenderWithoutAToken() {
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            var screens = context.getBean(ScreenSender.class);
+            StepVerifier.create(screens.send("1", Screen.of(Text.of("x")).row(Button.of("Go", new OpenBoard(1))), null))
+                .verifyComplete();
         });
     }
 

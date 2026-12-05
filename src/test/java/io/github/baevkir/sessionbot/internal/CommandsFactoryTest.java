@@ -1,6 +1,8 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.fixtures.OpenBoard;
+import io.github.baevkir.sessionbot.fixtures.RenameList;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -80,6 +82,17 @@ class CommandsFactoryTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessageStartingWith("ShowBoard (handled by OtherActions.show)")
             .hasMessageContaining("OpenBoard (handled by BoardActions.open)");
+    }
+
+    @Test
+    void handlesARegisteredAction() {
+        var factory = factory(List.of(command("order")));
+        var action = action("sb", "OpenBoard (handled by BoardActions.open)");
+        when(action.getAction()).thenReturn(ActionType.of(OpenBoard.class));
+        factory.registerActions(List.of(action));
+
+        assertThat(factory.handlesAction(OpenBoard.class)).isTrue();
+        assertThat(factory.handlesAction(RenameList.class)).isFalse();
     }
 
     private static CommandsFactory factory(List<RegisteredCommand> commands) {
