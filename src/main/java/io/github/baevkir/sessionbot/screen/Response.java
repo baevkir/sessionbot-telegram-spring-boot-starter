@@ -1,0 +1,128 @@
+package io.github.baevkir.sessionbot.screen;
+
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * What a handler wants done, as a value: steps the library carries out in order, in the chat of the command
+ * that returned it, and an answer to the tap (a toast or an alert), sent first. Immutable.
+ */
+@EqualsAndHashCode
+@ToString
+public final class Response {
+
+    private static final Response EMPTY = new Response(List.of(), null);
+
+    private final List<Step> steps;
+    private final Answer answer;
+
+    private Response(List<Step> steps, Answer answer) {
+        this.steps = steps;
+        this.answer = answer;
+    }
+
+    /** Edits the card the conversation was opened from, else sends a new message. */
+    public static Response onCard(Screen screen) {
+        return of(new OnCard(screen));
+    }
+
+    public static Response send(Screen screen) {
+        return of(new Send(screen));
+    }
+
+    /** Edits the message, else sends a new one. */
+    public static Response edit(int messageId, Screen screen) {
+        return of(new Edit(messageId, screen));
+    }
+
+    /** Deletes the card the conversation was opened from; one too old to delete loses its keyboard instead. */
+    public static Response deleteCard() {
+        return of(new DeleteCard());
+    }
+
+    /** Deletes the messages; one too old to delete loses its keyboard instead. */
+    public static Response delete(Collection<Integer> messageIds) {
+        return of(new Delete(List.copyOf(messageIds)));
+    }
+
+    /** No step, for a response that only answers the tap. */
+    public static Response empty() {
+        return EMPTY;
+    }
+
+    /**
+     * Answers the tap with a toast, replacing an earlier answer. It is only ever the answer to a tap: when the
+     * update that completes the handler is not one, it is dropped.
+     */
+    public Response toast(String text) {
+        return new Response(steps, new Answer(text, false));
+    }
+
+    /** Answers the tap with an alert the user dismisses, replacing an earlier answer. */
+    public Response alert(String text) {
+        return new Response(steps, new Answer(text, true));
+    }
+
+    /** These steps, then the other response's; this answer, else the other's. */
+    public Response then(Response next) {
+        var all = new ArrayList<>(steps);
+        all.addAll(next.steps);
+        return new Response(List.copyOf(all), answer != null ? answer : next.answer);
+    }
+
+    public List<Step> steps() {
+        return steps;
+    }
+
+    public Optional<Answer> answer() {
+        return Optional.ofNullable(answer);
+    }
+
+    private static Response of(Step step) {
+        return new Response(List.of(step), null);
+    }
+
+    /** One thing a response does. */
+    public sealed interface Step permits OnCard, Send, Edit, DeleteCard, Delete {
+    }
+
+    public record OnCard(Screen screen) implements Step {
+        public OnCard {
+            Objects.requireNonNull(screen, "screen");
+        }
+    }
+
+    public record Send(Screen screen) implements Step {
+        public Send {
+            Objects.requireNonNull(screen, "screen");
+        }
+    }
+
+    public record Edit(int messageId, Screen screen) implements Step {
+        public Edit {
+            Objects.requireNonNull(screen, "screen");
+        }
+    }
+
+    public record DeleteCard() implements Step {
+    }
+
+    public record Delete(List<Integer> messageIds) implements Step {
+        public Delete {
+            messageIds = List.copyOf(messageIds);
+        }
+    }
+
+    /** The answer to the tap: a toast, or an alert when {@code alert}. */
+    public record Answer(String text, boolean alert) {
+        public Answer {
+            Objects.requireNonNull(text, "text");
+        }
+    }
+}
