@@ -11,7 +11,7 @@ per-chat session until the command has everything it needs to run.
 ## Requirements
 
 - Java 25
-- Spring Boot 4.1
+- Spring Boot 4.2 (4.1 works too)
 
 The Telegram client (`org.telegram:telegrambots-*` 10) comes with the starter; you do not declare it.
 
@@ -34,7 +34,7 @@ The version is the git tag, `v` included.
     <dependency>
         <groupId>com.github.baevkir</groupId>
         <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-        <version>v0.3.0</version>
+        <version>v0.4.0</version>
     </dependency>
 </dependencies>
 ```
@@ -48,7 +48,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.baevkir:sessionbot-telegram-spring-boot-starter:v0.3.0")
+    implementation("com.github.baevkir:sessionbot-telegram-spring-boot-starter:v0.4.0")
 }
 ```
 
@@ -65,7 +65,7 @@ mvn install -DskipTests      # needs JDK 25
 <dependency>
     <groupId>io.github.baevkir</groupId>
     <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-    <version>0.4.0-SNAPSHOT</version>
+    <version>0.4.0</version>
 </dependency>
 ```
 
@@ -717,7 +717,7 @@ earlier finds no action and gets the reply to an unknown command.
 - **Fixes** go into the latest release only: in the next minor release, or in a patch release when a
   bug breaks running bots.
 - **Platform.** Each release supports the Java and Spring Boot versions under
-  [Requirements](#requirements), today Java 25 and Spring Boot 4.1.
+  [Requirements](#requirements), today Java 25 and Spring Boot 4.2.
 - **Contact.** Questions, bugs and ideas go to
   [GitHub issues](https://github.com/baevkir/sessionbot-telegram-spring-boot-starter/issues). Report a
   vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
