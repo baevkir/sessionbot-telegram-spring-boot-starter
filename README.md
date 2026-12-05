@@ -34,7 +34,7 @@ The version is the git tag, `v` included.
     <dependency>
         <groupId>com.github.baevkir</groupId>
         <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-        <version>v0.4.0</version>
+        <version>v0.5.0</version>
     </dependency>
 </dependencies>
 ```
@@ -48,7 +48,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.baevkir:sessionbot-telegram-spring-boot-starter:v0.4.0")
+    implementation("com.github.baevkir:sessionbot-telegram-spring-boot-starter:v0.5.0")
 }
 ```
 
@@ -65,7 +65,7 @@ mvn install -DskipTests      # needs JDK 25
 <dependency>
     <groupId>io.github.baevkir</groupId>
     <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-    <version>0.5.0-SNAPSHOT</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
