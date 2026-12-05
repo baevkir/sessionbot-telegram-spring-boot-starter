@@ -279,6 +279,27 @@ public class TelegramUpdateHandler {
     }
 
     /**
+     * An update on the free path (an inline query, a payment, a tap on an inline message, …): the first
+     * {@link UpdateHandler} that supports it, the sender admitted as in a chat. A tap is answered as a chat's tap is,
+     * unless the handler answers it itself; errors reach the caller, the tap answered all the same.
+     */
+    public Flux<PartialBotApiMethod<?>> handleFree(UpdateWrapper update) {
+        var pending = callbackAnswers.arrived(update);
+        return Flux.defer(() -> {
+                var raw = update.getUpdate();
+                var context = CommandContext.of(raw);
+                return updateHandlerFor(raw)
+                    .map(handler -> admittedQuietly(context, raw, handler))
+                    .orElseGet(() -> {
+                        log.debug("No handler for update {} ({})", raw.getUpdateId(), UpdateKinds.name(raw));
+                        return Flux.empty();
+                    });
+            })
+            .doFinally(signal -> pending.settle())
+            .contextWrite(Context.of(CallbackAnswers.Pending.class, pending));
+    }
+
+    /**
      * Whether the update is worth taking in: a message or a tap on a chat's message always is, any other kind only
      * when a handler takes it. Asked for every update on the intake thread, so a handler's {@code supports} is cheap.
      */
@@ -612,8 +633,20 @@ public class TelegramUpdateHandler {
         return executed(commandsFactory.getHelpCommand().render(context));
     }
 
+    /** Executes each method; an answer to the tap being handled goes out only if it claims the tap (see dispatchCommand). */
     private Flux<PartialBotApiMethod<?>> executed(Publisher<? extends PartialBotApiMethod<?>> messages) {
-        return Flux.<PartialBotApiMethod<?>>from(messages).doOnNext(messageExecutor::execute);
+        return Flux.<PartialBotApiMethod<?>>from(messages).doOnEach(signal -> {
+            if (!signal.isOnNext()) {
+                return;
+            }
+            var message = signal.get();
+            if (message instanceof AnswerCallbackQuery answer && !mayAnswer(signal.getContextView(), answer)) {
+                log.warn("Tap {} was answered at its deadline (sessionbot.telegram.callback-answer-timeout), "
+                    + "so the handler's answer is not sent", answer.getCallbackQueryId());
+                return;
+            }
+            messageExecutor.execute(message);
+        });
     }
 
     private static SendChatAction typing(ConversationState context) {

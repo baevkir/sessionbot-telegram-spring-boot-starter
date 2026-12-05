@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.ChatUpdateStream;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.longpolling.util.DefaultLongPollingUpdateConsumer;
@@ -70,6 +71,13 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
                     error -> log.error("Bot pipeline terminated unexpectedly", error)));
 
         subscriptions.add(
+            inboundUpdateBus.freeUpdates()
+                .flatMap(this::handleFree, maxConcurrentChats)
+                .subscribe(
+                    ignored -> { },
+                    error -> log.error("Bot pipeline terminated unexpectedly", error)));
+
+        subscriptions.add(
             outboundMessageBus.messages()
                 .publishOn(Schedulers.boundedElastic())
                 .subscribe(
@@ -100,6 +108,16 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
         } catch (RuntimeException ex) {
             log.warn("Dropped update {}: the inbound bus refused it", update.getUpdateId(), ex);
         }
+    }
+
+    /** On its own, never behind a chat's dispatch; a failure goes to the error handlers, as a chat's does. */
+    private Flux<PartialBotApiMethod<?>> handleFree(UpdateWrapper update) {
+        return Flux.defer(() -> updateHandler.handleFree(update))
+            .subscribeOn(Schedulers.boundedElastic())
+            .onErrorResume(error -> {
+                log.warn("Handling update {} failed", update.getUpdate().getUpdateId(), error);
+                return errorHandler.handle(error).doOnNext(messageExecutor::execute);
+            });
     }
 
     private Flux<PartialBotApiMethod<?>> handleChat(ChatUpdateStream stream) {

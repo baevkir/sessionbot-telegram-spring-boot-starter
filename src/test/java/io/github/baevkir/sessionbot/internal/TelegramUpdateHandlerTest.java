@@ -24,6 +24,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import java.util.function.Function;
+import org.telegram.telegrambots.meta.api.methods.AnswerInlineQuery;
 import java.util.function.Predicate;
 import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
 import io.github.baevkir.sessionbot.handler.UpdateHandler;
@@ -148,6 +150,32 @@ class TelegramUpdateHandlerTest {
                 return authorized;
             }
         };
+    }
+
+    private static UpdateHandler handlerReturning(Predicate<Update> supported,
+                                                  Function<Update, Publisher<? extends PartialBotApiMethod<?>>> reply) {
+        return new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return supported.test(update);
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                return reply.apply(update);
+            }
+        };
+    }
+
+    /** Every AnswerCallbackQuery the Telegram client was asked to execute. */
+    @SuppressWarnings("unchecked")
+    private List<AnswerCallbackQuery> tapAnswers() throws Exception {
+        var executed = ArgumentCaptor.forClass(BotApiMethod.class);
+        verify(telegramClient, Mockito.atLeast(0)).execute(executed.capture());
+        return executed.getAllValues().stream()
+            .filter(AnswerCallbackQuery.class::isInstance)
+            .map(AnswerCallbackQuery.class::cast)
+            .toList();
     }
 
     private TelegramUpdateHandler handler(AuthInterceptor auth, List<DocumentHandler> documentHandlers) {
@@ -473,6 +501,68 @@ class TelegramUpdateHandlerTest {
         assertThat(editing.wants(edit)).isTrue();
         assertThat(bare.wants(membership)).isFalse();
         assertThat(handlerWith(ALLOW, List.of(), List.of(membershipHandler)).wants(membership)).isTrue();
+    }
+
+    @DisplayName("an inline query reaches its handler on the free path, and its answer is sent")
+    @Test
+    void anInlineQueryReachesItsHandler() throws Exception {
+        UpdateHandler inline = handlerReturning(Update::hasInlineQuery,
+            update -> Mono.just(AnswerInlineQuery.builder().inlineQueryId(update.getInlineQuery().getId()).results(List.of()).build()));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(inline), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineQueryUpdate(1, "milk"))))
+            .expectNextMatches(AnswerInlineQuery.class::isInstance)
+            .verifyComplete();
+        verify(telegramClient).execute(any(AnswerInlineQuery.class));
+    }
+
+    @DisplayName("a tap on an inline message is answered once handled, like a chat's tap")
+    @Test
+    void anInlineTapIsAnsweredAutomatically() throws Exception {
+        UpdateHandler taps = handlerReturning(Update::hasCallbackQuery, update -> Mono.empty());
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))))
+            .verifyComplete();
+
+        assertThat(tapAnswers()).singleElement().satisfies(answer -> {
+            assertThat(answer.getCallbackQueryId()).isEqualTo("cb-1");
+            assertThat(answer.getText()).isNull();
+        });
+    }
+
+    @DisplayName("a handler's own answer to an inline tap claims it: the tap is answered once")
+    @Test
+    void anInlineTapsOwnAnswerClaimsIt() throws Exception {
+        UpdateHandler taps = handlerReturning(Update::hasCallbackQuery,
+            update -> Mono.just(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).text("ok").build()));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        assertThat(tapAnswers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isEqualTo("ok"));
+    }
+
+    @DisplayName("an inline tap whose handler fails is still answered, so its spinner stops")
+    @Test
+    void aFailedInlineTapIsStillAnswered() throws Exception {
+        UpdateHandler taps = handlerReturning(Update::hasCallbackQuery, update -> Mono.error(new IllegalStateException("boom")));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))))
+            .expectError()
+            .verify();
+
+        assertThat(tapAnswers()).singleElement().satisfies(answer -> assertThat(answer.getCallbackQueryId()).isEqualTo("cb-1"));
+    }
+
+    @DisplayName("an inline query from a refused sender is dropped with no reply")
+    @Test
+    void aRefusedInlineQueryIsDropped() throws Exception {
+        var handled = new ArrayList<Update>();
+        var inline = recording(Update::hasInlineQuery, handled, "answered", true);
+
+        StepVerifier.create(handlerWith(DENY, List.of(inline), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineQueryUpdate(1, "milk"))))
+            .verifyComplete();
+        assertThat(handled).isEmpty();
     }
 
     @DisplayName("a typed answer that does not convert to its parameter's type is asked again with a hint")

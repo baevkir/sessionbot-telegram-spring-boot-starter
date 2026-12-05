@@ -15,6 +15,11 @@ import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.ChatUpdateStream;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import reactor.core.publisher.Flux;
+import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import reactor.core.scheduler.Schedulers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -116,6 +121,47 @@ class CommandsSessionBotTest {
             await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 3);
             assertThat(bus.recorded).containsExactlyElementsOf(updates);
         } finally {
+            bot.close();
+        }
+    }
+
+    @DisplayName("an update on the free path is handled while a chat's dispatch is still running")
+    @Test
+    void aFreeUpdateDoesNotWaitForAChat() throws Exception {
+        var chatBusy = new CountDownLatch(1);
+        var inlineHandled = new CountDownLatch(1);
+        TextHandler slow = (context, text) -> Mono.fromCallable(() -> {
+            chatBusy.await(10, TimeUnit.SECONDS);
+            return SendMessage.builder().chatId(context.getChatId()).text("slow").build();
+        });
+        UpdateHandler inline = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasInlineQuery();
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                return Mono.fromRunnable(inlineHandled::countDown);
+            }
+        };
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        var updateHandler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(slow),
+            List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
+            new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()), List.of(inline), List.of());
+        var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler,
+            new SinkInboundUpdateBus(Duration.ofMinutes(30)), 256);
+        bot.init();
+        try {
+            bot.consume(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "hello"));
+            bot.consume(Fixtures.inlineQueryUpdate(2, "milk"));
+
+            assertThat(inlineHandled.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(chatBusy.getCount()).isEqualTo(1);
+        } finally {
+            chatBusy.countDown();
+            bot.shutdown();
             bot.close();
         }
     }
