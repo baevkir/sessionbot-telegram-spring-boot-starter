@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-05
 
 ### Added
 
@@ -42,6 +42,9 @@
   conversation: the answer is dropped and the parameter asked again with "Please enter a valid value for
   the field …" (label `param.invalid`). An app whose `ErrorHandler` caught these conversion errors no longer
   gets them.
+
+- **Built with Spring Boot 4.2 and telegrambots 10.4** (from 4.1 and 10.0). The Telegram client comes with
+  the starter, so a bot gets telegrambots 10.4 unless it declares its own version; Spring Boot 4.1 works too.
 
 ### Fixed
 
