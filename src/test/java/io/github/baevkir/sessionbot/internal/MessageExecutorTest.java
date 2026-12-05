@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
+import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -81,15 +82,41 @@ class MessageExecutorTest {
         verify(telegramClient, Mockito.times(4)).executeWithResult(any(CallbackReplyMethod.class));
     }
 
-    @DisplayName("a callback-only reply has no message, which the executor does not support yet")
+    @DisplayName("a callback-only reply is refused before it is sent, as the deprecated overloads refused it")
     @Test
-    void aCallbackOnlyReplyIsNotSupportedYet() throws Exception {
-        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class))).thenReturn(SendMessageResult.callbackSuccess());
-        var photo = SendPhoto.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).photo(new InputFile("file_id_photo")).build();
+    void aCallbackOnlyReplyIsRefusedBeforeItIsSent() throws Exception {
+        var photo = SendPhoto.builder()
+            .chatId(String.valueOf(Fixtures.CHAT_ID))
+            .photo(new InputFile("file_id_photo"))
+            .ephemeralMessageParameters(EphemeralMessageParameters.builder().callbackQueryId("cb-1").build())
+            .build();
 
         assertThatThrownBy(() -> executor.executeOrThrow(photo))
             .isInstanceOf(TelegramApiException.class)
             .hasMessageContaining("callback-only");
+        verify(telegramClient, Mockito.never()).executeWithResult(any(CallbackReplyMethod.class));
+    }
+
+    @DisplayName("a client that answers a media send with nothing fails the send, it does not throw from execute")
+    @Test
+    void aNullResultFailsTheSend() throws Exception {
+        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class))).thenReturn(null);
+        var photo = SendPhoto.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).photo(new InputFile("file_id_photo")).build();
+
+        assertThatThrownBy(() -> executor.executeOrThrow(photo)).isInstanceOf(TelegramApiException.class);
+        assertThat(executor.execute(photo)).isNull();
+    }
+
+    @DisplayName("a custom client without executeWithResult fails a media send saying so, not as an unsupported type")
+    @Test
+    void aClientWithoutExecuteWithResultSaysSo() throws Exception {
+        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class)))
+            .thenThrow(new UnsupportedOperationException("This client does not support unified send results"));
+        var photo = SendPhoto.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).photo(new InputFile("file_id_photo")).build();
+
+        assertThatThrownBy(() -> executor.executeOrThrow(photo))
+            .isInstanceOf(TelegramApiException.class)
+            .hasMessageContaining("executeWithResult");
     }
 
     @DisplayName("the default executeOrThrow fails when execute returns null")

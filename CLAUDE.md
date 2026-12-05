@@ -20,7 +20,7 @@ mvn test -Dtest=MessageDescriptorTest               # single test class
 mvn test -Dtest=MessageDescriptorTest#parseCommandOnlyCommand   # single method
 ```
 
-The compiler fails on any warning, and javac's only warnings are deprecations: the starter uses only current API, telegrambots' above all, so a dependency update that deprecates something it uses turns the build red.
+The compiler fails on any warning (today the only ones are deprecations): the starter uses only current API, telegrambots' above all, so a dependency update that deprecates something it uses turns the build red.
 
 Note: `.gitignore` references Gradle, but this project builds with Maven (`pom.xml`). There are no application classes here — it's a library; downstream apps supply the `@BotCommand` beans and config.
 

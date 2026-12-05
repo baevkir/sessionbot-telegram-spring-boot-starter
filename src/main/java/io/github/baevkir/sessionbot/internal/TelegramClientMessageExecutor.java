@@ -23,9 +23,10 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import java.io.Serializable;
 
 /**
- * Default {@link MessageExecutor} dispatching over a thread-safe {@link TelegramClient}: every
- * multipart method gets its typed {@code execute} overload, everything else the generic one.
- * {@code SetWebhook} is deliberately unsupported, since the bot runs on long polling.
+ * Default {@link MessageExecutor} dispatching over a thread-safe {@link TelegramClient}: a {@code BotApiMethod} goes
+ * to the generic {@code execute}, a send that answers with a message to {@code executeWithResult}, and the other
+ * multipart methods to their own {@code execute} overloads. {@code SetWebhook} is deliberately unsupported, since the
+ * bot runs on long polling.
  */
 @Slf4j
 public class TelegramClientMessageExecutor implements MessageExecutor {
@@ -58,8 +59,7 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
         log.debug("Executing {}", message.getClass().getSimpleName());
         return switch (message) {
             case BotApiMethod<?> botApiMethod -> telegramClient.execute((BotApiMethod<T>) botApiMethod);
-            // photo, document, video, audio, voice, sticker, animation, video note, live photo, rich message
-            case CallbackReplyMethod reply -> (T) sentMessage(telegramClient.executeWithResult(reply), message);
+            case CallbackReplyMethod reply -> (T) sendWithResult(reply, message);
             case SendMediaGroup sendMediaGroup -> (T) telegramClient.execute(sendMediaGroup);
             case SendPaidMedia sendPaidMedia -> (T) telegramClient.execute(sendPaidMedia);
             case EditMessageMedia editMessageMedia -> (T) telegramClient.execute(editMessageMedia);
@@ -75,11 +75,24 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
         };
     }
 
-    /** The message a send produced; a callback-only ephemeral reply has none, which is not supported yet. */
-    private static Message sentMessage(SendMessageResult result, PartialBotApiMethod<?> method) throws TelegramApiException {
-        if (result.getMessage() == null) {
-            throw new TelegramApiException("A callback-only reply to " + method.getClass().getSimpleName()
-                + " has no message, and the starter does not support callback-only replies yet");
+    /**
+     * Sends with {@code executeWithResult} and returns the message sent. A callback-only ephemeral reply has none and is
+     * refused before it is sent; a client without {@code executeWithResult}, or one that answers with nothing, fails.
+     */
+    private Message sendWithResult(CallbackReplyMethod reply, PartialBotApiMethod<?> method) throws TelegramApiException {
+        var name = method.getClass().getSimpleName();
+        if (reply.isCallbackOnly()) {
+            throw new TelegramApiException("A callback-only reply (" + name + ") is not supported yet: it has no message");
+        }
+        SendMessageResult result;
+        try {
+            result = telegramClient.executeWithResult(reply);
+        } catch (UnsupportedOperationException ex) {
+            throw new TelegramApiException("The TelegramClient does not implement executeWithResult, which sends "
+                + name + " since telegrambots 10.4", ex);
+        }
+        if (result == null || result.getMessage() == null) {
+            throw new TelegramApiException("Sending " + name + " returned no message");
         }
         return result.getMessage();
     }

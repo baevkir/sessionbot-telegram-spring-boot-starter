@@ -53,17 +53,6 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
         this.maxConcurrentChats = maxConcurrentChats;
     }
 
-    /** Runs on this bot's own intake thread, one update at a time; an update the bus refuses is dropped, not rethrown. */
-    @Override
-    public void consume(Update update) {
-        log.debug("Received update id={}", update.getUpdateId());
-        try {
-            inboundUpdateBus.emit(update);
-        } catch (RuntimeException ex) {
-            log.warn("Dropped update {}: the inbound bus refused it", update.getUpdateId(), ex);
-        }
-    }
-
     @PostConstruct
     public void init() {
         var setMyCommands = Flux.fromIterable(CommandMenus.defaultCommands(commandsFactory.getCommands()))
@@ -88,18 +77,29 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
                     error -> log.error("Bot pipeline terminated unexpectedly", error)));
     }
 
+    @PreDestroy
+    public void shutdown() {
+        if (!subscriptions.isDisposed()) {
+            subscriptions.dispose();
+        }
+    }
+
+    /** Runs on this bot's own intake thread, one update at a time; an update the bus refuses is dropped, not rethrown. */
+    @Override
+    public void consume(Update update) {
+        log.debug("Received update id={}", update.getUpdateId());
+        try {
+            inboundUpdateBus.emit(update);
+        } catch (RuntimeException ex) {
+            log.warn("Dropped update {}: the inbound bus refused it", update.getUpdateId(), ex);
+        }
+    }
+
     private Flux<PartialBotApiMethod<?>> handleChat(ChatUpdateStream stream) {
         return updateHandler.handleUpdates(stream.updates().publishOn(Schedulers.boundedElastic()))
             .onErrorResume(error -> {
                 log.warn("Handling pipeline error in chat {}", stream.chatId(), error);
                 return errorHandler.handle(error).doOnNext(messageExecutor::execute);
             });
-    }
-
-    @PreDestroy
-    public void shutdown() {
-        if (!subscriptions.isDisposed()) {
-            subscriptions.dispose();
-        }
     }
 }

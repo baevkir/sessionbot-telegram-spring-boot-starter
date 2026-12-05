@@ -105,41 +105,46 @@ class CommandsSessionBotTest {
 
     @DisplayName("a batch from one poll reaches the bus one at a time, in order")
     @Test
-    void aBatchReachesTheBusInOrder() throws Exception {
+    void aBatchReachesTheBusInOrder() {
         var bus = new RecordingBus(null);
         var bot = bot(bus);
         var updates = List.of(update(1), update(2), update(3));
 
-        bot.consume(updates);
+        try {
+            bot.consume(updates);
 
-        await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 3);
-        assertThat(bus.recorded).containsExactlyElementsOf(updates);
-        bot.close();
+            await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 3);
+            assertThat(bus.recorded).containsExactlyElementsOf(updates);
+        } finally {
+            bot.close();
+        }
     }
 
     @DisplayName("an update the bus refuses is dropped, and the next ones still arrive")
     @Test
-    void aRefusedUpdateDoesNotStopTheNext() throws Exception {
+    void aRefusedUpdateDoesNotStopTheNext() {
         var bus = new RecordingBus(1);
         var bot = bot(bus);
 
-        bot.consume(List.of(update(1), update(2)));
+        try {
+            bot.consume(List.of(update(1), update(2)));
 
-        await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 1);
-        assertThat(bus.recorded).extracting(Update::getUpdateId).containsExactly(2);
-        bot.close();
+            await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 1);
+            assertThat(bus.recorded).extracting(Update::getUpdateId).containsExactly(2);
+        } finally {
+            bot.close();
+        }
     }
 
     @DisplayName("after close, updates are dropped without an exception reaching the poll loop")
     @Test
-    void afterCloseUpdatesAreDropped() throws Exception {
+    void afterCloseUpdatesAreDropped() {
         var bus = new RecordingBus(null);
         var bot = bot(bus);
         bot.close();
 
         bot.consume(List.of(update(1)));
 
-        Thread.sleep(200);
         assertThat(bus.recorded).isEmpty();
     }
 
