@@ -26,6 +26,9 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import java.util.function.Function;
+import org.telegram.telegrambots.meta.api.methods.updates.GetUpdates;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import io.github.baevkir.sessionbot.handler.UpdateHandler;
@@ -111,6 +114,38 @@ class SessionBotAutoConfigurationTest {
                 .hasMessageContaining("Command 'unplaced', method buy")
                 .hasMessageContaining("product");
         });
+    }
+
+    @Test
+    void allowedUpdatesReachGetUpdates() {
+        activeRunner.withPropertyValues("sessionbot.telegram.allowed-updates=message,callback_query,chat_member")
+            .run(context -> assertThat(getUpdates(context).apply(0).getAllowedUpdates())
+                .containsExactly("message", "callback_query", "chat_member"));
+    }
+
+    @Test
+    void noAllowedUpdatesIsAnEmptyList() {
+        activeRunner.run(context -> assertThat(getUpdates(context).apply(0).getAllowedUpdates()).isEmpty());
+    }
+
+    @Test
+    void anUnknownUpdateNameFailsStartup() {
+        activeRunner.withPropertyValues("sessionbot.telegram.allowed-updates=message,mesage").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("mesage");
+        });
+    }
+
+    @Test
+    void anAppsGetUpdatesWins() {
+        Function<Integer, GetUpdates> own = offset -> GetUpdates.builder().offset(offset).limit(1).build();
+        activeRunner.withBean("sessionbotGetUpdates", Function.class, () -> own)
+            .run(context -> assertThat(context.getBean("sessionbotGetUpdates")).isSameAs(own));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Function<Integer, GetUpdates> getUpdates(AssertableApplicationContext context) {
+        return context.getBean("sessionbotGetUpdates", Function.class);
     }
 
     @Test

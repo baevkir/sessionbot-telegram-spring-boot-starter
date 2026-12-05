@@ -1,13 +1,18 @@
 package io.github.baevkir.sessionbot.internal;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * What kind an update is, in Telegram's name, and what it names: its chat and its acting user. An update waits in
@@ -16,6 +21,7 @@ import java.util.function.Predicate;
 public final class UpdateKinds {
 
     private static final String UNKNOWN = "unknown";
+    private static final String UPDATE_ID = "update_id";
     private static final List<Kind> KINDS = List.of(
         queued("message", Update::hasMessage, Update::getMessage),
         queued("edited_message", Update::hasEditedMessage, Update::getEditedMessage),
@@ -90,6 +96,24 @@ public final class UpdateKinds {
     public static User from(Update update) {
         var kind = kindOf(update);
         return kind == null ? null : kind.from().apply(update);
+    }
+
+    /**
+     * The names, unchanged, after checking that each is an update kind telegrambots knows (one of {@link Update}'s
+     * properties); fails naming the first unknown one.
+     */
+    public static List<String> checkedNames(List<String> names) {
+        var known = Arrays.stream(Update.class.getDeclaredFields())
+            .map(field -> field.getAnnotation(JsonProperty.class))
+            .filter(Objects::nonNull)
+            .map(JsonProperty::value)
+            .filter(name -> !UPDATE_ID.equals(name))
+            .collect(Collectors.toCollection(TreeSet::new));
+        names.stream().filter(name -> !known.contains(name)).findFirst().ifPresent(name -> {
+            throw new IllegalStateException("sessionbot.telegram.allowed-updates: '" + name
+                + "' is no update type Telegram knows; known: " + known);
+        });
+        return List.copyOf(names);
     }
 
     private static Kind kindOf(Update update) {

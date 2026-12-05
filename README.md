@@ -385,6 +385,51 @@ behavior.
 sent and the chat's update stream ends there — any further updates already queued for that chat in
 the same burst are dropped, not merely delayed. The chat resumes normally on its next incoming update.
 
+## Every other update
+
+An edit, a reaction, an inline query, a payment, a join request, a location or sticker sent outside a
+command: anything the starter does not handle itself reaches the first `UpdateHandler` bean whose
+`supports` matches.
+
+```java
+@Component
+class Reactions implements UpdateHandler {
+
+    public boolean supports(Update update) {
+        return update.hasMessageReaction();
+    }
+
+    public Mono<SendMessage> handle(CommandContext context, Update update) {
+        return Mono.just(SendMessage.builder().chatId(context.getChatId()).text("Thanks!").build());
+    }
+}
+```
+
+- **In the chat's turn, outside its conversation.** An update that names a chat (an edit, a reaction, a
+  membership change) waits its turn with the chat's other updates, but never becomes part of the conversation:
+  an edit during `/add` is not read as the answer to its question. Inline queries, payments, a tap on an inline
+  message, and every kind that names no chat run on their own, never behind a chat's dispatch.
+  `context.getChatId()` is `null` for an update that names no chat.
+- **Who may send it.** The `AuthInterceptor` admits the sender first. An update it refuses is dropped
+  without a reply, unless it is a message (it then gets the unauthorized reply, as a document does). A
+  handler of updates from strangers by nature (a join request, a new member, a first payment) overrides
+  `requiresAuthorization(update)` to return `false`.
+- **Taps on inline messages** are answered like every tap, unless the handler returns its own
+  `AnswerCallbackQuery`. Commands and typed actions do not run there: an inline message has no chat for a
+  conversation.
+- **What nobody handles** is dropped on arrival, so it costs nothing. A message with no text and no handler
+  still gets `/help`.
+
+`BotMembershipHandler` learns about the bot's own membership: a user `BLOCKED` or `UNBLOCKED` it, or it
+was `ADDED` to or `REMOVED` from a group or channel (`OTHER` for a promotion or a restriction). Every such bean
+gets each change, without the `AuthInterceptor`. A bot that writes to people on its own (digests, reminders)
+can stop writing to someone who blocked it.
+
+Telegram sends every kind of update except `chat_member`, `message_reaction` and `message_reaction_count`
+unless asked: set `sessionbot.telegram.allowed-updates` to the kinds you want. To change the rest of the
+request (its limit or timeout), declare your own `Function<Integer, GetUpdates>` bean named
+`sessionbotGetUpdates`.
+
 ## Authentication
 
 `AuthInterceptor.intercept(CommandContext) -> Mono<Boolean>` gates every command before it runs. The
@@ -669,6 +714,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.permit-commands` | *(empty)* | Commands that run without consulting the `AuthInterceptor` (see Authentication above). |
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
+| `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names (see Every other update above). An unknown name fails startup. |
 
 Setting `token` and `bot-username` (not blank) is what starts the bot. Without them every property is
 still bound, so a malformed value fails startup, but only `language` has an effect: on the offline labels
@@ -688,8 +734,9 @@ name-qualified ones below, the same bean name:
   override `GuardDeniedHandler`, or handle plain text with a `TextHandler`.)
 - By name: the built-in `ParameterRenderer`s (`defaultParameterRenderer`, `textParameterRenderer`,
   `booleanParameterRenderer`, `dateParameterRenderer`, `timeParameterRenderer`), the default
-  `ErrorHandler`s (`botCommandErrorHandler`, `botAuthErrorHandler`) and
-  `sessionbotLabelsMessageSource` (the `MessageSource` backing built-in labels).
+  `ErrorHandler`s (`botCommandErrorHandler`, `botAuthErrorHandler`),
+  `sessionbotLabelsMessageSource` (the `MessageSource` backing built-in labels) and `sessionbotGetUpdates`
+  (the `Function<Integer, GetUpdates>` each poll asks Telegram with).
 
 When a command throws, the default `botCommandErrorHandler` logs the error and replies with a
 generic, localized "something went wrong" — never the exception's own message, which may expose

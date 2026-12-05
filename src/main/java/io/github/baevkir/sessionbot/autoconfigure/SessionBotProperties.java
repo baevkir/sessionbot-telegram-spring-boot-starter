@@ -36,4 +36,10 @@ public class SessionBotProperties {
 
     /** How long a button tap may take before it is answered anyway, so its button stops spinning. */
     private Duration callbackAnswerTimeout = Duration.ofSeconds(3);
+    /**
+     * The kinds of update Telegram sends, by Telegram's names ({@code message}, {@code chat_member},
+     * {@code message_reaction}, …). Empty, the default, is every kind but {@code chat_member},
+     * {@code message_reaction} and {@code message_reaction_count}.
+     */
+    private List<String> allowedUpdates = List.of();
 }
