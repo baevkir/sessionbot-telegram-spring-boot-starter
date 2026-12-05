@@ -222,9 +222,9 @@ A command method, guard, handler or renderer can take a `CommandContext` — a r
 chat's conversation: `getChatId()`, `getUser()`, `getCommand()`, `getAnswers()`,
 `getCommandUpdate()` (the command, or the bare update itself outside a command),
 `getCurrentUpdate()`, `getCallbackMessage()` (the message whose button was tapped),
-`getOpeningCallbackMessage()` (the message whose button opened the command) and
-`getDynamicParams()`. Only the library advances the conversation. In tests, build one with
-`CommandContext.of(update)`.
+`getOpeningCallbackMessage()` (the message whose button opened the command), their ids
+`getCallbackMessageId()` and `getOpeningCallbackMessageId()`, and `getDynamicParams()`. Only the library
+advances the conversation. In tests, build one with `CommandContext.of(update)`.
 
 To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a tap on a
 parameter prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
