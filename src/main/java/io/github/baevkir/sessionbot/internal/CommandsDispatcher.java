@@ -55,8 +55,8 @@ public class CommandsDispatcher {
     }
 
     private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext) {
-        this(command, botCommand.value(), botCommand.description(), botCommand.hidden(), MethodMatcher.create(command),
-            null, applicationContext);
+        this(command, botCommand.value(), botCommand.description(), botCommand.hidden(),
+            checked(botCommand.value(), MethodMatcher.create(command)), null, applicationContext);
     }
 
     private CommandsDispatcher(Object command, String commandId, String commandDescription, boolean hidden,
@@ -195,6 +195,11 @@ public class CommandsDispatcher {
             rejected.parameter().getName(), commandId);
         return prompt(rejected.parameter(), rejected.index(), context,
             labels().notAnOption(context, escapedDisplayName(rejected.parameter(), context)));
+    }
+
+    private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
+        TemplateChecks.check(commandId, methodMatcher.getMethods());
+        return methodMatcher;
     }
 
     private static BotCommand botCommand(Object command) {

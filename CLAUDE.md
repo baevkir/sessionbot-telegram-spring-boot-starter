@@ -65,6 +65,7 @@ public class OrderCommand {
 ```
 
 - `CommandsDispatcher` reflects over `@CommandMethod` methods. `MethodMatcher` scores each method's `arguments` template against the context's accumulated answers; literal segments must match, `{placeholder}` segments bind by name. Highest score wins (see `MethodMatcher.getMatchingScore`).
+- `TemplateChecks` runs when a `@BotCommand`'s `CommandsDispatcher` is built (so at startup): every `@Parameter` needs a `{placeholder}` of its name (a placeholder alone is a slot read from `getAnswers()`), and no two methods of a command may match the same answers with the same `MethodMatcher.score` unless a higher-scoring method wins those answers.
 - For each `@Parameter` the dispatcher either pulls the bound answer (JSON-converted via Jackson to the parameter type) or, if missing and required, calls a **ParameterRenderer** to prompt the user and suspends the command in `progress` state.
 - Method params can also be auto-injected by type+name without `@Parameter`: `UpdateWrapper command`/`update`, `Update update`, `User from`, `String chatId`, `DynamicParameters`, `CommandContext`.
 - Method return values are normalized by `InvocationResultResolver` into a `Publisher<? extends PartialBotApiMethod<?>>` (a raw `PartialBotApiMethod`, a `Collection` of them, or a `Publisher` are all accepted); elements that are not a `PartialBotApiMethod` (e.g. the `Message` a `MessageSender.send` emits) are skipped.

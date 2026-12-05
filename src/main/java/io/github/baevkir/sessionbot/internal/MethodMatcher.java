@@ -138,7 +138,12 @@ public class MethodMatcher {
         return score;
     }
 
-    private static boolean isPlaceHolder(String value) {
+    /** A template's score when it matches: 10 for each literal, less 1 for each placeholder. */
+    static int score(List<String> template) {
+        return template.stream().mapToInt(part -> isPlaceHolder(part) ? -1 : 10).sum();
+    }
+
+    static boolean isPlaceHolder(String value) {
         return value.startsWith(PLACEHOLDER_START) && value.endsWith(PLACEHOLDER_FINISH);
     }
 }

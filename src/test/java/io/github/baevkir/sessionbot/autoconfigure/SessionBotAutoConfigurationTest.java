@@ -29,6 +29,7 @@ import reactor.core.publisher.Mono;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
@@ -96,6 +97,16 @@ class SessionBotAutoConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(AuthInterceptor.class);
             assertThat(context.getBean(AuthInterceptor.class)).isSameAs(custom);
+        });
+    }
+
+    @Test
+    void aBadTemplateFailsStartup() {
+        activeRunner.withBean(UnplacedCommand.class).run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).rootCause()
+                .hasMessageContaining("Command 'unplaced', method buy")
+                .hasMessageContaining("product");
         });
     }
 
@@ -258,6 +269,15 @@ class SessionBotAutoConfigurationTest {
         @CommandMethod
         public Mono<Message> show(CommandContext context) {
             return screens.onCard(context, Screen.of(Text.of("Lists")));
+        }
+    }
+
+    @BotCommand("unplaced")
+    public static class UnplacedCommand {
+
+        @CommandMethod(arguments = "buy")
+        public Mono<Message> buy(@Parameter("product") String product) {
+            return Mono.empty();
         }
     }
 }
