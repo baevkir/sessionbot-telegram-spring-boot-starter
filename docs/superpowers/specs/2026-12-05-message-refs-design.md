@@ -1,7 +1,7 @@
 # Sending on telegrambots' send result and message references (#89)
 
 Date: 2026-12-05 · Status: approach B chosen by the owner; the rest are the implementer's calls, those settled after
-the builder check marked "(implementer's call)" · Milestone 0.6.0
+the builder check marked "(implementer's call)"; moving the real-bot check to #80 is the owner's · Milestone 0.6.0
 
 ## Intent and why
 
@@ -28,7 +28,7 @@ rewrite: #80 (Telegram's ephemeral messages), #68 (media screens) and inline mod
   - `SentMessage`: what a send gave, a message or a callback-only success;
   - `MessageRef`: a reference to any kind of message, which knows how that message is edited and deleted.
 - **The sending path speaks both.** That means `MessageExecutor`, `MessageSender`, `ScreenSender`, `Response`, the
-  ephemeral (self-deleting) messages, `CommandContext`, and the clean-up after a command.
+  self-deleting messages (`SelfDeletingMessages`), `CommandContext`, and the clean-up after a command.
 - **`onCard` works on a card of any kind** and never leaks an ephemeral card's content to the whole chat.
 
 ## Non-goals
@@ -167,14 +167,14 @@ A final class:
   `editKeyboard(null)`. For an inline message, which cannot be deleted, removing the keyboard is the only thing a
   delete does.
 
-### The self-deleting messages and the clean-up
+### Self-deleting messages and the clean-up
 
-- **`EphemeralTimers`** keys its pending deletes by `MessageRef`.
+- **`DeletionTimers`** keys its pending deletes by `MessageRef`.
   - `schedule(MessageRef, Duration)`, `cancel(MessageRef)` and `close(MessageRef, InlineKeyboardMarkup)` replace
     the `(chatId, messageId)` versions. The class is internal.
   - So a close tap on a message of any kind deletes it with the right method.
-- **`TimedEphemeralMessages`** sends with `sendWithResult` and schedules by the result's ref. Its public interface
-  `EphemeralMessages` does not change.
+- **`TimedSelfDeletingMessages`** sends with `sendWithResult` and schedules by the result's ref. Its public interface
+  `SelfDeletingMessages` does not change.
 - **`DispatcherBotCommand`'s clean-up** deletes the question and answer messages through `MessageRef.of(message)`.
   An ephemeral prompt is deleted with `DeleteEphemeralMessage`.
 
@@ -197,8 +197,9 @@ A final class:
 - **Telegram's error descriptions for the ephemeral methods**, which `TelegramCallClassifier` reads. They are
   unknown until a real bot sees them. Classify like the chat methods' errors ("message to edit not found", "message
   can't be deleted").
-- **A real-bot check at the end of the plan**, as for 0.3.0. The owner taps once in a group. It confirms three
-  things:
+- **No real-bot check in this plan** (owner's decision). The check needs a group, so it moves to #80, which comes
+  after group chats (#90). Until then the ephemeral kind rests on telegrambots' model and fails closed. The check
+  will confirm three things:
   - what a tap on an ephemeral message carries (`ephemeral_message_id`, `receiver_user`);
   - the ephemeral methods' error descriptions;
   - whether a callback-only reply still goes through after the `callback-answer-timeout`'s automatic answer.
