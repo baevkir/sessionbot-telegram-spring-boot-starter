@@ -8,6 +8,9 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
+import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
+import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -59,48 +62,36 @@ class MessageExecutorTest {
         verify(telegramClient).execute(any(BotApiMethod.class));
     }
 
-    @DisplayName("SendPhoto dispatches to the typed TelegramClient.execute(SendPhoto) overload")
+    @DisplayName("a media send goes through executeWithResult, not the deprecated typed overloads")
     @Test
-    void sendPhotoDispatchesToTypedOverload() throws Exception {
-        Mockito.when(telegramClient.execute(any(SendPhoto.class)))
-            .thenReturn(Fixtures.message(Fixtures.CHAT_ID, 1, "photo"));
+    void aMediaSendGoesThroughExecuteWithResult() throws Exception {
+        var sent = Fixtures.message(Fixtures.CHAT_ID, 1, "media");
+        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class))).thenReturn(SendMessageResult.message(sent));
+        var chatId = String.valueOf(Fixtures.CHAT_ID);
+        List<PartialBotApiMethod<Message>> sends = List.of(
+            SendPhoto.builder().chatId(chatId).photo(new InputFile("file_id_photo")).build(),
+            SendDocument.builder().chatId(chatId).document(new InputFile("file_id_doc")).build(),
+            SendVideoNote.builder().chatId(chatId).videoNote(new InputFile("file_id_note")).build(),
+            SendAnimation.builder().chatId(chatId).animation(new InputFile("file_id_animation")).build());
 
-        executor.execute(SendPhoto.builder()
-            .chatId(String.valueOf(Fixtures.CHAT_ID))
-            .photo(new InputFile("file_id_photo"))
-            .build());
+        for (var send : sends) {
+            assertThat(executor.executeOrThrow(send)).isSameAs(sent);
+        }
 
-        verify(telegramClient).execute(any(SendPhoto.class));
+        verify(telegramClient, Mockito.times(4)).executeWithResult(any(CallbackReplyMethod.class));
     }
 
-    @DisplayName("SendDocument dispatches to the typed TelegramClient.execute(SendDocument) overload")
+    @DisplayName("a callback-only reply has no message, which the executor does not support yet")
     @Test
-    void sendDocumentDispatchesToTypedOverload() throws Exception {
-        Mockito.when(telegramClient.execute(any(SendDocument.class)))
-            .thenReturn(Fixtures.message(Fixtures.CHAT_ID, 2, "doc"));
+    void aCallbackOnlyReplyIsNotSupportedYet() throws Exception {
+        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class))).thenReturn(SendMessageResult.callbackSuccess());
+        var photo = SendPhoto.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).photo(new InputFile("file_id_photo")).build();
 
-        executor.execute(SendDocument.builder()
-            .chatId(String.valueOf(Fixtures.CHAT_ID))
-            .document(new InputFile("file_id_doc"))
-            .build());
-
-        verify(telegramClient).execute(any(SendDocument.class));
+        assertThatThrownBy(() -> executor.executeOrThrow(photo))
+            .isInstanceOf(TelegramApiException.class)
+            .hasMessageContaining("callback-only");
     }
 
-    @DisplayName("SendVideoNote dispatches to its typed overload instead of the unsupported branch")
-    @Test
-    void sendVideoNoteDispatchesToTypedOverload() throws Exception {
-        var sent = Fixtures.message(Fixtures.CHAT_ID, 3, "note");
-        Mockito.when(telegramClient.execute(any(SendVideoNote.class))).thenReturn(sent);
-
-        Message result = executor.execute(SendVideoNote.builder()
-            .chatId(String.valueOf(Fixtures.CHAT_ID))
-            .videoNote(new InputFile("file_id_note"))
-            .build());
-
-        assertThat(result).isSameAs(sent);
-        verify(telegramClient).execute(any(SendVideoNote.class));
-    }
     @DisplayName("the default executeOrThrow fails when execute returns null")
     @Test
     void defaultExecuteOrThrowFailsOnANullResult() {

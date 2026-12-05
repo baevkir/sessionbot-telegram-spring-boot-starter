@@ -11,6 +11,10 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.OrderCommand;
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.InboundUpdateBus;
+import io.github.baevkir.sessionbot.ChatUpdateStream;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import reactor.core.publisher.Flux;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,10 +31,12 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.List;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.timeout;
@@ -78,6 +84,16 @@ class CommandsSessionBotTest {
         return bot(auth, List.of());
     }
 
+    private CommandsSessionBot bot(InboundUpdateBus bus) {
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        var updateHandler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(), List.of(), List.of());
+        return new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
+    }
+
+    private static Update update(int updateId) {
+        return Fixtures.messageUpdate(updateId, Fixtures.CHAT_ID, 100 + updateId, "text " + updateId);
+    }
+
     private CommandsSessionBot bot(AuthInterceptor auth, List<DocumentHandler> documentHandlers) {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         var updateHandler = new TelegramUpdateHandler(commandsFactory, auth, executor, documentHandlers, List.of(), List.of(), List.of(), List.of());
@@ -85,6 +101,46 @@ class CommandsSessionBotTest {
         return new CommandsSessionBot(
             commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler,
             inboundUpdateBus, 256);
+    }
+
+    @DisplayName("a batch from one poll reaches the bus one at a time, in order")
+    @Test
+    void aBatchReachesTheBusInOrder() throws Exception {
+        var bus = new RecordingBus(null);
+        var bot = bot(bus);
+        var updates = List.of(update(1), update(2), update(3));
+
+        bot.consume(updates);
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 3);
+        assertThat(bus.recorded).containsExactlyElementsOf(updates);
+        bot.close();
+    }
+
+    @DisplayName("an update the bus refuses is dropped, and the next ones still arrive")
+    @Test
+    void aRefusedUpdateDoesNotStopTheNext() throws Exception {
+        var bus = new RecordingBus(1);
+        var bot = bot(bus);
+
+        bot.consume(List.of(update(1), update(2)));
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> bus.recorded.size() == 1);
+        assertThat(bus.recorded).extracting(Update::getUpdateId).containsExactly(2);
+        bot.close();
+    }
+
+    @DisplayName("after close, updates are dropped without an exception reaching the poll loop")
+    @Test
+    void afterCloseUpdatesAreDropped() throws Exception {
+        var bus = new RecordingBus(null);
+        var bot = bot(bus);
+        bot.close();
+
+        bot.consume(List.of(update(1)));
+
+        Thread.sleep(200);
+        assertThat(bus.recorded).isEmpty();
     }
 
     @DisplayName("consume() drives an update end-to-end to telegramClient.execute")
@@ -165,5 +221,29 @@ class CommandsSessionBotTest {
         // subscription; only the synchronous startup SetMyCommands ever executed.
         bot.consume(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 300, "/order?buy"));
         verify(telegramClient, atMost(1)).execute(any(BotApiMethod.class));
+    }
+
+    /** Records what it is given; throws for the update id it is told to refuse. */
+    private static final class RecordingBus implements InboundUpdateBus {
+
+        private final List<Update> recorded = new CopyOnWriteArrayList<>();
+        private final Integer refused;
+
+        private RecordingBus(Integer refused) {
+            this.refused = refused;
+        }
+
+        @Override
+        public void emit(Update update) {
+            if (Integer.valueOf(update.getUpdateId()).equals(refused)) {
+                throw new IllegalStateException("refused " + update.getUpdateId());
+            }
+            recorded.add(update);
+        }
+
+        @Override
+        public Flux<ChatUpdateStream> updates() {
+            return Flux.never();
+        }
     }
 }

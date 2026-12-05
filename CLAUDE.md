@@ -20,6 +20,8 @@ mvn test -Dtest=MessageDescriptorTest               # single test class
 mvn test -Dtest=MessageDescriptorTest#parseCommandOnlyCommand   # single method
 ```
 
+The compiler fails on any warning, and javac's only warnings are deprecations: the starter uses only current API, telegrambots' above all, so a dependency update that deprecates something it uses turns the build red.
+
 Note: `.gitignore` references Gradle, but this project builds with Maven (`pom.xml`). There are no application classes here — it's a library; downstream apps supply the `@BotCommand` beans and config.
 
 ## How it wires up (auto-configuration)
@@ -37,7 +39,7 @@ The config scans the app context for beans annotated `@BotCommand` and wraps eac
 
 ## Core processing flow
 
-`CommandsSessionBot` (a `LongPollingSingleThreadUpdateConsumer`, registered via `TelegramBotsLongPollingApplication` and sending through an OkHttp `TelegramClient`) is fully reactive — it does **not** process updates inline:
+`CommandsSessionBot` (a `DefaultLongPollingUpdateConsumer`, so its own intake thread hands updates to the bus one at a time, registered via `TelegramBotsLongPollingApplication` and sending through an OkHttp `TelegramClient`) is fully reactive — it does **not** process updates inline:
 
 1. `consume` emits every `Update` onto an `InboundUpdateBus` (default `SinkInboundUpdateBus`), which wraps it, groups by chat id (`groupBy`) and applies the idle-TTL timeout, yielding one `ChatUpdateStream` per chat.
 2. `CommandsSessionBot` fans out over those streams with `flatMap(_, maxConcurrentChats)`: at most `sessionbot.telegram.max-concurrent-chats` chats run at once, but one chat's own stream is still handled strictly in order.
