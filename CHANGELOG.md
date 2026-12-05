@@ -2,6 +2,16 @@
 
 ## 0.5.0 — unreleased
 
+### Changed
+
+- **Only current telegrambots API** (#83). `CommandsSessionBot` is a `DefaultLongPollingUpdateConsumer`, with its
+  own intake thread instead of the JVM-wide one of the deprecated `LongPollingSingleThreadUpdateConsumer`; an
+  update the inbound bus refuses is logged and dropped. Media messages are sent with
+  `TelegramClient.executeWithResult` instead of the deprecated typed `execute` overloads, which also makes
+  `SendRichMessage` sendable. A callback-only ephemeral reply is not supported yet (#80) and is refused before it
+  is sent. An app that declares its own `TelegramClient` bean must implement `executeWithResult` for media
+  sends; without it they fail with a `TelegramApiException` saying so.
+
 ### Added
 
 - **`CommandContext.getCallbackMessageId()` and `getOpeningCallbackMessageId()`** (#74). The id of the

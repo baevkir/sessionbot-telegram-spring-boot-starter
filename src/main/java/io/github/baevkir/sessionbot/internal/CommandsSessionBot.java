@@ -5,7 +5,7 @@ import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import lombok.extern.slf4j.Slf4j;
-import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
+import org.telegram.telegrambots.longpolling.util.DefaultLongPollingUpdateConsumer;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -24,7 +24,7 @@ import jakarta.annotation.PreDestroy;
  * through a {@link MessageExecutor}. Three independent subscriptions are disposed on shutdown.
  */
 @Slf4j
-public class CommandsSessionBot implements LongPollingSingleThreadUpdateConsumer {
+public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
 
     private final CommandsFactory commandsFactory;
     private final ErrorHandlerFactory errorHandler;
@@ -53,12 +53,6 @@ public class CommandsSessionBot implements LongPollingSingleThreadUpdateConsumer
         this.maxConcurrentChats = maxConcurrentChats;
     }
 
-    @Override
-    public void consume(Update update) {
-        log.debug("Received update id={}", update.getUpdateId());
-        inboundUpdateBus.emit(update);
-    }
-
     @PostConstruct
     public void init() {
         var setMyCommands = Flux.fromIterable(CommandMenus.defaultCommands(commandsFactory.getCommands()))
@@ -83,18 +77,29 @@ public class CommandsSessionBot implements LongPollingSingleThreadUpdateConsumer
                     error -> log.error("Bot pipeline terminated unexpectedly", error)));
     }
 
+    @PreDestroy
+    public void shutdown() {
+        if (!subscriptions.isDisposed()) {
+            subscriptions.dispose();
+        }
+    }
+
+    /** Runs on this bot's own intake thread, one update at a time; an update the bus refuses is dropped, not rethrown. */
+    @Override
+    public void consume(Update update) {
+        log.debug("Received update id={}", update.getUpdateId());
+        try {
+            inboundUpdateBus.emit(update);
+        } catch (RuntimeException ex) {
+            log.warn("Dropped update {}: the inbound bus refused it", update.getUpdateId(), ex);
+        }
+    }
+
     private Flux<PartialBotApiMethod<?>> handleChat(ChatUpdateStream stream) {
         return updateHandler.handleUpdates(stream.updates().publishOn(Schedulers.boundedElastic()))
             .onErrorResume(error -> {
                 log.warn("Handling pipeline error in chat {}", stream.chatId(), error);
                 return errorHandler.handle(error).doOnNext(messageExecutor::execute);
             });
-    }
-
-    @PreDestroy
-    public void shutdown() {
-        if (!subscriptions.isDisposed()) {
-            subscriptions.dispose();
-        }
     }
 }

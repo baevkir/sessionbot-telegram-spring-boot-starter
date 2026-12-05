@@ -102,6 +102,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
+                    <!-- only current API: a deprecation (javac's only warning today) fails the build -->
+                    <showDeprecation>true</showDeprecation>
+                    <failOnWarning>true</failOnWarning>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
