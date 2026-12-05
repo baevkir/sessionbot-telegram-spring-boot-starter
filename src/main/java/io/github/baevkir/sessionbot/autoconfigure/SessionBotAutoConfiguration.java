@@ -9,6 +9,9 @@ import io.github.baevkir.sessionbot.render.TimeParameterRenderer;
 import io.github.baevkir.sessionbot.internal.ActionHandlers;
 import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CallbackAnswers;
+import io.github.baevkir.sessionbot.internal.MessageScreenSender;
+import io.github.baevkir.sessionbot.internal.ScreenRenderer;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
@@ -202,6 +205,17 @@ public class SessionBotAutoConfiguration {
     @Bean
     public CommandsFactory commandsFactory(HelpCommand helpCommand) {
         return new CommandsFactory(helpCommand, helpCommand.getBotCommands());
+    }
+
+    @Bean
+    public ScreenRenderer screenRenderer(BotLabels botLabels, CommandsFactory commandsFactory) {
+        return new ScreenRenderer(botLabels, commandsFactory::handlesAction);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenSender screenSender(MessageSender messageSender, ScreenRenderer screenRenderer) {
+        return new MessageScreenSender(messageSender, screenRenderer);
     }
 
     @Bean

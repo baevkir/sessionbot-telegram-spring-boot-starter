@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import io.github.baevkir.sessionbot.internal.MessageScreenSender;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
@@ -88,6 +90,14 @@ class SessionBotAutoConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(AuthInterceptor.class);
             assertThat(context.getBean(AuthInterceptor.class)).isSameAs(custom);
+        });
+    }
+
+    @Test
+    void registersAScreenSender() {
+        activeRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(ScreenSender.class)).isInstanceOf(MessageScreenSender.class);
         });
     }
 

@@ -9,13 +9,16 @@ import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.i18n.ConfiguredLocaleProvider;
 import io.github.baevkir.sessionbot.i18n.LocaleProvider;
 import io.github.baevkir.sessionbot.internal.EphemeralTimers;
+import io.github.baevkir.sessionbot.internal.MessageScreenSender;
 import io.github.baevkir.sessionbot.internal.OfflineCommandMenuService;
 import io.github.baevkir.sessionbot.internal.OfflineFileDownloader;
 import io.github.baevkir.sessionbot.internal.OfflineMessageExecutor;
 import io.github.baevkir.sessionbot.internal.OfflineMessageSender;
 import io.github.baevkir.sessionbot.internal.OfflineOutboundMessageBus;
+import io.github.baevkir.sessionbot.internal.ScreenRenderer;
 import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
 import io.github.baevkir.sessionbot.menu.CommandMenuService;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -106,6 +109,18 @@ public class SessionBotOfflineAutoConfiguration {
             @Qualifier("sessionbotLabelsMessageSource") MessageSource sessionbotLabelsMessageSource,
             LocaleProvider localeProvider) {
         return new BotLabels(sessionbotLabelsMessageSource, localeProvider);
+    }
+
+    /** Without a command registry there is no action to check a button against. */
+    @Bean
+    public ScreenRenderer screenRenderer(BotLabels botLabels) {
+        return new ScreenRenderer(botLabels, actionType -> true);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ScreenSender screenSender(MessageSender messageSender, ScreenRenderer screenRenderer) {
+        return new MessageScreenSender(messageSender, screenRenderer);
     }
 
     /** Matches when the properties that start the bot are not both set. */

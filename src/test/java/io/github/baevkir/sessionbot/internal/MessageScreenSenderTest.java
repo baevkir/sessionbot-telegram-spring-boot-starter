@@ -1,0 +1,143 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.MessageUnavailableException;
+import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.text.Text;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
+
+import java.util.Locale;
+
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class MessageScreenSenderTest {
+
+    private static final String CHAT = String.valueOf(CHAT_ID);
+
+    private final Screen screen = Screen.of(Text.of("Card")).row(Button.data("Go", "/go"));
+    private MessageSender sender;
+    private MessageScreenSender screens;
+
+    @BeforeEach
+    void setUp() {
+        sender = mock(MessageSender.class);
+        screens = new MessageScreenSender(sender, new ScreenRenderer(Fixtures.labels(Locale.ENGLISH), type -> true));
+    }
+
+    @Test
+    void onCardEditsTheCard() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+        var tap = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+
+        StepVerifier.create(screens.onCard(tap, screen))
+            .assertNext(card -> assertThat(card.getMessageId()).isEqualTo(100))
+            .verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getChatId()).isEqualTo(CHAT);
+        assertThat(edit.getValue().getMessageId()).isEqualTo(100);
+        assertThat(edit.getValue().getText()).isEqualTo("Card");
+        assertThat(edit.getValue().getParseMode()).isEqualTo(ParseMode.HTML);
+        assertThat(edit.getValue().getReplyMarkup().getKeyboard().getFirst().getFirst().getCallbackData()).isEqualTo("/go");
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aGoneCardIsSentAnew() {
+        when(sender.edit(any())).thenReturn(Mono.error(
+            new MessageUnavailableException(null, CHAT, 400, "Bad Request: message to edit not found", null, null)));
+        var sent = Fixtures.message(CHAT_ID, 101, "Card");
+        when(sender.send(any())).thenReturn(Mono.just(sent));
+        var tap = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+
+        StepVerifier.create(screens.onCard(tap, screen)).expectNext(sent).verifyComplete();
+    }
+
+    @Test
+    void anInaccessibleCardIsSentWithoutAnEdit() {
+        var sent = Fixtures.message(CHAT_ID, 101, "Card");
+        when(sender.send(any())).thenReturn(Mono.just(sent));
+
+        StepVerifier.create(screens.onCard(ConversationState.forCommand(inaccessibleTap()), screen))
+            .expectNext(sent)
+            .verifyComplete();
+
+        verify(sender, never()).edit(any());
+    }
+
+    @Test
+    void withoutACardItSends() {
+        var sent = Fixtures.message(CHAT_ID, 101, "Card");
+        when(sender.send(any())).thenReturn(Mono.just(sent));
+
+        StepVerifier.create(screens.onCard(Fixtures.contextFor("/card"), screen)).expectNext(sent).verifyComplete();
+
+        var message = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).send(message.capture());
+        assertThat(message.getValue().getChatId()).isEqualTo(CHAT);
+        assertThat(message.getValue().getParseMode()).isEqualTo(ParseMode.HTML);
+        verify(sender, never()).edit(any());
+    }
+
+    @Test
+    void aFailureFailsTheMono() {
+        when(sender.send(any())).thenReturn(Mono.error(
+            new ChatUnavailableException(null, CHAT, 403, "Forbidden: bot was blocked by the user", null, null)));
+
+        StepVerifier.create(screens.send(CHAT, screen, null)).expectError(ChatUnavailableException.class).verify();
+    }
+
+    @Test
+    void showCompletesAfterAnEdit() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(CHAT, 7, screen, null)).verifyComplete();
+
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aBadScreenFailsTheMono() {
+        StepVerifier.create(screens.send(CHAT, Screen.of(Text.of()), null))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+        verify(sender, never()).send(any());
+    }
+
+    private static io.github.baevkir.sessionbot.UpdateWrapper inaccessibleTap() {
+        var callback = new CallbackQuery();
+        callback.setId("cb-1");
+        callback.setData("/card");
+        callback.setFrom(Fixtures.user("tester"));
+        callback.setMessage(InaccessibleMessage.builder()
+            .chat(Chat.builder().id(CHAT_ID).type("private").build())
+            .messageId(100)
+            .date(0)
+            .build());
+        var update = new Update();
+        update.setUpdateId(1);
+        update.setCallbackQuery(callback);
+        return Fixtures.wrap(update);
+    }
+}
