@@ -1,6 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
-import io.github.baevkir.sessionbot.TemporaryMessages;
+import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
@@ -37,7 +37,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class TimedTemporaryMessagesTest {
+class TimedSelfDeletingMessagesTest {
 
     private static final Duration TTL = Duration.ofSeconds(5);
 
@@ -46,8 +46,8 @@ class TimedTemporaryMessagesTest {
 
     private MessageSender sender;
     private VirtualTimeScheduler scheduler;
-    private TemporaryMessageTimers timers;
-    private TemporaryMessages temporaryMessages;
+    private DeletionTimers timers;
+    private SelfDeletingMessages selfDeletingMessages;
 
     @BeforeEach
     void setUp() {
@@ -55,14 +55,15 @@ class TimedTemporaryMessagesTest {
         when(sender.send(any())).thenReturn(Mono.just(sent));
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
         scheduler = VirtualTimeScheduler.create();
-        timers = new TemporaryMessageTimers(sender, scheduler);
-        temporaryMessages = new TimedTemporaryMessages(sender, timers, Fixtures.labels(Locale.forLanguageTag("uk")));
+        timers = new DeletionTimers(sender, scheduler);
+        selfDeletingMessages =
+            new TimedSelfDeletingMessages(sender, timers, Fixtures.labels(Locale.forLanguageTag("uk")));
     }
 
     @DisplayName("send emits the message and deletes it after the TTL, not before")
     @Test
     void sendEmitsTheMessageAndDeletesItAfterTheTtl() {
-        StepVerifier.create(temporaryMessages.send(text(), TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectNext(sent).verifyComplete();
 
         scheduler.advanceTimeBy(Duration.ofSeconds(4));
         verify(sender, never()).delete(anyString(), anyInt());
@@ -75,7 +76,7 @@ class TimedTemporaryMessagesTest {
     void aFailedSendSchedulesNothing() {
         when(sender.send(any())).thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
 
-        StepVerifier.create(temporaryMessages.send(text(), TTL)).expectError(TelegramCallException.class).verify();
+        StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectError(TelegramCallException.class).verify();
 
         assertThat(timers.pendingCount()).isZero();
     }
@@ -86,8 +87,8 @@ class TimedTemporaryMessagesTest {
         PublisherProbe<Message> probe = PublisherProbe.of(Mono.just(sent));
         when(sender.send(any())).thenReturn(probe.mono());
 
-        temporaryMessages.send(text(), TTL);
-        temporaryMessages.sendClosable(text(), TTL);
+        selfDeletingMessages.send(text(), TTL);
+        selfDeletingMessages.sendClosable(text(), TTL);
 
         probe.assertWasNotSubscribed();
     }
@@ -96,8 +97,10 @@ class TimedTemporaryMessagesTest {
     @Test
     void aTtlThatIsNotPositiveIsRejected() {
         for (Duration ttl : Arrays.asList(null, Duration.ZERO, Duration.ofSeconds(-1))) {
-            assertThatThrownBy(() -> temporaryMessages.send(text(), ttl)).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> temporaryMessages.sendClosable(text(), ttl)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> selfDeletingMessages.send(text(), ttl))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> selfDeletingMessages.sendClosable(text(), ttl))
+                .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -107,7 +110,7 @@ class TimedTemporaryMessagesTest {
         var message = text();
         message.setReplyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(buttonA)).build());
 
-        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(selfDeletingMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
 
         var rows = keyboardSent().getKeyboard();
         assertThat(rows).hasSize(2);
@@ -121,9 +124,9 @@ class TimedTemporaryMessagesTest {
     @DisplayName("sendClosable gives a message without a keyboard only the close row")
     @Test
     void sendClosableWithoutMarkupGetsOnlyTheCloseRow() {
-        StepVerifier.create(temporaryMessages.sendClosable(text(), TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(selfDeletingMessages.sendClosable(text(), TTL)).expectNext(sent).verifyComplete();
 
-        assertThat(keyboardSent().getKeyboard()).containsExactly(temporaryMessages.closeRow());
+        assertThat(keyboardSent().getKeyboard()).containsExactly(selfDeletingMessages.closeRow());
     }
 
     @DisplayName("sendClosable twice on the same message adds one close row")
@@ -131,12 +134,12 @@ class TimedTemporaryMessagesTest {
     void sendClosableTwiceAddsOneCloseRow() {
         var message = text();
 
-        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
-        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(selfDeletingMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(selfDeletingMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
 
         long closeButtons = message.getReplyMarkup() instanceof InlineKeyboardMarkup keyboard
             ? keyboard.getKeyboard().stream().flatMap(List::stream)
-                .filter(button -> TemporaryMessageTimers.CLOSE_DATA.equals(button.getCallbackData())).count()
+                .filter(button -> DeletionTimers.CLOSE_DATA.equals(button.getCallbackData())).count()
             : 0;
         assertThat(closeButtons).isEqualTo(1);
     }
@@ -148,7 +151,8 @@ class TimedTemporaryMessagesTest {
         message.setReplyMarkup(ReplyKeyboardMarkup.builder()
             .keyboardRow(new KeyboardRow(List.of(new KeyboardButton("x")))).build());
 
-        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectError(IllegalArgumentException.class).verify();
+        StepVerifier.create(selfDeletingMessages.sendClosable(message, TTL))
+            .expectError(IllegalArgumentException.class).verify();
 
         verify(sender, never()).send(any());
     }
@@ -156,9 +160,9 @@ class TimedTemporaryMessagesTest {
     @DisplayName("the close row is one button with the bot-wide caption and the reserved callback data")
     @Test
     void closeRowUsesTheBotWideCaption() {
-        assertThat(temporaryMessages.closeRow()).singleElement().satisfies(close -> {
+        assertThat(selfDeletingMessages.closeRow()).singleElement().satisfies(close -> {
             assertThat(close.getText()).isEqualTo("Закрити");
-            assertThat(close.getCallbackData()).isEqualTo(TemporaryMessageTimers.CLOSE_DATA);
+            assertThat(close.getCallbackData()).isEqualTo(DeletionTimers.CLOSE_DATA);
         });
     }
 

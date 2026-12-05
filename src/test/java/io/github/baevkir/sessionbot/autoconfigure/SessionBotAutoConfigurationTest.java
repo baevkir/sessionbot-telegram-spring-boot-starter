@@ -3,10 +3,10 @@ package io.github.baevkir.sessionbot.autoconfigure;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.FileDownloader;
-import io.github.baevkir.sessionbot.TemporaryMessages;
+import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
-import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
-import io.github.baevkir.sessionbot.internal.TimedTemporaryMessages;
+import io.github.baevkir.sessionbot.internal.DeletionTimers;
+import io.github.baevkir.sessionbot.internal.TimedSelfDeletingMessages;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
@@ -211,21 +211,21 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
-    void registersTemporaryMessages() {
+    void registersSelfDeletingMessages() {
         activeRunner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context).hasSingleBean(TemporaryMessages.class);
-            assertThat(context.getBean(TemporaryMessages.class)).isInstanceOf(TimedTemporaryMessages.class);
-            assertThat(context).hasSingleBean(TemporaryMessageTimers.class);
+            assertThat(context).hasSingleBean(SelfDeletingMessages.class);
+            assertThat(context.getBean(SelfDeletingMessages.class)).isInstanceOf(TimedSelfDeletingMessages.class);
+            assertThat(context).hasSingleBean(DeletionTimers.class);
         });
     }
 
     @Test
-    void aTemporaryMessagesOfTheAppWins() {
-        TemporaryMessages appTemporary = Mockito.mock(TemporaryMessages.class);
-        activeRunner.withBean(TemporaryMessages.class, () -> appTemporary).run(context -> {
+    void aSelfDeletingMessagesOfTheAppWins() {
+        SelfDeletingMessages appSelfDeleting = Mockito.mock(SelfDeletingMessages.class);
+        activeRunner.withBean(SelfDeletingMessages.class, () -> appSelfDeleting).run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(TemporaryMessages.class)).isSameAs(appTemporary);
+            assertThat(context.getBean(SelfDeletingMessages.class)).isSameAs(appSelfDeleting);
         });
     }
 

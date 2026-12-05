@@ -38,7 +38,7 @@ class ButtonTest {
     }
 
     @Test
-    void closeIsTheTemporaryMessagesCloseButton() {
+    void closeIsTheSelfDeletingMessagesCloseButton() {
         assertThat(Button.close().callbackData()).contains("sessionbot:close");
         assertThat(Button.close().label()).isEqualTo("{button.close}");
     }

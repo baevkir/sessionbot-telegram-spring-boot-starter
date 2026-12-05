@@ -18,7 +18,7 @@ import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.GetUpdatesFactory;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
-import io.github.baevkir.sessionbot.TemporaryMessages;
+import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.internal.SinkInboundUpdateBus;
@@ -38,9 +38,9 @@ import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.internal.ErrorHandlerFactory;
-import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
+import io.github.baevkir.sessionbot.internal.DeletionTimers;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
-import io.github.baevkir.sessionbot.internal.TimedTemporaryMessages;
+import io.github.baevkir.sessionbot.internal.TimedSelfDeletingMessages;
 import io.github.baevkir.sessionbot.guard.GuardDeniedHandler;
 import io.github.baevkir.sessionbot.internal.HelpGuardDeniedHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
@@ -116,15 +116,15 @@ public class SessionBotAutoConfiguration {
     }
 
     @Bean
-    public TemporaryMessageTimers temporaryMessageTimers(MessageSender messageSender) {
-        return new TemporaryMessageTimers(messageSender, Schedulers.parallel());
+    public DeletionTimers deletionTimers(MessageSender messageSender) {
+        return new DeletionTimers(messageSender, Schedulers.parallel());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public TemporaryMessages temporaryMessages(MessageSender messageSender, TemporaryMessageTimers temporaryMessageTimers,
+    public SelfDeletingMessages selfDeletingMessages(MessageSender messageSender, DeletionTimers deletionTimers,
                                                BotLabels botLabels) {
-        return new TimedTemporaryMessages(messageSender, temporaryMessageTimers, botLabels);
+        return new TimedSelfDeletingMessages(messageSender, deletionTimers, botLabels);
     }
 
     @Bean
@@ -159,7 +159,7 @@ public class SessionBotAutoConfiguration {
             GuardDeniedHandler guardDeniedHandler,
             ObjectProvider<ReplyHandler> replyHandlers,
             ObjectProvider<TextRouter> textRouters,
-            TemporaryMessageTimers temporaryMessageTimers,
+            DeletionTimers deletionTimers,
             ObjectProvider<UpdateHandler> updateHandlers,
             ObjectProvider<BotMembershipHandler> membershipHandlers) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
@@ -172,7 +172,7 @@ public class SessionBotAutoConfiguration {
             properties.getBotUsername(),
             replyHandlers.orderedStream().toList(),
             textRouters.orderedStream().toList(),
-            temporaryMessageTimers,
+            deletionTimers,
             new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()),
             updateHandlers.orderedStream().toList(),
             membershipHandlers.orderedStream().toList());

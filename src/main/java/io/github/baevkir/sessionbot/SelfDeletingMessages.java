@@ -14,7 +14,7 @@ import java.time.Duration;
  * memory, so a restart loses them; the close button's caption is in the bot's own language, not the person's.
  * They are ordinary messages everyone in the chat sees, not Telegram's ephemeral messages.
  */
-public interface TemporaryMessages {
+public interface SelfDeletingMessages {
 
     /** Sends a message that deletes itself after ttl. */
     Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl);

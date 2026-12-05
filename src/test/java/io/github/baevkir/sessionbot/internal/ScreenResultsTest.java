@@ -95,7 +95,7 @@ class ScreenResultsTest {
         return new TelegramUpdateHandler(commandsFactory, context -> Mono.just(true), executor,
             List.of(), List.of(), List.of(), List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
-            new TemporaryMessageTimers(sender, Schedulers.parallel()),
+            new DeletionTimers(sender, Schedulers.parallel()),
             new CallbackAnswers(executor, answerTimeout, Schedulers.parallel()));
     }
 
