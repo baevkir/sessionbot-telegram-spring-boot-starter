@@ -26,6 +26,9 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
@@ -108,6 +111,24 @@ class SessionBotAutoConfigurationTest {
                 .hasMessageContaining("Command 'unplaced', method buy")
                 .hasMessageContaining("product");
         });
+    }
+
+    @Test
+    void anUpdateHandlerBeanIsWired() {
+        UpdateHandler edits = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasEditedMessage();
+            }
+
+            @Override
+            public Mono<SendMessage> handle(CommandContext context, Update update) {
+                return Mono.empty();
+            }
+        };
+        activeRunner.withBean(UpdateHandler.class, () -> edits).run(context ->
+            assertThat(context.getBean(TelegramUpdateHandler.class)
+                .wants(Fixtures.editedMessageUpdate(1, Fixtures.CHAT_ID, 100, "x"))).isTrue());
     }
 
     @Test

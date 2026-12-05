@@ -17,8 +17,12 @@ import io.github.baevkir.sessionbot.handler.CommandOption;
 import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.handler.TextRoute;
 import io.github.baevkir.sessionbot.handler.TextRouter;
+import io.github.baevkir.sessionbot.handler.BotMembership;
+import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import lombok.extern.slf4j.Slf4j;
 import org.reactivestreams.Publisher;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
@@ -77,6 +81,8 @@ public class TelegramUpdateHandler {
     private final String botUsername;
     private final List<ReplyHandler> replyHandlers;
     private final List<TextRouter> textRouters;
+    private final List<UpdateHandler> updateHandlers;
+    private final List<BotMembershipHandler> membershipHandlers;
 
     public TelegramUpdateHandler(
         CommandsFactory commandsFactory,
@@ -195,6 +201,29 @@ public class TelegramUpdateHandler {
         EphemeralTimers ephemeralTimers,
         CallbackAnswers callbackAnswers
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, ephemeralTimers,
+            callbackAnswers, List.of(), List.of());
+    }
+
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        EphemeralTimers ephemeralTimers,
+        CallbackAnswers callbackAnswers,
+        List<UpdateHandler> updateHandlers,
+        List<BotMembershipHandler> membershipHandlers
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -209,6 +238,8 @@ public class TelegramUpdateHandler {
         this.textRouters = textRouters == null ? List.of() : List.copyOf(textRouters);
         this.ephemeralTimers = Objects.requireNonNull(ephemeralTimers, "ephemeralTimers");
         this.callbackAnswers = Objects.requireNonNull(callbackAnswers, "callbackAnswers");
+        this.updateHandlers = updateHandlers == null ? List.of() : List.copyOf(updateHandlers);
+        this.membershipHandlers = membershipHandlers == null ? List.of() : List.copyOf(membershipHandlers);
     }
 
     public Flux<PartialBotApiMethod<?>> handleUpdates(Flux<UpdateWrapper> updates) {
@@ -228,6 +259,12 @@ public class TelegramUpdateHandler {
                         // the close button deletes its message and leaves the chat's conversation as it was
                         return closeTapped(update).thenReturn(new DispatchOutcome(conversation.get(), List.of()));
                     }
+                    if (!update.getUpdate().hasMessage() && !update.getUpdate().hasCallbackQuery()) {
+                        // an edit, a reaction, a membership change, …: handled in turn, never part of the conversation
+                        return dispatchOther(update)
+                            .collectList()
+                            .map(results -> new DispatchOutcome(conversation.get(), results));
+                    }
                     var context = fold(conversation.get(), update);
                     conversation.set(context);
                     return dispatch(context, conversation::set)
@@ -239,6 +276,20 @@ public class TelegramUpdateHandler {
                 .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
                 .concatMapIterable(DispatchOutcome::results);
         });
+    }
+
+    /**
+     * Whether the update is worth taking in: a message or a tap on a chat's message always is, any other kind only
+     * when a handler takes it. Asked for every update on the intake thread, so a handler's {@code supports} is cheap.
+     */
+    public boolean wants(Update update) {
+        if (update.hasMessage() || update.hasCallbackQuery() && update.getCallbackQuery().getMessage() != null) {
+            return true;
+        }
+        if (update.hasMyChatMember() && !membershipHandlers.isEmpty()) {
+            return true;
+        }
+        return updateHandlers.stream().anyMatch(handler -> handler.supports(update));
     }
 
     private ConversationState fold(ConversationState context, UpdateWrapper update) {
@@ -374,6 +425,17 @@ public class TelegramUpdateHandler {
         if (photoDispatch.isPresent()) {
             return photoDispatch;
         }
+        if (update.getUpdate().hasMessage() && messageText(update).isEmpty()) {
+            // a location, a sticker, a voice note: an UpdateHandler before /help
+            var otherDispatch = updateHandlerFor(update.getUpdate())
+                .map(handler -> handler.requiresAuthorization(update.getUpdate())
+                    ? dispatchBare(context, UpdateKinds.name(update.getUpdate()),
+                        bareContext -> handler.handle(bareContext, update.getUpdate()))
+                    : unchecked(context, handler.handle(context, update.getUpdate())));
+            if (otherDispatch.isPresent()) {
+                return otherDispatch;
+            }
+        }
         if (!replyHandlers.isEmpty() || !textRouters.isEmpty()) {
             return messageText(update).map(text -> dispatchText(context, text, continueIn));
         }
@@ -493,6 +555,57 @@ public class TelegramUpdateHandler {
             .onErrorMap(error -> error instanceof BotCommandException || error instanceof BotAuthException
                 ? error
                 : new BotCommandException(context, error));
+    }
+
+    /**
+     * A chat's update that is neither a message nor a tap: a membership change goes to every membership handler,
+     * anything else to the first {@link UpdateHandler} that supports it. A refused sender's update is dropped quietly.
+     */
+    private Flux<PartialBotApiMethod<?>> dispatchOther(UpdateWrapper update) {
+        var raw = update.getUpdate();
+        var context = ConversationState.forBareUpdate(update);
+        if (raw.hasMyChatMember() && !membershipHandlers.isEmpty()) {
+            var change = BotMembership.of(raw.getMyChatMember());
+            return Flux.fromIterable(membershipHandlers)
+                .concatMap(handler -> executed(Flux.defer(() -> handler.changed(context, change)))
+                    .onErrorResume(error -> {
+                        log.warn("{} failed on the bot's membership in chat {}", handler.getClass().getName(),
+                            context.getChatId(), error);
+                        return Flux.empty();
+                    }));
+        }
+        return updateHandlerFor(raw)
+            .map(handler -> admittedQuietly(context, raw, handler))
+            .orElseGet(() -> {
+                log.debug("No handler for update {} ({}) in chat {}", raw.getUpdateId(), UpdateKinds.name(raw),
+                    context.getChatId());
+                return Flux.empty();
+            });
+    }
+
+    /** Handles once the AuthInterceptor admits the sender, when the handler asks for it; a refusal answers nothing. */
+    private Flux<PartialBotApiMethod<?>> admittedQuietly(CommandContext context, Update raw, UpdateHandler handler) {
+        var admitted = handler.requiresAuthorization(raw) && context.getUser() != null
+            ? authInterceptor.intercept(context)
+            : Mono.just(true);
+        return admitted.flatMapMany(allowed -> {
+            if (!allowed) {
+                log.debug("Dropped update {} ({}): the AuthInterceptor refused {}", raw.getUpdateId(),
+                    UpdateKinds.name(raw), userName(context));
+                return Flux.empty();
+            }
+            return unchecked(context, handler.handle(context, raw));
+        });
+    }
+
+    /** A handler's results, executed; its errors become command errors, as the other bare handlers' do. */
+    private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Publisher<? extends PartialBotApiMethod<?>> handling) {
+        return executed(handling).onErrorMap(error -> error instanceof BotCommandException ? error
+            : new BotCommandException(context, error));
+    }
+
+    private Optional<UpdateHandler> updateHandlerFor(Update update) {
+        return updateHandlers.stream().filter(handler -> handler.supports(update)).findFirst();
     }
 
     private Flux<PartialBotApiMethod<?>> help(ConversationState context) {

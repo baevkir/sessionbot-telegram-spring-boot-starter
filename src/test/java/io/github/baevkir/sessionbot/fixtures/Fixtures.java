@@ -5,7 +5,12 @@ import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.i18n.ConfiguredLocaleProvider;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.ChatJoinRequest;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberUpdated;
+import org.telegram.telegrambots.meta.api.objects.location.Location;
 import org.telegram.telegrambots.meta.api.objects.Contact;
 import org.telegram.telegrambots.meta.api.objects.Document;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -173,6 +178,49 @@ public final class Fixtures {
         update.setUpdateId(updateId);
         update.setStoppedMessageGeneration(MessageGenerationStopped.builder().chat(chat(chatId)).draftId(1).build());
         return update;
+    }
+
+    /** A location the tester sent: a message with no text. */
+    public static Update locationUpdate(int updateId, long chatId, int messageId) {
+        var message = message(chatId, messageId, null);
+        message.setLocation(Location.builder().latitude(50.45).longitude(30.52).build());
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setMessage(message);
+        return update;
+    }
+
+    /** The bot's own status in the chat changed from {@code oldStatus} to {@code newStatus}, by the tester. */
+    public static Update myChatMemberUpdate(int updateId, long chatId, String chatType, String oldStatus, String newStatus) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setMyChatMember(ChatMemberUpdated.builder()
+            .chat(Chat.builder().id(chatId).type(chatType).build())
+            .from(user("tester"))
+            .date(0)
+            .oldChatMember(member(oldStatus))
+            .newChatMember(member(newStatus))
+            .build());
+        return update;
+    }
+
+    /** A stranger asks to join the group. */
+    public static Update joinRequestUpdate(int updateId, long chatId) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        var request = new ChatJoinRequest();
+        request.setChat(Chat.builder().id(chatId).type("supergroup").build());
+        request.setUser(user("stranger"));
+        request.setUserChatId(7L);
+        request.setDate(0);
+        update.setChatJoinRequest(request);
+        return update;
+    }
+
+    private static ChatMember member(String status) {
+        var member = Mockito.mock(ChatMember.class);
+        Mockito.when(member.getStatus()).thenReturn(status);
+        return member;
     }
 
     private static Chat chat(long chatId) {

@@ -50,6 +50,8 @@ import io.github.baevkir.sessionbot.handler.PhotoHandler;
 import io.github.baevkir.sessionbot.handler.ReplyHandler;
 import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.handler.TextRouter;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
+import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -154,7 +156,9 @@ public class SessionBotAutoConfiguration {
             GuardDeniedHandler guardDeniedHandler,
             ObjectProvider<ReplyHandler> replyHandlers,
             ObjectProvider<TextRouter> textRouters,
-            EphemeralTimers ephemeralTimers) {
+            EphemeralTimers ephemeralTimers,
+            ObjectProvider<UpdateHandler> updateHandlers,
+            ObjectProvider<BotMembershipHandler> membershipHandlers) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
             documentHandlers.orderedStream().toList(),
             contactHandlers.orderedStream().toList(),
@@ -166,7 +170,9 @@ public class SessionBotAutoConfiguration {
             replyHandlers.orderedStream().toList(),
             textRouters.orderedStream().toList(),
             ephemeralTimers,
-            new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()));
+            new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()),
+            updateHandlers.orderedStream().toList(),
+            membershipHandlers.orderedStream().toList());
     }
 
     @Bean

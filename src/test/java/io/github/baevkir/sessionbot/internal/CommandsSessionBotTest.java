@@ -120,6 +120,18 @@ class CommandsSessionBotTest {
         }
     }
 
+    @DisplayName("an update no handler wants never reaches the bus, so it opens no chat stream")
+    @Test
+    void anUnwantedUpdateNeverReachesTheBus() {
+        var bus = new RecordingBus(null);
+        var bot = bot(bus);
+
+        bot.consume(Fixtures.editedMessageUpdate(1, Fixtures.CHAT_ID, 100, "x"));
+        bot.consume(update(2));
+
+        assertThat(bus.recorded).extracting(Update::getUpdateId).containsExactly(2);
+    }
+
     @DisplayName("an update the bus refuses is dropped, and the next ones still arrive")
     @Test
     void aRefusedUpdateDoesNotStopTheNext() {

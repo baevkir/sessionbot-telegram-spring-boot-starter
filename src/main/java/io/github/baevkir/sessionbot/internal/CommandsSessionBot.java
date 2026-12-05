@@ -84,10 +84,17 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
         }
     }
 
-    /** Runs on this bot's own intake thread, one update at a time; an update the bus refuses is dropped, not rethrown. */
+    /**
+     * Runs on this bot's own intake thread, one update at a time. An update no handler wants never reaches the bus, so
+     * it opens no chat stream; one the bus refuses is dropped, not rethrown.
+     */
     @Override
     public void consume(Update update) {
         log.debug("Received update id={}", update.getUpdateId());
+        if (!updateHandler.wants(update)) {
+            log.debug("Dropped update {} ({}): no handler takes it", update.getUpdateId(), UpdateKinds.name(update));
+            return;
+        }
         try {
             inboundUpdateBus.emit(update);
         } catch (RuntimeException ex) {
