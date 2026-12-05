@@ -20,9 +20,10 @@ final class TemplateChecks {
     static void check(String commandId, Collection<MethodDescriptor> methods) {
         methods.forEach(method -> checkPlaceholders(commandId, method));
         var ordered = List.copyOf(methods);
+        var templates = ordered.stream().map(MethodDescriptor::getTemplate).toList();
         for (int i = 0; i < ordered.size(); i++) {
             for (int j = i + 1; j < ordered.size(); j++) {
-                checkTie(commandId, ordered.get(i), ordered.get(j));
+                checkTie(commandId, ordered.get(i), ordered.get(j), templates);
             }
         }
     }
@@ -45,8 +46,9 @@ final class TemplateChecks {
         });
     }
 
-    private static void checkTie(String commandId, MethodDescriptor first, MethodDescriptor second) {
-        tie(first.getTemplate(), second.getTemplate()).ifPresent(answers -> {
+    private static void checkTie(String commandId, MethodDescriptor first, MethodDescriptor second,
+                                 List<List<String>> templates) {
+        tie(first.getTemplate(), second.getTemplate(), templates).ifPresent(answers -> {
             throw new IllegalStateException("Command '" + commandId + "', methods " + first.getMethod().getName()
                 + " and " + second.getMethod().getName() + ": the templates '" + first.getArguments() + "' and '"
                 + second.getArguments() + "' match the answers '" + answers
@@ -54,25 +56,55 @@ final class TemplateChecks {
         });
     }
 
-    /** Answers both templates match with the same score, as an example; empty when no answers do. */
-    private static Optional<String> tie(List<String> one, List<String> other) {
-        if (MethodMatcher.score(one) != MethodMatcher.score(other)) {
+    /**
+     * Answers both templates match with the same score and no other template outscores them on, as an example;
+     * empty when there are none. A template scoring higher that matches every answer list the two do wins those, up to
+     * its own length.
+     */
+    private static Optional<String> tie(List<String> one, List<String> other, List<List<String>> templates) {
+        var score = MethodMatcher.score(one);
+        if (score != MethodMatcher.score(other)) {
             return Optional.empty();
         }
         var count = Math.max(1, Math.max(literalEnd(one), literalEnd(other)));
-        if (count > Math.min(one.size(), other.size())) {
+        var shorter = Math.min(one.size(), other.size());
+        if (count > shorter) {
             return Optional.empty();
         }
-        var answers = new ArrayList<String>();
+        var fixed = new ArrayList<String>();
         for (int i = 0; i < count; i++) {
             var literal = literalAt(one, i);
             var otherLiteral = literalAt(other, i);
             if (literal != null && otherLiteral != null && !literal.equals(otherLiteral)) {
                 return Optional.empty();
             }
-            answers.add(literal != null ? literal : otherLiteral != null ? otherLiteral : ANY_ANSWER);
+            fixed.add(literal != null ? literal : otherLiteral);
+        }
+        var settledUpTo = templates.stream()
+            .filter(template -> MethodMatcher.score(template) > score && matchesAll(template, fixed))
+            .mapToInt(List::size)
+            .max()
+            .orElse(0);
+        var answerCount = Math.max(count, settledUpTo + 1);
+        if (answerCount > shorter) {
+            return Optional.empty();
+        }
+        var answers = new ArrayList<String>();
+        for (int i = 0; i < answerCount; i++) {
+            answers.add(i < fixed.size() && fixed.get(i) != null ? fixed.get(i) : ANY_ANSWER);
         }
         return Optional.of(String.join(CommandConstants.PARAMETER_SEPARATOR, answers));
+    }
+
+    /** Whether the template matches every answer list with these literals at their positions ({@code null}: any answer). */
+    private static boolean matchesAll(List<String> template, List<String> fixed) {
+        for (int i = 0; i < template.size(); i++) {
+            var literal = literalAt(template, i);
+            if (literal != null && (i >= fixed.size() || !literal.equals(fixed.get(i)))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** One past the template's last literal: the fewest answers that reach every literal. */

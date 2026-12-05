@@ -56,6 +56,18 @@ class TemplateChecksTest {
     }
 
     @Test
+    void aHigherScoringMethodSettlesTheTie() {
+        assertThatCode(() -> check("settings", new Settled())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aShorterHigherScoringMethodSettlesOnlyItsOwnLength() {
+        assertThatThrownBy(() -> check("partly", new PartlySettled()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("…&…");
+    }
+
+    @Test
     void differentScoresDoNotTie() {
         assertThatCode(() -> check("scores", new DifferentScores())).doesNotThrowAnyException();
     }
@@ -142,6 +154,38 @@ class TemplateChecksTest {
 
         @CommandMethod(arguments = "{b}")
         public void other(@Parameter("b") String value) {
+        }
+    }
+
+    @BotCommand("settings")
+    static class Settled {
+
+        @CommandMethod(arguments = "lang&{code}")
+        public void setLanguage(@Parameter("code") String code) {
+        }
+
+        @CommandMethod(arguments = "{section}&reset")
+        public void reset(@Parameter("section") String section) {
+        }
+
+        @CommandMethod(arguments = "lang&reset")
+        public void resetLanguage() {
+        }
+    }
+
+    @BotCommand("partly")
+    static class PartlySettled {
+
+        @CommandMethod(arguments = "{a}&{b}")
+        public void first(@Parameter("a") String one, @Parameter("b") String two) {
+        }
+
+        @CommandMethod(arguments = "{c}&{d}")
+        public void second(@Parameter("c") String one, @Parameter("d") String two) {
+        }
+
+        @CommandMethod(arguments = "{e}")
+        public void single(@Parameter("e") String value) {
         }
     }
 
