@@ -1,10 +1,10 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import org.junit.jupiter.api.Test;
-import org.telegram.telegrambots.meta.api.objects.User;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,11 +12,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TemplateChecksTest {
 
     @Test
-    void aPlaceholderWithoutAParameterFails() {
-        assertThatThrownBy(() -> check("unbound", new Unbound()))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("Command 'unbound', method buy")
-            .hasMessageContaining("{product}");
+    void aPlaceholderReadAnotherWayPasses() {
+        assertThatCode(() -> check("unbound", new Unbound())).doesNotThrowAnyException();
     }
 
     @Test
@@ -81,11 +78,12 @@ class TemplateChecksTest {
         TemplateChecks.check(commandId, MethodMatcher.create(command).getMethods());
     }
 
+    /** A slot read through {@code CommandContext.getAnswers()}, not a {@code @Parameter}. */
     @BotCommand("unbound")
     static class Unbound {
 
-        @CommandMethod(arguments = "buy&{product}")
-        public void buy(User from) {
+        @CommandMethod(arguments = "{listId}&delete")
+        public void delete(CommandContext context) {
         }
     }
 

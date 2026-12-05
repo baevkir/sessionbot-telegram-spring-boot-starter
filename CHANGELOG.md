@@ -25,11 +25,10 @@
   fallbacks: an unchanged edit succeeds, a card that is gone is sent anew, a message too old to delete
   loses its keyboard. `ScreenSender` does the same from app code and emits the message.
 
-- **`@CommandMethod` templates are checked at startup** (#48). A `{placeholder}` with no `@Parameter` of
-  its name, a `@Parameter` with no placeholder, or two methods of one command that match the same answers
-  equally (which one ran depended on an order the JVM does not define) fails startup, naming the command and
-  the method. A bot with such a template no longer starts; before, it failed, or ran either method, only when
-  someone reached it.
+- **`@CommandMethod` templates are checked at startup** (#48). A `@Parameter` with no placeholder of its
+  name, or two methods of one command that match the same answers equally (which one ran depended on an
+  order the JVM does not define), fails startup, naming the command and the method. A bot with such a
+  template no longer starts; before, it failed, or ran either method, only when someone reached it.
 
 ### Changed
 

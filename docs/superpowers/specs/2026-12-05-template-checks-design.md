@@ -10,13 +10,17 @@ placeholder fails an `Assert` at call time, and two templates that score alike a
 
 ## Checks (where commands are built, next to `ParameterOptions`' checks)
 
-1. A `{placeholder}` with no `@Parameter` of that name.
-2. A `@Parameter` with no placeholder of its name (the default method's empty template included).
-3. Two methods of one command that can match the same answers with the same score, as `MethodMatcher` scores
+1. A `@Parameter` with no placeholder of its name (the default method's empty template included).
+2. Two methods of one command that can match the same answers with the same score, as `MethodMatcher` scores
    them (a literal +10, a placeholder −1): equal scores, literals that agree where both templates have one, and an
    answer count both accept (at least past their last literal, at most the shorter length; zero answers only when
    the command has no default method, which wins there). This is wider than "the same shape" in the issue:
-   `x&{a}` and `{b}&y` both match `x&y`.
+   `x&{a}` and `{b}&y` both match `x&y`. A method scoring higher that matches every answer list the two do wins
+   those, up to its own length, so `lang&{code}` and `{section}&reset` beside `lang&reset` do not tie.
+
+A `{placeholder}` with no `@Parameter` is not checked (dropped after the review, owner's decision): it is a slot the
+method reads another way, through `CommandContext.getAnswers()`, which works today; a typo such as `{prodcut}` next
+to `@Parameter("product")` is still caught by check 1.
 
 Messages follow `ParameterOptions`: `Command 'order', method buy: …`; a tie names both methods, both templates and
 an example of the answers.

@@ -7,8 +7,9 @@ import java.util.Optional;
 
 /**
  * Startup checks of a command's {@code @CommandMethod} templates, so a mistake fails startup instead of the first
- * caller: a placeholder and its {@code @Parameter} must match, and no two methods may match the same answers with the
- * same score, since the matcher would then pick one by an order the JVM does not define.
+ * caller: every {@code @Parameter} needs its placeholder, and no two methods may match the same answers with the same
+ * score, since the matcher would then pick one by an order the JVM does not define. A placeholder without a
+ * {@code @Parameter} is a slot the method reads another way, through the context's answers.
  */
 final class TemplateChecks {
 
@@ -18,7 +19,7 @@ final class TemplateChecks {
     }
 
     static void check(String commandId, Collection<MethodDescriptor> methods) {
-        methods.forEach(method -> checkPlaceholders(commandId, method));
+        methods.forEach(method -> checkParameters(commandId, method));
         var ordered = List.copyOf(methods);
         var templates = ordered.stream().map(MethodDescriptor::getTemplate).toList();
         for (int i = 0; i < ordered.size(); i++) {
@@ -28,22 +29,17 @@ final class TemplateChecks {
         }
     }
 
-    private static void checkPlaceholders(String commandId, MethodDescriptor method) {
-        var placeholders = method.getTemplate().stream()
-            .filter(MethodMatcher::isPlaceHolder)
-            .map(placeholder -> placeholder.substring(1, placeholder.length() - 1))
-            .toList();
-        var parameters = method.getParameters().stream()
+    private static void checkParameters(String commandId, MethodDescriptor method) {
+        var placeholders = method.getPlaceholderIndexes().keySet();
+        method.getParameters().stream()
             .filter(ParameterDescriptor::isAnnotated)
             .map(ParameterDescriptor::getName)
-            .toList();
-        placeholders.stream().filter(name -> !parameters.contains(name)).findFirst().ifPresent(name -> {
-            throw misconfigured(commandId, method, "the placeholder {" + name + "} has no @Parameter named " + name);
-        });
-        parameters.stream().filter(name -> !placeholders.contains(name)).findFirst().ifPresent(name -> {
-            throw misconfigured(commandId, method, "the @Parameter " + name + " has no {" + name + "} in the template '"
-                + method.getArguments() + "'");
-        });
+            .filter(name -> !placeholders.contains(name))
+            .findFirst()
+            .ifPresent(name -> {
+                throw misconfigured(commandId, method, "the @Parameter " + name + " has no {" + name + "} in the template '"
+                    + method.getArguments() + "'");
+            });
     }
 
     private static void checkTie(String commandId, MethodDescriptor first, MethodDescriptor second,
