@@ -316,6 +316,81 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("a typed answer that does not convert to its parameter's type is asked again with a hint")
+    @Test
+    void aTypedAnswerThatDoesNotConvertIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?qty")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "abc")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "5")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("count"))
+            .expectNextMatches(text -> text.contains("Please enter a valid value") && text.contains("count"))
+            .expectNext("qty:5")
+            .verifyComplete();
+    }
+
+    @DisplayName("a tapped answer that does not convert is a warning with its cause: the button's value is the bot's own")
+    @Test
+    void aTappedAnswerThatDoesNotConvertIsAWarning(CapturedOutput output) {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?qty")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "abc")));
+
+        texts(handler(ALLOW).handleUpdates(updates)).collectList().block();
+
+        assertThat(output).contains("WARN").contains("not a valid `java.lang.Long` value");
+    }
+
+    @DisplayName("a typed answer that does not convert is the person's typo, not a warning")
+    @Test
+    void aTypedAnswerThatDoesNotConvertIsNoWarning(CapturedOutput output) {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?qty")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "abc")));
+
+        texts(handler(ALLOW).handleUpdates(updates)).collectList().block();
+
+        assertThat(output).doesNotContain("not a valid `java.lang.Long` value");
+    }
+
+    @DisplayName("an answer in the opening command that does not convert is asked again")
+    @Test
+    void anOpeningAnswerThatDoesNotConvertIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?schedule&2026-13-45")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "2026-06-02")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("Please enter a valid value"))
+            .expectNext("date:2026-06-02")
+            .verifyComplete();
+    }
+
+    @DisplayName("the null marker on a required parameter is still a missing answer, not an invalid one")
+    @Test
+    void theNullMarkerStaysMissing() {
+        var updates = Flux.just(Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?qty&null")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("Please provide the field") && !text.contains("valid value"))
+            .verifyComplete();
+    }
+
+    @DisplayName("any answer converts to a String, so a string parameter is never asked again")
+    @Test
+    void aStringAnswerIsNeverInvalid() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "!!!")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:!!!")
+            .verifyComplete();
+    }
+
     @DisplayName("a wrong enum constant is asked again instead of failing the command")
     @Test
     void aWrongEnumConstantIsAskedAgain() {

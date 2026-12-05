@@ -174,27 +174,29 @@ public class CommandsDispatcher {
         return invocationResult;
     }
 
-    /** The first answer its parameter does not accept (see {@link ParameterOptions#accepts}); empty when there is none. */
+    /**
+     * The first answer its parameter does not accept: one outside its options (see {@link ParameterOptions#accepts}),
+     * or one that does not convert to its type; empty when there is none.
+     */
     public Mono<RejectedAnswer> rejectedAnswer(CommandContext context) {
         var answers = context.getAnswers();
         return Mono.justOrEmpty(methodMatcher.getMatchingMethod(context))
             .flatMapMany(method -> Flux.fromIterable(method.getParameters())
                 .filter(parameter -> parameter.isAnnotated()
                     && isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName()), parameter))
-                .map(parameter -> new RejectedAnswer(method.getPlaceholderIndexes().get(parameter.getName()), parameter))
-                .sort(Comparator.comparingInt(RejectedAnswer::index))
-                .concatMap(candidate -> parameterOptions.accepts(candidate.parameter(), answers.get(candidate.index()), context)
-                    .filter(accepted -> !accepted)
-                    .map(accepted -> candidate)))
+                .sort(Comparator.comparingInt(parameter -> method.getPlaceholderIndexes().get(parameter.getName())))
+                .concatMap(parameter -> rejected(method.getPlaceholderIndexes().get(parameter.getName()), parameter,
+                    answers, context)))
             .next();
     }
 
-    /** Asks again for a parameter whose answer was not one of its options. */
+    /** Asks again for a parameter whose answer was rejected, with a hint saying why. */
     public Publisher<? extends PartialBotApiMethod<?>> reask(CommandContext context, RejectedAnswer rejected) {
-        log.debug("Answer for '{}' of command '{}' is not one of its options, asking again",
-            rejected.parameter().getName(), commandId);
+        log.debug("Answer for '{}' of command '{}' is {}, asking again", rejected.parameter().getName(), commandId,
+            rejected.anOption() ? "not one of its options" : "not a valid value");
+        var field = escapedDisplayName(rejected.parameter(), context);
         return prompt(rejected.parameter(), rejected.index(), context,
-            labels().notAnOption(context, escapedDisplayName(rejected.parameter(), context)));
+            rejected.anOption() ? labels().notAnOption(context, field) : labels().invalidAnswer(context, field));
     }
 
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
@@ -207,6 +209,50 @@ public class CommandsDispatcher {
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
         Assert.notNull(botCommand, () -> commandType.getName() + " is not annotated with @BotCommand");
         return botCommand;
+    }
+
+    /** The answer's rejection: outside the parameter's options first, else not converting to its type. */
+    private Mono<RejectedAnswer> rejected(int index, ParameterDescriptor parameter, List<String> answers,
+                                          CommandContext context) {
+        var answer = answers.get(index);
+        return parameterOptions.accepts(parameter, answer, context)
+            .flatMap(accepted -> {
+                if (!accepted) {
+                    return Mono.just(new RejectedAnswer(index, parameter, true));
+                }
+                return converts(answer, parameter, context) ? Mono.empty()
+                    : Mono.just(new RejectedAnswer(index, parameter, false));
+            });
+    }
+
+    /**
+     * Whether the answer converts as {@link #getArgument} converts it. An empty answer and the null marker are left to
+     * the invocation, as before. A tapped answer that does not convert is the bot's own button value, so it is a
+     * warning; a typed one is the person's typo.
+     */
+    private boolean converts(String answer, ParameterDescriptor parameter, CommandContext context) {
+        if (answer.isEmpty() || CommandConstants.NULL_ANSWER.equals(answer)) {
+            return true;
+        }
+        try {
+            mapper.convertValue(answer, parameter.getParameterType());
+            return true;
+        } catch (RuntimeException ex) {
+            if (tapped(context)) {
+                log.warn("Command '{}': the tapped answer '{}' for '{}' does not convert to {}, so it is asked again",
+                    commandId, answer, parameter.getName(), parameter.getParameterType().getName(), ex);
+            } else {
+                log.debug("Command '{}': the answer '{}' for '{}' does not convert to {}",
+                    commandId, answer, parameter.getName(), parameter.getParameterType().getName(), ex);
+            }
+            return false;
+        }
+    }
+
+    /** Whether the update that brought the latest answers is a button tap. */
+    private static boolean tapped(CommandContext context) {
+        var update = context.getCurrentUpdate().orElse(context.getCommandUpdate());
+        return update != null && update.getUpdate().getCallbackQuery() != null;
     }
 
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
@@ -304,7 +350,7 @@ public class CommandsDispatcher {
         }
     }
 
-    /** An answer at {@code index} that is not one of {@code parameter}'s options. */
-    public record RejectedAnswer(int index, ParameterDescriptor parameter) {
+    /** An answer at {@code index} that {@code parameter} rejects: outside its options when {@code anOption}, else not converting. */
+    public record RejectedAnswer(int index, ParameterDescriptor parameter, boolean anOption) {
     }
 }

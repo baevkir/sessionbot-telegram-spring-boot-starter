@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.fixtures.BoardActions;
+import io.github.baevkir.sessionbot.fixtures.CountList;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.NamedList;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
@@ -70,6 +71,21 @@ class ActionCommandTest {
 
         conversation.addUpdate(wrap(messageUpdate(2, CHAT_ID, 101, "Groceries")));
         assertThat(texts(process(command, conversation))).containsExactly("rename:7:Groceries");
+    }
+
+    @Test
+    void anActionsParameterIsAskedAgain() {
+        var command = command("count", CountList.class);
+        var conversation = ConversationState.forCommand(buttonCommandWrapper("/ct?7"));
+        assertThat(process(command, conversation)).isNotEmpty();
+
+        conversation.addUpdate(wrap(messageUpdate(2, CHAT_ID, 101, "abc")));
+        assertThat(texts(process(command, conversation))).singleElement().asString().contains("Please enter a valid value");
+        assertThat(conversation.getState()).isEqualTo(ContextState.progress);
+        assertThat(actions.calls()).isZero();
+
+        conversation.addUpdate(wrap(messageUpdate(3, CHAT_ID, 102, "3")));
+        assertThat(texts(process(command, conversation))).containsExactly("count:7:3");
     }
 
     @Test

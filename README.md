@@ -211,6 +211,11 @@ with no bean fails startup. Rejecting an answer also drops every answer after it
 with `{size}&go` the command no longer matches once the size is asked again: put literals first
 (`size&{size}`).
 
+Any other answer that does not convert to its parameter's type (`abc` for a `Long`, a date that does not
+parse) is asked again too, saying to enter a valid value (label `param.invalid`). The same renderer prompts
+again, so a date picker or a yes/no keyboard is shown anew. A button whose value does not convert is the bot's
+own mistake, so it is also logged as a warning.
+
 ### The conversation: `CommandContext`
 
 A command method, guard, handler or renderer can take a `CommandContext` — a read-only view of the

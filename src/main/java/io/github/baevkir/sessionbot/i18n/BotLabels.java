@@ -49,6 +49,10 @@ public class BotLabels {
         return get("param.notAnOption", ctx, field);
     }
 
+    public String invalidAnswer(CommandContext ctx, String field) {
+        return get("param.invalid", ctx, field);
+    }
+
     public String unsupportedOptions(CommandContext ctx, Object options, Object command) {
         return get("command.unsupportedOptions", ctx, options, command);
     }

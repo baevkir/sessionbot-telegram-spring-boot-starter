@@ -10,6 +10,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import java.math.BigDecimal;
+import java.io.IOException;
+import io.github.baevkir.sessionbot.annotation.Parameter;
+import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.annotation.BotCommand;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.core.JsonParser;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -283,5 +292,40 @@ class CommandsDispatcherTest {
     private static List<String> buttonTexts(PartialBotApiMethod<?> prompt) {
         var keyboard = (InlineKeyboardMarkup) ((SendMessage) prompt).getReplyMarkup();
         return keyboard.getKeyboard().stream().flatMap(List::stream).map(InlineKeyboardButton::getText).toList();
+    }
+
+    @Test
+    void anAnswerItsDeserializerRejectsIsAskedAgain() {
+        var dispatcher = new CommandsDispatcher(new AmountCommand(), context);
+
+        StepVerifier.create(dispatcher.rejectedAnswer(ctx("/amount?abc")))
+            .assertNext(rejected -> assertThat(rejected.parameter().getName()).isEqualTo("amount"))
+            .verifyComplete();
+    }
+
+    @BotCommand("amount")
+    public static class AmountCommand {
+
+        @CommandMethod(arguments = "{amount}")
+        public SendMessage pay(@Parameter("amount") Amount amount) {
+            return SendMessage.builder().chatId("1").text("paid " + amount.value()).build();
+        }
+    }
+
+    /** Read by a deserializer that throws an {@code IllegalStateException}, which Jackson does not wrap, on a bad answer. */
+    @JsonDeserialize(using = AmountDeserializer.class)
+    public record Amount(BigDecimal value) {
+    }
+
+    public static class AmountDeserializer extends JsonDeserializer<Amount> {
+
+        @Override
+        public Amount deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            var text = parser.getText();
+            if (!text.matches("\\d+")) {
+                throw new IllegalStateException("Not an amount: " + text);
+            }
+            return new Amount(new BigDecimal(text));
+        }
     }
 }

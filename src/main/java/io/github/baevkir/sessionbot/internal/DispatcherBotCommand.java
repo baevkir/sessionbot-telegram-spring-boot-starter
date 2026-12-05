@@ -49,7 +49,8 @@ public class DispatcherBotCommand implements RegisteredCommand {
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState commandContext) {
         Assert.isTrue(!ContextState.close.equals(commandContext.getState()), "Cannot process closed context");
         log.debug("Processing command '{}' (state={})", commandsDispatcher.getCommandId(), commandContext.getState());
-        // an answer outside its options is asked again before anything runs; the check may call a provider
+        // an answer outside its options, or one that does not convert, is asked again before anything runs; the
+        // check may call a provider
         return commandsDispatcher.rejectedAnswer(commandContext)
             .<Publisher<? extends PartialBotApiMethod<?>>>map(rejected -> reask(commandContext, rejected))
             .switchIfEmpty(Mono.fromSupplier(() -> dispatch(commandContext)))
