@@ -1,0 +1,142 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.MessageUnavailableException;
+import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.screen.Response;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.text.Text;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
+
+import java.util.List;
+import java.util.Locale;
+
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class ResponseExecutorTest {
+
+    private static final String CHAT = String.valueOf(CHAT_ID);
+
+    private final Screen screen = Screen.of(Text.of("Card"));
+    private MessageSender sender;
+    private ResponseExecutor executor;
+
+    @BeforeEach
+    void setUp() {
+        sender = mock(MessageSender.class);
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
+        when(sender.edit(any())).thenReturn(Mono.empty());
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+        var labels = Fixtures.labels(Locale.ENGLISH);
+        var renderer = new ScreenRenderer(labels, type -> true);
+        executor = new ResponseExecutor(renderer, new MessageScreenSender(sender, renderer), sender, labels);
+    }
+
+    @Test
+    void stepsRunInOrder() {
+        StepVerifier.create(executor.execute(Response.send(screen).then(Response.deleteCard()), tap())).verifyComplete();
+
+        var order = inOrder(sender);
+        order.verify(sender).send(any());
+        order.verify(sender).delete(CHAT, 100);
+    }
+
+    @Test
+    void theToastIsEmittedFirst() {
+        StepVerifier.create(executor.execute(Response.onCard(screen).toast("Saved"), tap()))
+            .assertNext(method -> {
+                assertThat(method).isInstanceOfSatisfying(AnswerCallbackQuery.class, answer -> {
+                    assertThat(answer.getCallbackQueryId()).isEqualTo("cb-1");
+                    assertThat(answer.getText()).isEqualTo("Saved");
+                    assertThat(answer.getShowAlert()).isFalse();
+                });
+                verify(sender, never()).edit(any());
+            })
+            .verifyComplete();
+        verify(sender).edit(any());
+    }
+
+    @Test
+    void anAlertIsShownAsOne() {
+        StepVerifier.create(executor.execute(Response.empty().alert("{button.close:Close}"), tap()))
+            .assertNext(method -> assertThat(method).isInstanceOfSatisfying(AnswerCallbackQuery.class, answer -> {
+                assertThat(answer.getText()).isEqualTo("Close");
+                assertThat(answer.getShowAlert()).isTrue();
+            }))
+            .verifyComplete();
+    }
+
+    @Test
+    void aToastWithoutATapIsDropped() {
+        var typedReply = tap().addUpdate(Fixtures.wrap(Fixtures.messageUpdate(2, CHAT_ID, 101, "milk")));
+
+        StepVerifier.create(executor.execute(Response.send(screen).toast("Saved"), typedReply)).verifyComplete();
+
+        verify(sender).send(any());
+    }
+
+    @Test
+    void aFailedStepLetsTheRestRun() {
+        when(sender.send(any())).thenReturn(Mono.error(
+            new ChatUnavailableException(null, CHAT, 403, "Forbidden: bot was blocked by the user", null, null)));
+
+        StepVerifier.create(executor.execute(Response.send(screen).then(Response.delete(List.of(5, 6))), tap()))
+            .verifyComplete();
+
+        verify(sender).delete(CHAT, 5);
+        verify(sender).delete(CHAT, 6);
+    }
+
+    @Test
+    void aRefusedDeleteDropsTheKeyboard() {
+        when(sender.delete(CHAT, 5)).thenReturn(Mono.error(
+            new MessageUnavailableException(null, CHAT, 400, "Bad Request: message can't be deleted", null, null)));
+
+        StepVerifier.create(executor.execute(Response.delete(List.of(5)), tap())).verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageReplyMarkup.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getMessageId()).isEqualTo(5);
+        assertThat(edit.getValue().getChatId()).isEqualTo(CHAT);
+        assertThat(edit.getValue().getReplyMarkup()).isNull();
+    }
+
+    @Test
+    void aBadScreenSendsNothing() {
+        var tooLong = Screen.of(Text.of("x".repeat(4097)));
+
+        StepVerifier.create(executor.execute(Response.send(screen).then(Response.send(tooLong)).toast("t"), tap()))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void deleteCardWithoutACardDoesNothing() {
+        StepVerifier.create(executor.execute(Response.deleteCard(), Fixtures.contextFor("/x"))).verifyComplete();
+
+        verifyNoInteractions(sender);
+    }
+
+    private static ConversationState tap() {
+        return ConversationState.forCommand(Fixtures.buttonCommandWrapper("/x"));
+    }
+}

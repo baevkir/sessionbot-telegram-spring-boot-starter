@@ -159,7 +159,8 @@ public class CommandsDispatcher {
                                 args.toArray()
                             );
                         })
-                    .flatMapMany(result -> InvocationResultResolver.of(result).resolve())
+                    .flatMapMany(result -> InvocationResultResolver.of(result,
+                        response -> applicationContext.getBean(ResponseExecutor.class).execute(response, context)).resolve())
                     .onErrorMap(error -> new BotCommandException(context, error));
             }
         } catch (BotCommandException error) {

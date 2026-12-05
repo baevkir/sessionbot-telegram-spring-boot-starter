@@ -10,6 +10,7 @@ import io.github.baevkir.sessionbot.internal.ActionHandlers;
 import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CallbackAnswers;
 import io.github.baevkir.sessionbot.internal.MessageScreenSender;
+import io.github.baevkir.sessionbot.internal.ResponseExecutor;
 import io.github.baevkir.sessionbot.internal.ScreenRenderer;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
@@ -216,6 +217,13 @@ public class SessionBotAutoConfiguration {
     @ConditionalOnMissingBean
     public ScreenSender screenSender(MessageSender messageSender, ScreenRenderer screenRenderer) {
         return new MessageScreenSender(messageSender, screenRenderer);
+    }
+
+    /** Over the library's own screen sender, so an app's {@code ScreenSender} bean does not change how responses run. */
+    @Bean
+    public ResponseExecutor responseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
+        return new ResponseExecutor(screenRenderer, new MessageScreenSender(messageSender, screenRenderer), messageSender,
+            botLabels);
     }
 
     @Bean
