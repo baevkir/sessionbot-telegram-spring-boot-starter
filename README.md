@@ -126,6 +126,10 @@ state lives in a per-chat `CommandContext`, held in memory only: it does **not**
 restart, and an idle chat's context is evicted after `sessionbot.telegram.chat-idle-ttl`. A bot that
 needs durable multi-step state keeps it in its own storage.
 
+Templates are checked at startup. A `{placeholder}` with no `@Parameter` of its name, a `@Parameter` with no
+placeholder, or two methods of one command that match the same answers equally (`{a}&{b}` and `{c}&{d}`, or
+`x&{a}` and `{b}&y`, which both match `x&y`) fails startup, naming the command and the method.
+
 Inline-keyboard buttons carry their target command as a wire-format string built with
 `CommandBuilder`:
 

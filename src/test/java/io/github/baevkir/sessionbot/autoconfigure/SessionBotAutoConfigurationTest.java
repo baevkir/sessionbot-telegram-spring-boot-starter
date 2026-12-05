@@ -100,6 +100,16 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void aBadTemplateFailsStartup() {
+        activeRunner.withBean(UnboundCommand.class).run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).rootCause()
+                .hasMessageContaining("Command 'unbound', method buy")
+                .hasMessageContaining("{product}");
+        });
+    }
+
+    @Test
     void aCommandTakingTheScreenSenderStarts() {
         activeRunner.withBean(ListsCommand.class).run(context -> assertThat(context).hasNotFailed());
     }
@@ -258,6 +268,15 @@ class SessionBotAutoConfigurationTest {
         @CommandMethod
         public Mono<Message> show(CommandContext context) {
             return screens.onCard(context, Screen.of(Text.of("Lists")));
+        }
+    }
+
+    @BotCommand("unbound")
+    public static class UnboundCommand {
+
+        @CommandMethod(arguments = "buy&{product}")
+        public Mono<Message> buy(CommandContext context) {
+            return Mono.empty();
         }
     }
 }
