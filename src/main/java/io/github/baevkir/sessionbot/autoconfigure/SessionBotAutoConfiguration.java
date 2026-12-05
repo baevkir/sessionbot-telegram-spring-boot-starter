@@ -15,6 +15,7 @@ import io.github.baevkir.sessionbot.internal.ScreenRenderer;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.FileDownloader;
+import io.github.baevkir.sessionbot.GetUpdatesFactory;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.EphemeralMessages;
@@ -50,6 +51,8 @@ import io.github.baevkir.sessionbot.handler.PhotoHandler;
 import io.github.baevkir.sessionbot.handler.ReplyHandler;
 import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.handler.TextRouter;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
+import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -63,6 +66,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
+import org.telegram.telegrambots.longpolling.util.DefaultGetUpdatesGenerator;
+import io.github.baevkir.sessionbot.internal.UpdateKinds;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -154,7 +159,9 @@ public class SessionBotAutoConfiguration {
             GuardDeniedHandler guardDeniedHandler,
             ObjectProvider<ReplyHandler> replyHandlers,
             ObjectProvider<TextRouter> textRouters,
-            EphemeralTimers ephemeralTimers) {
+            EphemeralTimers ephemeralTimers,
+            ObjectProvider<UpdateHandler> updateHandlers,
+            ObjectProvider<BotMembershipHandler> membershipHandlers) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
             documentHandlers.orderedStream().toList(),
             contactHandlers.orderedStream().toList(),
@@ -166,7 +173,9 @@ public class SessionBotAutoConfiguration {
             replyHandlers.orderedStream().toList(),
             textRouters.orderedStream().toList(),
             ephemeralTimers,
-            new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()));
+            new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()),
+            updateHandlers.orderedStream().toList(),
+            membershipHandlers.orderedStream().toList());
     }
 
     @Bean
@@ -225,6 +234,13 @@ public class SessionBotAutoConfiguration {
     public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
         return new ResponseExecutor(screenRenderer, new MessageScreenSender(messageSender, screenRenderer), messageSender,
             botLabels);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public GetUpdatesFactory getUpdatesFactory(SessionBotProperties properties) {
+        var generator = new DefaultGetUpdatesGenerator(UpdateKinds.checkedNames(properties.getAllowedUpdates()));
+        return generator::apply;
     }
 
     @Bean
@@ -334,8 +350,9 @@ public class SessionBotAutoConfiguration {
 
         @Bean
         public BotRegistration botRegistration(TelegramBotsLongPollingApplication telegramBotsApplication,
-                                               CommandsSessionBot bot, SessionBotProperties properties) {
-            return new BotRegistration(telegramBotsApplication, properties.getToken(), bot);
+                                               CommandsSessionBot bot, SessionBotProperties properties,
+                                               GetUpdatesFactory getUpdates) {
+            return new BotRegistration(telegramBotsApplication, properties.getToken(), bot, getUpdates);
         }
     }
 }

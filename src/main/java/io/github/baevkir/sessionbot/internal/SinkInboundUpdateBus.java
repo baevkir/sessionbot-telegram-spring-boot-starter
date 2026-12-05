@@ -9,18 +9,20 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
+import java.util.Optional;
 
 /**
- * Default in-process {@link InboundUpdateBus}. Updates are buffered in a unicast Reactor sink,
- * grouped per chat with {@code groupBy}, and each chat's stream is completed after {@code idleTtl}
- * of inactivity via {@code timeout} (the safety net for abandoned conversations; completed commands
- * are released earlier by the handler). The single producer is the long-polling thread, so
- * {@code emit} uses {@code FAIL_FAST}.
+ * Default in-process {@link InboundUpdateBus}. An update that waits in its chat's queue (see {@link UpdateKinds}) is
+ * buffered in a unicast Reactor sink, grouped per chat with {@code groupBy}, and each chat's stream is completed
+ * after {@code idleTtl} of inactivity via {@code timeout} (the safety net for abandoned conversations; completed
+ * commands are released earlier by the handler). Every other update goes to a second sink behind
+ * {@link #freeUpdates()}. The single producer is the bot's intake thread, so {@code emit} uses {@code FAIL_FAST}.
  */
 @Slf4j
 public class SinkInboundUpdateBus implements InboundUpdateBus {
 
     private final Sinks.Many<Update> sink = Sinks.many().unicast().onBackpressureBuffer();
+    private final Sinks.Many<Update> freeSink = Sinks.many().unicast().onBackpressureBuffer();
     private final Duration idleTtl;
 
     public SinkInboundUpdateBus(Duration idleTtl) {
@@ -29,30 +31,44 @@ public class SinkInboundUpdateBus implements InboundUpdateBus {
 
     @Override
     public void emit(Update update) {
-        sink.emitNext(update, Sinks.EmitFailureHandler.FAIL_FAST);
+        (UpdateKinds.inChatQueue(update) ? sink : freeSink).emitNext(update, Sinks.EmitFailureHandler.FAIL_FAST);
+    }
+
+    @Override
+    public void emitFree(Update update) {
+        freeSink.emitNext(update, Sinks.EmitFailureHandler.FAIL_FAST);
     }
 
     @Override
     public Flux<ChatUpdateStream> updates() {
         return sink.asFlux()
-            .<UpdateWrapper>handle((update, downstream) -> {
-                if (!update.hasMessage() && !update.hasCallbackQuery()) {
+            .<UpdateWrapper>handle((update, downstream) -> wrapped(update).ifPresent(wrapper -> {
+                // a chat-queue update always names its chat; one that does not would break groupBy's key
+                if (wrapper.getChatId() == null) {
                     log.warn("Skipping update {} without a chat id", update.getUpdateId());
                     return;
                 }
-                try {
-                    var wrapper = UpdateWrapper.wrap(update);
-                    // Resolved here, not in groupBy's key function, so a failure is caught below:
-                    // a callback on an inline message, for one, carries no message and so no chat.
-                    wrapper.getChatId();
-                    downstream.next(wrapper);
-                } catch (RuntimeException wrapFailure) {
-                    // A single malformed update must never terminate the shared root stream (every
-                    // chat's updates flow through it) - log and drop instead of propagating an error.
-                    log.warn("Skipping update {} that failed to wrap", update.getUpdateId(), wrapFailure);
-                }
-            })
+                downstream.next(wrapper);
+            }))
             .groupBy(UpdateWrapper::getChatId)
             .map(group -> new ChatUpdateStream(group.key(), group.timeout(idleTtl, Flux.empty())));
+    }
+
+    @Override
+    public Flux<UpdateWrapper> freeUpdates() {
+        return freeSink.asFlux().handle((update, downstream) -> wrapped(update).ifPresent(downstream::next));
+    }
+
+    /** A malformed update must never terminate a shared stream (every update flows through it): logged and dropped. */
+    private static Optional<UpdateWrapper> wrapped(Update update) {
+        try {
+            var wrapper = UpdateWrapper.wrap(update);
+            // resolved here, inside the guard, so a malformed message (no chat) is dropped rather than ending the stream
+            wrapper.getChatId();
+            return Optional.of(wrapper);
+        } catch (RuntimeException wrapFailure) {
+            log.warn("Skipping update {} that failed to wrap", update.getUpdateId(), wrapFailure);
+            return Optional.empty();
+        }
     }
 }

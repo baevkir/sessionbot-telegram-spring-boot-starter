@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.ChatUpdateStream;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.longpolling.util.DefaultLongPollingUpdateConsumer;
@@ -21,7 +22,8 @@ import jakarta.annotation.PreDestroy;
  * Reactive long-polling coordinator. Incoming updates are pushed to an {@link InboundUpdateBus},
  * whose per-chat {@link ChatUpdateStream}s are dispatched through a {@link TelegramUpdateHandler};
  * out-of-band messages from the {@link OutboundMessageBus} and the startup command list are executed
- * through a {@link MessageExecutor}. Three independent subscriptions are disposed on shutdown.
+ * through a {@link MessageExecutor}; updates that name no chat are handled on their own. Four independent
+ * subscriptions are disposed on shutdown.
  */
 @Slf4j
 public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
@@ -70,6 +72,13 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
                     error -> log.error("Bot pipeline terminated unexpectedly", error)));
 
         subscriptions.add(
+            inboundUpdateBus.freeUpdates()
+                .flatMap(this::handleFree, maxConcurrentChats)
+                .subscribe(
+                    ignored -> { },
+                    error -> log.error("Bot pipeline terminated unexpectedly", error)));
+
+        subscriptions.add(
             outboundMessageBus.messages()
                 .publishOn(Schedulers.boundedElastic())
                 .subscribe(
@@ -84,15 +93,36 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
         }
     }
 
-    /** Runs on this bot's own intake thread, one update at a time; an update the bus refuses is dropped, not rethrown. */
+    /**
+     * Runs on this bot's own intake thread, one update at a time. An update no handler wants never reaches the bus, so
+     * it opens no chat stream; one the bus refuses is dropped, not rethrown.
+     */
     @Override
     public void consume(Update update) {
         log.debug("Received update id={}", update.getUpdateId());
+        if (!updateHandler.wants(update)) {
+            log.debug("Dropped update {} ({}): no handler takes it", update.getUpdateId(), UpdateKinds.name(update));
+            return;
+        }
         try {
-            inboundUpdateBus.emit(update);
+            if (UpdateKinds.inChatQueue(update)) {
+                inboundUpdateBus.emit(update);
+            } else {
+                inboundUpdateBus.emitFree(update);
+            }
         } catch (RuntimeException ex) {
             log.warn("Dropped update {}: the inbound bus refused it", update.getUpdateId(), ex);
         }
+    }
+
+    /** On its own, never behind a chat's dispatch; a failure goes to the error handlers, as a chat's does. */
+    private Flux<PartialBotApiMethod<?>> handleFree(UpdateWrapper update) {
+        return Flux.defer(() -> updateHandler.handleFree(update))
+            .subscribeOn(Schedulers.boundedElastic())
+            .onErrorResume(error -> {
+                log.warn("Handling update {} failed", update.getUpdate().getUpdateId(), error);
+                return errorHandler.handle(error).doOnNext(messageExecutor::execute);
+            });
     }
 
     private Flux<PartialBotApiMethod<?>> handleChat(ChatUpdateStream stream) {

@@ -1,10 +1,13 @@
 package io.github.baevkir.sessionbot.internal;
 
 import lombok.extern.slf4j.Slf4j;
+import io.github.baevkir.sessionbot.GetUpdatesFactory;
 import org.springframework.context.SmartLifecycle;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
+import org.telegram.telegrambots.meta.TelegramUrl;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+
 
 /**
  * Registers the bot for long polling once the context has started, after the {@code @OnCallback}
@@ -17,18 +20,21 @@ public class BotRegistration implements SmartLifecycle {
     private final TelegramBotsLongPollingApplication application;
     private final String token;
     private final LongPollingUpdateConsumer bot;
+    private final GetUpdatesFactory getUpdates;
     private volatile boolean running;
 
-    public BotRegistration(TelegramBotsLongPollingApplication application, String token, LongPollingUpdateConsumer bot) {
+    public BotRegistration(TelegramBotsLongPollingApplication application, String token, LongPollingUpdateConsumer bot,
+                           GetUpdatesFactory getUpdates) {
         this.application = application;
         this.token = token;
         this.bot = bot;
+        this.getUpdates = getUpdates;
     }
 
     @Override
     public void start() {
         try {
-            application.registerBot(token, bot);
+            application.registerBot(token, () -> TelegramUrl.DEFAULT_URL, getUpdates::create, bot);
         } catch (TelegramApiException ex) {
             throw new IllegalStateException("The bot could not be registered for long polling", ex);
         }

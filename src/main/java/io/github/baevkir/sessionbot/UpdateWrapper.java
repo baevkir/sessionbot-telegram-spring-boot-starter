@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot;
 
 import io.github.baevkir.sessionbot.internal.MessageDescriptor;
+import io.github.baevkir.sessionbot.internal.UpdateKinds;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -38,16 +39,10 @@ public class UpdateWrapper {
         return new UpdateWrapper(update, MessageDescriptor.parseTyped(text));
     }
 
+    /** The chat the update names, whatever its kind; {@code null} for one that names none, such as an inline query. */
     public String getChatId() {
-        if (update.hasMessage()) {
-            return String.valueOf(update.getMessage().getChatId());
-        }
-        if (update.hasCallbackQuery()) {
-            CallbackQuery callbackQuery = update.getCallbackQuery();
-            return String.valueOf(callbackQuery.getMessage().getChatId());
-        }
-        log.error("Cannot get chat id from update id={} (type={})", update.getUpdateId(), describeType(update));
-        throw new RuntimeException("Cannot get chat id from update");
+        var chatId = UpdateKinds.chatId(update);
+        return chatId == null ? null : String.valueOf(chatId);
     }
 
     public String getChatType() {
@@ -80,11 +75,9 @@ public class UpdateWrapper {
         return Optional.ofNullable(messageDescriptor.getAddressee());
     }
 
+    /** The user who acted (sent, tapped, edited, reacted, paid, …); {@code null} when the update has none. */
     public User getFrom() {
-        return Optional.ofNullable(update.getMessage())
-            .map(Message::getFrom)
-            .or(() -> Optional.ofNullable(update.getCallbackQuery()).map(CallbackQuery::getFrom))
-            .orElse(null);
+        return UpdateKinds.from(update);
     }
 
     public List<String> getAnswers() {
@@ -139,13 +132,5 @@ public class UpdateWrapper {
                 .orElseGet(MessageDescriptor::empty);
         }
         return MessageDescriptor.empty();
-    }
-
-    private static String describeType(Update update) {
-        if (update.hasMessage()) return "message";
-        if (update.hasCallbackQuery()) return "callbackQuery";
-        if (update.hasEditedMessage()) return "editedMessage";
-        if (update.hasInlineQuery()) return "inlineQuery";
-        return "other";
     }
 }

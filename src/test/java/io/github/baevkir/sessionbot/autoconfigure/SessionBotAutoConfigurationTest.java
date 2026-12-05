@@ -26,6 +26,13 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import io.github.baevkir.sessionbot.GetUpdatesFactory;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import java.util.function.Function;
+import org.telegram.telegrambots.meta.api.methods.updates.GetUpdates;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
@@ -108,6 +115,60 @@ class SessionBotAutoConfigurationTest {
                 .hasMessageContaining("Command 'unplaced', method buy")
                 .hasMessageContaining("product");
         });
+    }
+
+    @Test
+    void allowedUpdatesReachGetUpdates() {
+        activeRunner.withPropertyValues("sessionbot.telegram.allowed-updates=message,callback_query,chat_member")
+            .run(context -> assertThat(getUpdates(context).create(0).getAllowedUpdates())
+                .containsExactly("message", "callback_query", "chat_member"));
+    }
+
+    @Test
+    void noAllowedUpdatesIsAnEmptyList() {
+        activeRunner.run(context -> assertThat(getUpdates(context).create(0).getAllowedUpdates()).isEmpty());
+    }
+
+    @Test
+    void anUnknownUpdateNameFailsStartup() {
+        activeRunner.withPropertyValues("sessionbot.telegram.allowed-updates=message,mesage").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("mesage");
+        });
+    }
+
+    @Test
+    void anAppsGetUpdatesWins() {
+        GetUpdatesFactory own = lastUpdateId -> GetUpdates.builder().offset(lastUpdateId + 1).limit(1).build();
+        activeRunner.withBean(GetUpdatesFactory.class, () -> own)
+            .run(context -> assertThat(context.getBean(GetUpdatesFactory.class)).isSameAs(own));
+    }
+
+    @Test
+    void noFunctionBeanIsExposed() {
+        activeRunner.run(context -> assertThat(context.getBeansOfType(Function.class)).isEmpty());
+    }
+
+    private static GetUpdatesFactory getUpdates(AssertableApplicationContext context) {
+        return context.getBean(GetUpdatesFactory.class)::create;
+    }
+
+    @Test
+    void anUpdateHandlerBeanIsWired() {
+        UpdateHandler edits = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasEditedMessage();
+            }
+
+            @Override
+            public Mono<SendMessage> handle(CommandContext context, Update update) {
+                return Mono.empty();
+            }
+        };
+        activeRunner.withBean(UpdateHandler.class, () -> edits).run(context ->
+            assertThat(context.getBean(TelegramUpdateHandler.class)
+                .wants(Fixtures.editedMessageUpdate(1, Fixtures.CHAT_ID, 100, "x"))).isTrue());
     }
 
     @Test

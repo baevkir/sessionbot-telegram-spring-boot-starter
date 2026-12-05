@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import reactor.test.StepVerifier;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +47,7 @@ class SinkInboundUpdateBusTest {
     void updateWithoutChatIdIsSkipped() {
         var bus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
         var noChat = new Update();
-        noChat.setUpdateId(1); // neither message nor callback query -> no chat id
+        noChat.setUpdateId(1); // no kind set, so no chat: it takes the free path
 
         StepVerifier.create(bus.updates().map(ChatUpdateStream::chatId))
             .then(() -> bus.emit(noChat))   // skipped, must not error the stream
@@ -74,17 +75,17 @@ class SinkInboundUpdateBusTest {
         subscription.dispose();
     }
 
-    @DisplayName("an update without a resolvable chat (inline-message callback) is dropped and does not terminate the inbound stream")
+    @DisplayName("a tap on an inline message, which names no chat, stays out of the chats' streams and does not end them")
     @Test
-    void updateThatFailsToWrapIsDroppedAndStreamSurvives() {
+    void anInlineTapStaysOutOfTheChatsStreams() {
         var bus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
-        // A callback on an inline message has no message, so its chat id cannot be resolved.
+        // A callback on an inline message has no message, so no chat: it takes the free path.
         var malformed = Fixtures.callbackUpdate(1, 100L, 1, "book");
         malformed.getCallbackQuery().setMessage(null);
         malformed.getCallbackQuery().setInlineMessageId("inline-1");
 
         StepVerifier.create(bus.updates().map(ChatUpdateStream::chatId))
-            .then(() -> bus.emit(malformed))   // fails to wrap, must be dropped, not error the stream
+            .then(() -> bus.emit(malformed))   // goes to freeUpdates(), not to a chat's stream
             .then(() -> bus.emit(Fixtures.messageUpdate(2, 200L, 2, "/order?buy")))
             .expectNext("200")   // a later update from another chat still flows through
             .thenCancel()
@@ -116,5 +117,58 @@ class SinkInboundUpdateBusTest {
         assertThat(chatIds)
             .containsExactly(String.valueOf(Fixtures.CHAT_ID), String.valueOf(Fixtures.CHAT_ID));
         subscription.dispose();
+    }
+
+    @DisplayName("an edit joins its chat's stream, after the chat's message")
+    @Test
+    void anEditJoinsItsChat() {
+        var bus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
+
+        StepVerifier.create(bus.updates().flatMap(ChatUpdateStream::updates).map(wrapper -> wrapper.getUpdate().getUpdateId()))
+            .then(() -> bus.emit(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "hi")))
+            .then(() -> bus.emit(Fixtures.editedMessageUpdate(2, Fixtures.CHAT_ID, 100, "hi!")))
+            .expectNext(1, 2)
+            .thenCancel()
+            .verify();
+    }
+
+    @DisplayName("an inline query takes the free path, not a chat's stream")
+    @Test
+    void anInlineQueryTakesTheFreePath() {
+        assertFreePath(Fixtures.inlineQueryUpdate(1, "milk"));
+    }
+
+    @DisplayName("a tap on an inline message takes the free path, not a chat's stream")
+    @Test
+    void anInlineTapTakesTheFreePath() {
+        assertFreePath(Fixtures.inlineTapUpdate(1, "inline-1", "/x"));
+    }
+
+    private static void assertFreePath(Update update) {
+        var bus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
+        var chats = new ArrayList<String>();
+        bus.updates().map(ChatUpdateStream::chatId).subscribe(chats::add);
+
+        StepVerifier.create(bus.freeUpdates().map(wrapper -> wrapper.getUpdate().getUpdateId()))
+            .then(() -> bus.emit(update))
+            .expectNext(update.getUpdateId())
+            .thenCancel()
+            .verify();
+        assertThat(chats).isEmpty();
+    }
+
+    @DisplayName("a message without a chat is skipped and does not terminate the chats' stream")
+    @Test
+    void aMessageWithoutAChatIsSkipped() {
+        var bus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
+        var chatless = Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "hi");
+        chatless.getMessage().setChat(null);
+
+        StepVerifier.create(bus.updates().map(ChatUpdateStream::chatId))
+            .then(() -> bus.emit(chatless))
+            .then(() -> bus.emit(Fixtures.messageUpdate(2, 200L, 2, "hi")))
+            .expectNext("200")
+            .thenCancel()
+            .verify();
     }
 }

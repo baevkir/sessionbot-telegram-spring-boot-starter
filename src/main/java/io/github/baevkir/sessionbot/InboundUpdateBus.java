@@ -19,4 +19,16 @@ public interface InboundUpdateBus {
     void emit(Update update);
 
     Flux<ChatUpdateStream> updates();
+
+    /**
+     * Takes an update that does not wait in a chat's queue: an inline query, a payment, a tap on an inline message,
+     * and every kind that names no chat ({@code emit} gets only updates that do). Dropped by default.
+     */
+    default void emitFree(Update update) {
+    }
+
+    /** The updates {@link #emitFree} took, for the bot to handle on their own. Empty by default. */
+    default Flux<UpdateWrapper> freeUpdates() {
+        return Flux.empty();
+    }
 }

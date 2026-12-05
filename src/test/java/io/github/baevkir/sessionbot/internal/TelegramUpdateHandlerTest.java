@@ -24,6 +24,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import java.util.function.Function;
+import org.telegram.telegrambots.meta.api.methods.AnswerInlineQuery;
+import java.util.function.Predicate;
+import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -113,6 +118,64 @@ class TelegramUpdateHandlerTest {
 
     private TelegramUpdateHandler handler(AuthInterceptor auth) {
         return handler(auth, List.of());
+    }
+
+    private TelegramUpdateHandler handlerWith(AuthInterceptor auth, List<UpdateHandler> updateHandlers,
+                                              List<BotMembershipHandler> membershipHandlers) {
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        return new TelegramUpdateHandler(commandsFactory, auth, executor,
+            List.of(), List.of(), List.of(), List.of(), List.of(),
+            new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
+            new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()),
+            updateHandlers, membershipHandlers);
+    }
+
+    /** Supports what {@code supported} accepts; records what it handles and replies {@code reply}. */
+    private static UpdateHandler recording(Predicate<Update> supported, List<Update> handled, String reply, boolean authorized) {
+        return new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return supported.test(update);
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                handled.add(update);
+                return reply == null ? Mono.empty() : Mono.just(SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text(reply).build());
+            }
+
+            @Override
+            public boolean requiresAuthorization(Update update) {
+                return authorized;
+            }
+        };
+    }
+
+    private static UpdateHandler handlerReturning(Predicate<Update> supported,
+                                                  Function<Update, Publisher<? extends PartialBotApiMethod<?>>> reply) {
+        return new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return supported.test(update);
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                return reply.apply(update);
+            }
+        };
+    }
+
+    /** Every AnswerCallbackQuery the Telegram client was asked to execute. */
+    @SuppressWarnings("unchecked")
+    private List<AnswerCallbackQuery> tapAnswers() throws Exception {
+        var executed = ArgumentCaptor.forClass(BotApiMethod.class);
+        verify(telegramClient, Mockito.atLeast(0)).execute(executed.capture());
+        return executed.getAllValues().stream()
+            .filter(AnswerCallbackQuery.class::isInstance)
+            .map(AnswerCallbackQuery.class::cast)
+            .toList();
     }
 
     private TelegramUpdateHandler handler(AuthInterceptor auth, List<DocumentHandler> documentHandlers) {
@@ -314,6 +377,245 @@ class TelegramUpdateHandlerTest {
             .expectNextMatches(text -> text.contains("choose one of the options"))
             .expectNext("size:m")
             .verifyComplete();
+    }
+
+    @DisplayName("an edit during a conversation reaches its handler and is not read as the answer")
+    @Test
+    void anEditDoesNotTouchTheConversation() {
+        var handled = new ArrayList<Update>();
+        var edits = recording(Update::hasEditedMessage, handled, "edited", true);
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            Fixtures.wrap(Fixtures.editedMessageUpdate(2, Fixtures.CHAT_ID, 100, "/order?sell")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "book")));
+
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(edits), List.of()).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("edited")
+            .expectNext("buy:book")
+            .verifyComplete();
+        assertThat(handled).extracting(Update::getUpdateId).containsExactly(2);
+    }
+
+    @DisplayName("an UpdateHandler that fails during a conversation leaves the conversation as it was")
+    @Test
+    void aFailingUpdateHandlerKeepsTheConversation() {
+        var failing = handlerReturning(Update::hasEditedMessage, update -> Mono.error(new IllegalStateException("boom")));
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            Fixtures.wrap(Fixtures.editedMessageUpdate(2, Fixtures.CHAT_ID, 100, "/order?sell")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "book")));
+
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(failing), List.of()).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:book")
+            .verifyComplete();
+    }
+
+    @DisplayName("an UpdateHandler that throws while building its reply is a command error, as other handlers' are")
+    @Test
+    void aThrowingHandleIsACommandError() {
+        UpdateHandler throwing = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasMessage() && update.getMessage().hasLocation();
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public boolean requiresAuthorization(Update update) {
+                return false;
+            }
+        };
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(throwing), List.of())
+                .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.locationUpdate(1, Fixtures.CHAT_ID, 100)))))
+            .expectError(BotCommandException.class)
+            .verify();
+    }
+
+    @DisplayName("a handler whose supports throws is skipped: the update is not wanted, a sticker still gets /help")
+    @Test
+    void aThrowingSupportsIsSkipped() {
+        UpdateHandler broken = handlerReturning(update -> update.getEditedMessage().hasText(), update -> Mono.empty());
+        var handler = handlerWith(ALLOW, List.of(broken), List.of());
+
+        assertThat(handler.wants(Fixtures.inlineQueryUpdate(1, "milk"))).isFalse();
+        StepVerifier.create(texts(handler.handleUpdates(Flux.just(Fixtures.wrap(Fixtures.locationUpdate(2, Fixtures.CHAT_ID, 100))))))
+            .expectNextMatches(text -> text.contains("Help"))
+            .verifyComplete();
+    }
+
+    @DisplayName("an edit nobody handles leaves the conversation as it was")
+    @Test
+    void anUnwantedEditIsIgnored() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            Fixtures.wrap(Fixtures.editedMessageUpdate(2, Fixtures.CHAT_ID, 100, "/order?sell")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "book")));
+
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(), List.of()).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:book")
+            .verifyComplete();
+    }
+
+    @DisplayName("a message with no text reaches an UpdateHandler before /help, and /help without one")
+    @Test
+    void aLocationReachesAnUpdateHandlerBeforeHelp() {
+        var handled = new ArrayList<Update>();
+        var locations = recording(update -> update.hasMessage() && update.getMessage().hasLocation(), handled, "located", true);
+        var location = Flux.just(Fixtures.wrap(Fixtures.locationUpdate(1, Fixtures.CHAT_ID, 100)));
+
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(locations), List.of()).handleUpdates(location)))
+            .expectNext("located")
+            .verifyComplete();
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(), List.of())
+                .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.locationUpdate(1, Fixtures.CHAT_ID, 100))))))
+            .expectNextMatches(text -> text.contains("Help"))
+            .verifyComplete();
+    }
+
+    @DisplayName("a message an UpdateHandler takes from a refused sender gets the unauthorized reply, as a document does")
+    @Test
+    void aRefusedLocationGetsTheUnauthorizedReply() {
+        var locations = recording(update -> update.hasMessage() && update.getMessage().hasLocation(), new ArrayList<>(), "located", true);
+
+        StepVerifier.create(handlerWith(DENY, List.of(locations), List.of())
+                .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.locationUpdate(1, Fixtures.CHAT_ID, 100)))))
+            .expectErrorMessage("User tester is unauthorized to use bot.")
+            .verify();
+    }
+
+    @DisplayName("a reaction from a refused sender is dropped with no reply")
+    @Test
+    void aRefusedReactionIsDroppedSilently() {
+        var handled = new ArrayList<Update>();
+        var reactions = recording(Update::hasMessageReaction, handled, "reacted", true);
+
+        StepVerifier.create(handlerWith(DENY, List.of(reactions), List.of())
+                .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.reactionUpdate(1, Fixtures.CHAT_ID, 100)))))
+            .verifyComplete();
+        assertThat(handled).isEmpty();
+    }
+
+    @DisplayName("a handler that does not require authorization serves a stranger")
+    @Test
+    void aHandlerCanServeStrangers() {
+        var joins = recording(Update::hasChatJoinRequest, new ArrayList<>(), "welcome", false);
+
+        StepVerifier.create(texts(handlerWith(DENY, List.of(joins), List.of())
+                .handleUpdates(Flux.just(Fixtures.wrap(Fixtures.joinRequestUpdate(1, Fixtures.CHAT_ID))))))
+            .expectNext("welcome")
+            .verifyComplete();
+    }
+
+    @DisplayName("every BotMembershipHandler learns that the bot was blocked, with no AuthInterceptor")
+    @Test
+    void membershipGoesToEveryMembershipHandler() {
+        var changes = new ArrayList<String>();
+        BotMembershipHandler first = (context, change) -> Mono.fromRunnable(() -> changes.add("first:" + change.change()));
+        BotMembershipHandler second = (context, change) -> Mono.fromRunnable(() -> changes.add("second:" + change.change()));
+        var blocked = Fixtures.myChatMemberUpdate(1, Fixtures.CHAT_ID, "private", "member", "kicked");
+
+        StepVerifier.create(handlerWith(DENY, List.of(), List.of(first, second)).handleUpdates(Flux.just(Fixtures.wrap(blocked))))
+            .verifyComplete();
+        assertThat(changes).containsExactly("first:BLOCKED", "second:BLOCKED");
+    }
+
+    @DisplayName("with no BotMembershipHandler, a membership change goes to an UpdateHandler that supports it")
+    @Test
+    void membershipFallsBackToUpdateHandlers() {
+        var handled = new ArrayList<Update>();
+        var members = recording(Update::hasMyChatMember, handled, null, true);
+        var blocked = Fixtures.myChatMemberUpdate(1, Fixtures.CHAT_ID, "private", "member", "kicked");
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(members), List.of()).handleUpdates(Flux.just(Fixtures.wrap(blocked))))
+            .verifyComplete();
+        assertThat(handled).hasSize(1);
+    }
+
+    @DisplayName("an update is wanted when the starter handles its kind or a handler takes it")
+    @Test
+    void wantsOnlyWhatAHandlerTakes() {
+        var edit = Fixtures.editedMessageUpdate(1, Fixtures.CHAT_ID, 100, "x");
+        var membership = Fixtures.myChatMemberUpdate(2, Fixtures.CHAT_ID, "private", "member", "kicked");
+        var bare = handlerWith(ALLOW, List.of(), List.of());
+        var editing = handlerWith(ALLOW, List.of(recording(Update::hasEditedMessage, new ArrayList<>(), null, true)), List.of());
+        BotMembershipHandler membershipHandler = (context, change) -> Mono.empty();
+
+        assertThat(bare.wants(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 100, "hi"))).isTrue();
+        assertThat(bare.wants(Fixtures.callbackUpdate(4, Fixtures.CHAT_ID, 100, "/x"))).isTrue();
+        assertThat(bare.wants(edit)).isFalse();
+        assertThat(editing.wants(edit)).isTrue();
+        assertThat(bare.wants(membership)).isFalse();
+        assertThat(handlerWith(ALLOW, List.of(), List.of(membershipHandler)).wants(membership)).isTrue();
+    }
+
+    @DisplayName("an inline query reaches its handler on the free path, and its answer is sent")
+    @Test
+    void anInlineQueryReachesItsHandler() throws Exception {
+        UpdateHandler inline = handlerReturning(Update::hasInlineQuery,
+            update -> Mono.just(AnswerInlineQuery.builder().inlineQueryId(update.getInlineQuery().getId()).results(List.of()).build()));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(inline), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineQueryUpdate(1, "milk"))))
+            .expectNextMatches(AnswerInlineQuery.class::isInstance)
+            .verifyComplete();
+        verify(telegramClient).execute(any(AnswerInlineQuery.class));
+    }
+
+    @DisplayName("a tap on an inline message is answered once handled, like a chat's tap")
+    @Test
+    void anInlineTapIsAnsweredAutomatically() throws Exception {
+        UpdateHandler taps = handlerReturning(Update::hasCallbackQuery, update -> Mono.empty());
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))))
+            .verifyComplete();
+
+        assertThat(tapAnswers()).singleElement().satisfies(answer -> {
+            assertThat(answer.getCallbackQueryId()).isEqualTo("cb-1");
+            assertThat(answer.getText()).isNull();
+        });
+    }
+
+    @DisplayName("a handler's own answer to an inline tap claims it: the tap is answered once")
+    @Test
+    void anInlineTapsOwnAnswerClaimsIt() throws Exception {
+        UpdateHandler taps = handlerReturning(Update::hasCallbackQuery,
+            update -> Mono.just(AnswerCallbackQuery.builder().callbackQueryId(update.getCallbackQuery().getId()).text("ok").build()));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        assertThat(tapAnswers()).singleElement().satisfies(answer -> assertThat(answer.getText()).isEqualTo("ok"));
+    }
+
+    @DisplayName("an inline tap whose handler fails is still answered, so its spinner stops")
+    @Test
+    void aFailedInlineTapIsStillAnswered() throws Exception {
+        UpdateHandler taps = handlerReturning(Update::hasCallbackQuery, update -> Mono.error(new IllegalStateException("boom")));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(taps), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineTapUpdate(1, "inline-1", "x"))))
+            .expectError()
+            .verify();
+
+        assertThat(tapAnswers()).singleElement().satisfies(answer -> assertThat(answer.getCallbackQueryId()).isEqualTo("cb-1"));
+    }
+
+    @DisplayName("an inline query from a refused sender is dropped with no reply")
+    @Test
+    void aRefusedInlineQueryIsDropped() throws Exception {
+        var handled = new ArrayList<Update>();
+        var inline = recording(Update::hasInlineQuery, handled, "answered", true);
+
+        StepVerifier.create(handlerWith(DENY, List.of(inline), List.of()).handleFree(Fixtures.wrap(Fixtures.inlineQueryUpdate(1, "milk"))))
+            .verifyComplete();
+        assertThat(handled).isEmpty();
     }
 
     @DisplayName("a typed answer that does not convert to its parameter's type is asked again with a hint")
