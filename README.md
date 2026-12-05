@@ -202,10 +202,6 @@ answer — typed, tapped or carried by the command itself — is dropped and the
 saying to choose one of the options. An enum parameter accepts any answer that converts to one of its
 constants and asks again otherwise.
 
-Any parameter asks again, saying to enter a valid value (label `param.invalid`), when an answer does not
-convert to its type: `abc` for a `Long`, a date that does not parse. The same renderer prompts again, so a
-date picker or a yes/no keyboard is shown anew.
-
 A provider is called when the parameter is asked for and, with `onlyOptions`, on every later step of the
 conversation, so keep it cheap; if its options change, an answer no longer among them is asked again. A
 provider that returns no options leaves an `onlyOptions` parameter unanswerable with the default renderer:
@@ -214,6 +210,11 @@ say why. Setting both `options` and `optionsProvider`, `onlyOptions` with no opt
 with no bean fails startup. Rejecting an answer also drops every answer after it, literals included, so
 with `{size}&go` the command no longer matches once the size is asked again: put literals first
 (`size&{size}`).
+
+Any other answer that does not convert to its parameter's type (`abc` for a `Long`, a date that does not
+parse) is asked again too, saying to enter a valid value (label `param.invalid`). The same renderer prompts
+again, so a date picker or a yes/no keyboard is shown anew. A button whose value does not convert is the bot's
+own mistake, so it is also logged as a warning.
 
 ### The conversation: `CommandContext`
 

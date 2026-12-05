@@ -220,21 +220,39 @@ public class CommandsDispatcher {
                 if (!accepted) {
                     return Mono.just(new RejectedAnswer(index, parameter, true));
                 }
-                return converts(answer, parameter) ? Mono.empty() : Mono.just(new RejectedAnswer(index, parameter, false));
+                return converts(answer, parameter, context) ? Mono.empty()
+                    : Mono.just(new RejectedAnswer(index, parameter, false));
             });
     }
 
-    /** Whether the answer converts as {@link #getArgument} converts it; an empty answer or the null marker is missing, not invalid. */
-    private boolean converts(String answer, ParameterDescriptor parameter) {
+    /**
+     * Whether the answer converts as {@link #getArgument} converts it. An empty answer and the null marker are left to
+     * the invocation, as before. A tapped answer that does not convert is the bot's own button value, so it is a
+     * warning; a typed one is the person's typo.
+     */
+    private boolean converts(String answer, ParameterDescriptor parameter, CommandContext context) {
         if (answer.isEmpty() || CommandConstants.NULL_ANSWER.equals(answer)) {
             return true;
         }
         try {
             mapper.convertValue(answer, parameter.getParameterType());
             return true;
-        } catch (IllegalArgumentException ex) {
+        } catch (RuntimeException ex) {
+            if (tapped(context)) {
+                log.warn("Command '{}': the tapped answer '{}' for '{}' does not convert to {}, so it is asked again",
+                    commandId, answer, parameter.getName(), parameter.getParameterType().getName(), ex);
+            } else {
+                log.debug("Command '{}': the answer '{}' for '{}' does not convert to {}",
+                    commandId, answer, parameter.getName(), parameter.getParameterType().getName(), ex);
+            }
             return false;
         }
+    }
+
+    /** Whether the update that brought the latest answers is a button tap. */
+    private static boolean tapped(CommandContext context) {
+        var update = context.getCurrentUpdate().orElse(context.getCommandUpdate());
+        return update != null && update.getUpdate().getCallbackQuery() != null;
     }
 
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {

@@ -331,6 +331,30 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("a tapped answer that does not convert is a warning with its cause: the button's value is the bot's own")
+    @Test
+    void aTappedAnswerThatDoesNotConvertIsAWarning(CapturedOutput output) {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?qty")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "abc")));
+
+        texts(handler(ALLOW).handleUpdates(updates)).collectList().block();
+
+        assertThat(output).contains("WARN").contains("not a valid `java.lang.Long` value");
+    }
+
+    @DisplayName("a typed answer that does not convert is the person's typo, not a warning")
+    @Test
+    void aTypedAnswerThatDoesNotConvertIsNoWarning(CapturedOutput output) {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?qty")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "abc")));
+
+        texts(handler(ALLOW).handleUpdates(updates)).collectList().block();
+
+        assertThat(output).doesNotContain("not a valid `java.lang.Long` value");
+    }
+
     @DisplayName("an answer in the opening command that does not convert is asked again")
     @Test
     void anOpeningAnswerThatDoesNotConvertIsAskedAgain() {

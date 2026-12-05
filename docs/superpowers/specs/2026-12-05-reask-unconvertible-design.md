@@ -21,8 +21,11 @@ the parameter asked again with a hint, the way #44 handles an answer outside the
   - ru: "Пожалуйста, введите корректное значение для поля '{0}'."
 - The prompt is the parameter's own renderer, so a date picker or yes/no keyboard is shown again.
 - The rejected answer is not echoed: the user sees their message just above, and it may be long.
-- An empty answer and the null marker are never conversion failures: the invocation treats them as missing and
-  asks with `param.missing`, as today. It applies to
+- A tapped answer that does not convert is the bot's own button value (a misconfigured parameter), so it is logged
+  at WARN with the cause; a typed one at DEBUG. Any runtime exception of the conversion counts as not converting
+  (a custom deserializer may throw one Jackson does not wrap).
+- An empty answer and the null marker are not checked: the invocation handles them as before (the null marker,
+  and an empty answer to a number, boolean or date, is a missing answer asked with `param.missing`). It applies to
   `@Parameter`s of commands and of `@OnCallback` handlers alike (an action's components are not `@Parameter`s).
 
 ## Not done
