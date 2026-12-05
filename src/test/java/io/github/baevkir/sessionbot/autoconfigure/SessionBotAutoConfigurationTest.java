@@ -3,10 +3,10 @@ package io.github.baevkir.sessionbot.autoconfigure;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.FileDownloader;
-import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.TemporaryMessages;
 import io.github.baevkir.sessionbot.MessageSender;
-import io.github.baevkir.sessionbot.internal.EphemeralTimers;
-import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
+import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
+import io.github.baevkir.sessionbot.internal.TimedTemporaryMessages;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
@@ -211,21 +211,21 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
-    void registersEphemeralMessages() {
+    void registersTemporaryMessages() {
         activeRunner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context).hasSingleBean(EphemeralMessages.class);
-            assertThat(context.getBean(EphemeralMessages.class)).isInstanceOf(TimedEphemeralMessages.class);
-            assertThat(context).hasSingleBean(EphemeralTimers.class);
+            assertThat(context).hasSingleBean(TemporaryMessages.class);
+            assertThat(context.getBean(TemporaryMessages.class)).isInstanceOf(TimedTemporaryMessages.class);
+            assertThat(context).hasSingleBean(TemporaryMessageTimers.class);
         });
     }
 
     @Test
-    void anEphemeralMessagesOfTheAppWins() {
-        EphemeralMessages appEphemeral = Mockito.mock(EphemeralMessages.class);
-        activeRunner.withBean(EphemeralMessages.class, () -> appEphemeral).run(context -> {
+    void aTemporaryMessagesOfTheAppWins() {
+        TemporaryMessages appTemporary = Mockito.mock(TemporaryMessages.class);
+        activeRunner.withBean(TemporaryMessages.class, () -> appTemporary).run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(EphemeralMessages.class)).isSameAs(appEphemeral);
+            assertThat(context.getBean(TemporaryMessages.class)).isSameAs(appTemporary);
         });
     }
 

@@ -38,7 +38,7 @@ class ButtonTest {
     }
 
     @Test
-    void closeIsTheEphemeralCloseButton() {
+    void closeIsTheTemporaryMessagesCloseButton() {
         assertThat(Button.close().callbackData()).contains("sessionbot:close");
         assertThat(Button.close().label()).isEqualTo("{button.close}");
     }

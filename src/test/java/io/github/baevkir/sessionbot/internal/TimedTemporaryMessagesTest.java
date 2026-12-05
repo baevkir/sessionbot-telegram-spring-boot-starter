@@ -1,6 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
-import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.TemporaryMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
@@ -37,7 +37,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class TimedEphemeralMessagesTest {
+class TimedTemporaryMessagesTest {
 
     private static final Duration TTL = Duration.ofSeconds(5);
 
@@ -46,8 +46,8 @@ class TimedEphemeralMessagesTest {
 
     private MessageSender sender;
     private VirtualTimeScheduler scheduler;
-    private EphemeralTimers timers;
-    private EphemeralMessages ephemeral;
+    private TemporaryMessageTimers timers;
+    private TemporaryMessages temporaryMessages;
 
     @BeforeEach
     void setUp() {
@@ -55,14 +55,14 @@ class TimedEphemeralMessagesTest {
         when(sender.send(any())).thenReturn(Mono.just(sent));
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
         scheduler = VirtualTimeScheduler.create();
-        timers = new EphemeralTimers(sender, scheduler);
-        ephemeral = new TimedEphemeralMessages(sender, timers, Fixtures.labels(Locale.forLanguageTag("uk")));
+        timers = new TemporaryMessageTimers(sender, scheduler);
+        temporaryMessages = new TimedTemporaryMessages(sender, timers, Fixtures.labels(Locale.forLanguageTag("uk")));
     }
 
     @DisplayName("send emits the message and deletes it after the TTL, not before")
     @Test
     void sendEmitsTheMessageAndDeletesItAfterTheTtl() {
-        StepVerifier.create(ephemeral.send(text(), TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(temporaryMessages.send(text(), TTL)).expectNext(sent).verifyComplete();
 
         scheduler.advanceTimeBy(Duration.ofSeconds(4));
         verify(sender, never()).delete(anyString(), anyInt());
@@ -75,7 +75,7 @@ class TimedEphemeralMessagesTest {
     void aFailedSendSchedulesNothing() {
         when(sender.send(any())).thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
 
-        StepVerifier.create(ephemeral.send(text(), TTL)).expectError(TelegramCallException.class).verify();
+        StepVerifier.create(temporaryMessages.send(text(), TTL)).expectError(TelegramCallException.class).verify();
 
         assertThat(timers.pendingCount()).isZero();
     }
@@ -86,8 +86,8 @@ class TimedEphemeralMessagesTest {
         PublisherProbe<Message> probe = PublisherProbe.of(Mono.just(sent));
         when(sender.send(any())).thenReturn(probe.mono());
 
-        ephemeral.send(text(), TTL);
-        ephemeral.sendClosable(text(), TTL);
+        temporaryMessages.send(text(), TTL);
+        temporaryMessages.sendClosable(text(), TTL);
 
         probe.assertWasNotSubscribed();
     }
@@ -96,8 +96,8 @@ class TimedEphemeralMessagesTest {
     @Test
     void aTtlThatIsNotPositiveIsRejected() {
         for (Duration ttl : Arrays.asList(null, Duration.ZERO, Duration.ofSeconds(-1))) {
-            assertThatThrownBy(() -> ephemeral.send(text(), ttl)).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> ephemeral.sendClosable(text(), ttl)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> temporaryMessages.send(text(), ttl)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> temporaryMessages.sendClosable(text(), ttl)).isInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -107,7 +107,7 @@ class TimedEphemeralMessagesTest {
         var message = text();
         message.setReplyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(buttonA)).build());
 
-        StepVerifier.create(ephemeral.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
 
         var rows = keyboardSent().getKeyboard();
         assertThat(rows).hasSize(2);
@@ -121,9 +121,9 @@ class TimedEphemeralMessagesTest {
     @DisplayName("sendClosable gives a message without a keyboard only the close row")
     @Test
     void sendClosableWithoutMarkupGetsOnlyTheCloseRow() {
-        StepVerifier.create(ephemeral.sendClosable(text(), TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(temporaryMessages.sendClosable(text(), TTL)).expectNext(sent).verifyComplete();
 
-        assertThat(keyboardSent().getKeyboard()).containsExactly(ephemeral.closeRow());
+        assertThat(keyboardSent().getKeyboard()).containsExactly(temporaryMessages.closeRow());
     }
 
     @DisplayName("sendClosable twice on the same message adds one close row")
@@ -131,12 +131,12 @@ class TimedEphemeralMessagesTest {
     void sendClosableTwiceAddsOneCloseRow() {
         var message = text();
 
-        StepVerifier.create(ephemeral.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
-        StepVerifier.create(ephemeral.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
+        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectNext(sent).verifyComplete();
 
         long closeButtons = message.getReplyMarkup() instanceof InlineKeyboardMarkup keyboard
             ? keyboard.getKeyboard().stream().flatMap(List::stream)
-                .filter(button -> EphemeralTimers.CLOSE_DATA.equals(button.getCallbackData())).count()
+                .filter(button -> TemporaryMessageTimers.CLOSE_DATA.equals(button.getCallbackData())).count()
             : 0;
         assertThat(closeButtons).isEqualTo(1);
     }
@@ -148,7 +148,7 @@ class TimedEphemeralMessagesTest {
         message.setReplyMarkup(ReplyKeyboardMarkup.builder()
             .keyboardRow(new KeyboardRow(List.of(new KeyboardButton("x")))).build());
 
-        StepVerifier.create(ephemeral.sendClosable(message, TTL)).expectError(IllegalArgumentException.class).verify();
+        StepVerifier.create(temporaryMessages.sendClosable(message, TTL)).expectError(IllegalArgumentException.class).verify();
 
         verify(sender, never()).send(any());
     }
@@ -156,9 +156,9 @@ class TimedEphemeralMessagesTest {
     @DisplayName("the close row is one button with the bot-wide caption and the reserved callback data")
     @Test
     void closeRowUsesTheBotWideCaption() {
-        assertThat(ephemeral.closeRow()).singleElement().satisfies(close -> {
+        assertThat(temporaryMessages.closeRow()).singleElement().satisfies(close -> {
             assertThat(close.getText()).isEqualTo("Закрити");
-            assertThat(close.getCallbackData()).isEqualTo(EphemeralTimers.CLOSE_DATA);
+            assertThat(close.getCallbackData()).isEqualTo(TemporaryMessageTimers.CLOSE_DATA);
         });
     }
 

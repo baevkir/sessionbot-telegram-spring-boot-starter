@@ -2,6 +2,12 @@
 
 ## 0.6.0 — unreleased
 
+### Changed
+
+- **Breaking:** `EphemeralMessages` is now `TemporaryMessages` (bean `temporaryMessages`), so it is not confused
+  with Telegram's ephemeral messages, which only one member of a group sees (#91). Rename the type where you inject
+  or override it. Behaviour, the close button and the buttons already in chats are unchanged.
+
 ## 0.5.0 — 2026-12-05
 
 ### Changed

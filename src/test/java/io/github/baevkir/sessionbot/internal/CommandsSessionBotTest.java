@@ -148,7 +148,7 @@ class CommandsSessionBotTest {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         var updateHandler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(slow),
             List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
-            new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new TemporaryMessageTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()), List.of(inline), List.of());
         var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler,
             new SinkInboundUpdateBus(Duration.ofMinutes(30)), 256);
@@ -184,7 +184,7 @@ class CommandsSessionBotTest {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         var updateHandler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(),
             List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
-            new EphemeralTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
+            new TemporaryMessageTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()), List.of(inline), List.of());
         var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
 

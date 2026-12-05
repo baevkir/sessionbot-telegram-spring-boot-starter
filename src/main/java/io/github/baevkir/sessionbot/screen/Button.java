@@ -1,7 +1,7 @@
 package io.github.baevkir.sessionbot.screen;
 
 import io.github.baevkir.sessionbot.internal.ActionType;
-import io.github.baevkir.sessionbot.internal.EphemeralTimers;
+import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -48,9 +48,9 @@ public final class Button {
         return new Button(label, null, Objects.requireNonNull(url, "url"), null, null);
     }
 
-    /** The close button of {@code EphemeralMessages}: a tap deletes the message it sits on. */
+    /** The close button of {@code TemporaryMessages}: a tap deletes the message it sits on. */
     public static Button close() {
-        return new Button(CLOSE_LABEL, EphemeralTimers.CLOSE_DATA, null, null, null);
+        return new Button(CLOSE_LABEL, TemporaryMessageTimers.CLOSE_DATA, null, null, null);
     }
 
     /** A telegrambots button kept as is, for kinds this class has no factory for; labelled by its text. */

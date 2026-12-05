@@ -18,7 +18,7 @@ import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.GetUpdatesFactory;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
 import io.github.baevkir.sessionbot.MessageExecutor;
-import io.github.baevkir.sessionbot.EphemeralMessages;
+import io.github.baevkir.sessionbot.TemporaryMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.internal.SinkInboundUpdateBus;
@@ -38,9 +38,9 @@ import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.internal.ErrorHandlerFactory;
-import io.github.baevkir.sessionbot.internal.EphemeralTimers;
+import io.github.baevkir.sessionbot.internal.TemporaryMessageTimers;
 import io.github.baevkir.sessionbot.internal.ExecutorMessageSender;
-import io.github.baevkir.sessionbot.internal.TimedEphemeralMessages;
+import io.github.baevkir.sessionbot.internal.TimedTemporaryMessages;
 import io.github.baevkir.sessionbot.guard.GuardDeniedHandler;
 import io.github.baevkir.sessionbot.internal.HelpGuardDeniedHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
@@ -116,15 +116,15 @@ public class SessionBotAutoConfiguration {
     }
 
     @Bean
-    public EphemeralTimers ephemeralTimers(MessageSender messageSender) {
-        return new EphemeralTimers(messageSender, Schedulers.parallel());
+    public TemporaryMessageTimers temporaryMessageTimers(MessageSender messageSender) {
+        return new TemporaryMessageTimers(messageSender, Schedulers.parallel());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public EphemeralMessages ephemeralMessages(MessageSender messageSender, EphemeralTimers ephemeralTimers,
+    public TemporaryMessages temporaryMessages(MessageSender messageSender, TemporaryMessageTimers temporaryMessageTimers,
                                                BotLabels botLabels) {
-        return new TimedEphemeralMessages(messageSender, ephemeralTimers, botLabels);
+        return new TimedTemporaryMessages(messageSender, temporaryMessageTimers, botLabels);
     }
 
     @Bean
@@ -159,7 +159,7 @@ public class SessionBotAutoConfiguration {
             GuardDeniedHandler guardDeniedHandler,
             ObjectProvider<ReplyHandler> replyHandlers,
             ObjectProvider<TextRouter> textRouters,
-            EphemeralTimers ephemeralTimers,
+            TemporaryMessageTimers temporaryMessageTimers,
             ObjectProvider<UpdateHandler> updateHandlers,
             ObjectProvider<BotMembershipHandler> membershipHandlers) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
@@ -172,7 +172,7 @@ public class SessionBotAutoConfiguration {
             properties.getBotUsername(),
             replyHandlers.orderedStream().toList(),
             textRouters.orderedStream().toList(),
-            ephemeralTimers,
+            temporaryMessageTimers,
             new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()),
             updateHandlers.orderedStream().toList(),
             membershipHandlers.orderedStream().toList());
