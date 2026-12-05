@@ -208,9 +208,10 @@ public class SessionBotAutoConfiguration {
         return new CommandsFactory(helpCommand, helpCommand.getBotCommands());
     }
 
+    /** The registry is looked up when a screen is rendered, so a command may take a {@code ScreenSender}. */
     @Bean
-    public ScreenRenderer screenRenderer(BotLabels botLabels, CommandsFactory commandsFactory) {
-        return new ScreenRenderer(botLabels, commandsFactory::handlesAction);
+    public ScreenRenderer sessionbotScreenRenderer(BotLabels botLabels, ObjectProvider<CommandsFactory> commandsFactory) {
+        return new ScreenRenderer(botLabels, actionType -> commandsFactory.getObject().handlesAction(actionType));
     }
 
     @Bean
@@ -221,7 +222,7 @@ public class SessionBotAutoConfiguration {
 
     /** Over the library's own screen sender, so an app's {@code ScreenSender} bean does not change how responses run. */
     @Bean
-    public ResponseExecutor responseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
+    public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
         return new ResponseExecutor(screenRenderer, new MessageScreenSender(messageSender, screenRenderer), messageSender,
             botLabels);
     }

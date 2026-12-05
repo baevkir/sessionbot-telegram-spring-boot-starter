@@ -26,6 +26,12 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.annotation.BotCommand;
+import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.text.Text;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.test.StepVerifier;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.handler.Reply;
@@ -91,6 +97,18 @@ class SessionBotAutoConfigurationTest {
             assertThat(context).hasSingleBean(AuthInterceptor.class);
             assertThat(context.getBean(AuthInterceptor.class)).isSameAs(custom);
         });
+    }
+
+    @Test
+    void aCommandTakingTheScreenSenderStarts() {
+        activeRunner.withBean(ListsCommand.class).run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void anAppBeanNamedLikeAnInternalOneStarts() {
+        activeRunner.withBean("screenRenderer", Object.class, Object::new)
+            .withBean("responseExecutor", Object.class, Object::new)
+            .run(context -> assertThat(context).hasNotFailed());
     }
 
     @Test
@@ -226,5 +244,20 @@ class SessionBotAutoConfigurationTest {
         activeRunner.withPropertyValues("sessionbot.telegram.callback-answer-timeout=5s")
                 .run(context -> assertThat(context.getBean(SessionBotProperties.class).getCallbackAnswerTimeout())
                         .isEqualTo(Duration.ofSeconds(5)));
+    }
+
+    @BotCommand("lists")
+    public static class ListsCommand {
+
+        private final ScreenSender screens;
+
+        public ListsCommand(ScreenSender screens) {
+            this.screens = screens;
+        }
+
+        @CommandMethod
+        public Mono<Message> show(CommandContext context) {
+            return screens.onCard(context, Screen.of(Text.of("Lists")));
+        }
     }
 }

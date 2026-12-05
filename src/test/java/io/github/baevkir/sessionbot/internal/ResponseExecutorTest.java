@@ -9,7 +9,10 @@ import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import reactor.core.publisher.Mono;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ResponseExecutorTest {
 
     private static final String CHAT = String.valueOf(CHAT_ID);
@@ -102,6 +106,17 @@ class ResponseExecutorTest {
 
         verify(sender).delete(CHAT, 5);
         verify(sender).delete(CHAT, 6);
+    }
+
+    @Test
+    void aFailureThatIsNotTelegramsIsAWarning(CapturedOutput output) {
+        when(sender.send(any())).thenReturn(null);
+
+        StepVerifier.create(executor.execute(Response.send(screen).then(Response.delete(List.of(5))), tap()))
+            .verifyComplete();
+
+        assertThat(output).contains("WARN " + ResponseExecutor.class.getName());
+        verify(sender).delete(CHAT, 5);
     }
 
     @Test

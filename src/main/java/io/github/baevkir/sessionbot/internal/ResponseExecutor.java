@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
+import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.screen.Response;
 import lombok.extern.slf4j.Slf4j;
@@ -19,7 +20,7 @@ import java.util.function.Supplier;
 /**
  * Carries out a command's {@link Response}. Its screens are rendered before the first call, so a bad one sends
  * nothing. The answer to the tap is emitted first, among the command's results, so the tap's claim applies to it;
- * the steps then run in order and emit nothing. A step Telegram refuses is logged and the next one runs.
+ * the steps then run in order and emit nothing. A step that fails is logged and the next one runs.
  */
 @Slf4j
 public class ResponseExecutor {
@@ -109,9 +110,13 @@ public class ResponseExecutor {
             .onErrorResume(error -> failed(chatId, error));
     }
 
-    /** The default {@link MessageSender} logs each failure already, so this only adds a debug line. */
+    /** Telegram's refusal is logged by the default {@link MessageSender} already; anything else is a warning here. */
     private static Mono<Void> failed(String chatId, Throwable error) {
-        log.debug("A response step in chat {} failed", chatId, error);
+        if (error instanceof TelegramCallException) {
+            log.debug("A response step in chat {} failed", chatId, error);
+        } else {
+            log.warn("A response step in chat {} failed", chatId, error);
+        }
         return Mono.empty();
     }
 }

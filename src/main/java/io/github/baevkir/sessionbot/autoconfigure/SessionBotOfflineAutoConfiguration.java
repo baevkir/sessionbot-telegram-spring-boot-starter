@@ -113,7 +113,7 @@ public class SessionBotOfflineAutoConfiguration {
 
     /** Without a command registry there is no action to check a button against. */
     @Bean
-    public ScreenRenderer screenRenderer(BotLabels botLabels) {
+    public ScreenRenderer sessionbotScreenRenderer(BotLabels botLabels) {
         return new ScreenRenderer(botLabels, actionType -> true);
     }
 

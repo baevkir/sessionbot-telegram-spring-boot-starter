@@ -15,7 +15,8 @@ public interface ScreenSender {
 
     /**
      * Edits the card the context was opened from, else sends a new message, as {@code Response.onCard} does;
-     * emits the card, or the message sent in its place.
+     * emits the card as the context holds it (its id is right, its text and keyboard are the earlier ones), or
+     * the message sent in its place.
      */
     Mono<Message> onCard(CommandContext context, Screen screen);
 
