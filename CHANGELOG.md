@@ -32,6 +32,12 @@
   polling when the context stops, before any bean is destroyed. An app that declares its own
   application bean still registers the bot itself, and should do so once the context has started.
 
+### Fixed
+
+- **No deprecation warning for command bean names** (#65). `@BotCommand`'s `value` is declared the
+  `@Component` name with `@AliasFor`, so Spring 7 no longer warns at every start, and a command bean keeps
+  its name (the command id) once Spring drops convention-based names.
+
 ## 0.3.0 — 2026-12-04
 
 ### Added
