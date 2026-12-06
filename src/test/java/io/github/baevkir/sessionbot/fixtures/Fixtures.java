@@ -34,8 +34,12 @@ public final class Fixtures {
     }
 
     public static User user(String username) {
+        return user(7L, username);
+    }
+
+    public static User user(long id, String username) {
         return User.builder()
-            .id(7L)
+            .id(id)
             .userName(username)
             .firstName("Test")
             .isBot(false)
@@ -48,6 +52,23 @@ public final class Fixtures {
             .chat(Chat.builder().id(chatId).type("private").build())
             .from(user("tester"))
             .text(text)
+            .build();
+    }
+
+    /** A message the bot sent on behalf of a business account. */
+    public static Message businessMessage(long chatId, int messageId, String businessConnectionId) {
+        var message = message(chatId, messageId, "business");
+        message.setBusinessConnectionId(businessConnectionId);
+        return message;
+    }
+
+    /** A message only {@code receiver} sees in a group; Telegram's message id for it is unknown, so it has none. */
+    public static Message ephemeralMessage(long chatId, int ephemeralMessageId, User receiver) {
+        return Message.builder()
+            .chat(Chat.builder().id(chatId).type("supergroup").build())
+            .text("ephemeral")
+            .ephemeralMessageId(ephemeralMessageId)
+            .receiverUser(receiver)
             .build();
     }
 
