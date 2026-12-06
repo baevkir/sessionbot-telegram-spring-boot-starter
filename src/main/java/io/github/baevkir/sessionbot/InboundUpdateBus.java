@@ -13,7 +13,8 @@ import reactor.core.publisher.Flux;
  * dispatching a stream also completes or cancels it itself, well before any idle timeout, once a
  * private chat's conversation closes or errors; an implementation MUST treat that as the end of the current
  * stream for that chat and start a brand new {@link ChatUpdateStream} for it on that chat's next update.
- * A group's stream, which holds a conversation per member, ends only when the bus completes it.
+ * A group's stream, which holds a conversation per member, is not ended when one of them closes or fails: it ends
+ * when the bus completes it, at a failure outside any member's dispatch, or when its subscriber cancels.
  */
 public interface InboundUpdateBus {
 
