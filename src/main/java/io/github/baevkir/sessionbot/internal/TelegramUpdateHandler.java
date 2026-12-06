@@ -20,6 +20,7 @@ import io.github.baevkir.sessionbot.handler.TextRouter;
 import io.github.baevkir.sessionbot.handler.BotMembership;
 import io.github.baevkir.sessionbot.handler.BotMembershipHandler;
 import io.github.baevkir.sessionbot.handler.UpdateHandler;
+import io.github.baevkir.sessionbot.i18n.BotLabels;
 import lombok.extern.slf4j.Slf4j;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -41,11 +42,11 @@ import reactor.util.context.Context;
 import reactor.util.context.ContextView;
 
 import java.io.Serializable;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -53,9 +54,9 @@ import java.util.function.Supplier;
 
 /**
  * Per-chat fold/dispatch: folds a chat's {@link UpdateWrapper} stream into an evolving
- * {@link CommandContext} and dispatches the matched command, executing its emitted prompts inline
- * via {@link MessageExecutor} (so the {@code progress}-state {@code addQuestionMessage} coupling
- * sees the executed {@link Message}). Each context's results are collected, and the stream
+ * {@link CommandContext}, one per member in a group, and dispatches the matched command, executing its emitted
+ * prompts inline via {@link MessageExecutor} (so the {@code progress}-state {@code addQuestionMessage} coupling
+ * sees the executed {@link Message}). Each context's results are collected, and a private chat's stream
  * completes once a command reaches {@link ContextState#close} — so the per-chat resources are
  * released promptly instead of lingering. An update that names no chat goes to {@link #handleFree} instead.
  */
@@ -64,6 +65,9 @@ public class TelegramUpdateHandler {
 
     /** How long a tap may take before it is answered anyway, unless the auto-configuration says otherwise. */
     public static final Duration DEFAULT_CALLBACK_ANSWER_TIMEOUT = Duration.ofSeconds(3);
+
+    /** How long a group member's conversation outlives their last update, unless the auto-configuration says otherwise. */
+    public static final Duration DEFAULT_CHAT_IDLE_TTL = Duration.ofMinutes(30);
 
     /** Characters a routed command id may not carry, since they would change what its typed text means. */
     private static final String RESERVED_IN_COMMAND = CommandConstants.COMMAND_START + CommandConstants.ADDRESSEE_SEPARATOR
@@ -86,6 +90,9 @@ public class TelegramUpdateHandler {
     private final List<TextRouter> textRouters;
     private final List<UpdateHandler> updateHandlers;
     private final List<BotMembershipHandler> membershipHandlers;
+    private final BotLabels labels;
+    private final Duration chatIdleTtl;
+    private final Clock clock;
 
     public TelegramUpdateHandler(
         CommandsFactory commandsFactory,
@@ -227,6 +234,36 @@ public class TelegramUpdateHandler {
         List<UpdateHandler> updateHandlers,
         List<BotMembershipHandler> membershipHandlers
     ) {
+        this(commandsFactory, authInterceptor, messageExecutor, documentHandlers, contactHandlers, textHandlers,
+            photoHandlers, permitCommands, guardDeniedHandler, botUsername, replyHandlers, textRouters, deletionTimers,
+            callbackAnswers, updateHandlers, membershipHandlers, null, DEFAULT_CHAT_IDLE_TTL, Clock.systemUTC());
+    }
+
+    /**
+     * {@code labels} word the answers to taps in a group, {@code null} meaning {@code /help}'s; {@code chatIdleTtl} is
+     * how long a group member's conversation outlives their last update.
+     */
+    public TelegramUpdateHandler(
+        CommandsFactory commandsFactory,
+        AuthInterceptor authInterceptor,
+        MessageExecutor messageExecutor,
+        List<DocumentHandler> documentHandlers,
+        List<ContactHandler> contactHandlers,
+        List<TextHandler> textHandlers,
+        List<PhotoHandler> photoHandlers,
+        List<String> permitCommands,
+        GuardDeniedHandler guardDeniedHandler,
+        String botUsername,
+        List<ReplyHandler> replyHandlers,
+        List<TextRouter> textRouters,
+        DeletionTimers deletionTimers,
+        CallbackAnswers callbackAnswers,
+        List<UpdateHandler> updateHandlers,
+        List<BotMembershipHandler> membershipHandlers,
+        BotLabels labels,
+        Duration chatIdleTtl,
+        Clock clock
+    ) {
         this.commandsFactory = commandsFactory;
         this.authInterceptor = authInterceptor;
         this.messageExecutor = messageExecutor;
@@ -243,40 +280,26 @@ public class TelegramUpdateHandler {
         this.callbackAnswers = Objects.requireNonNull(callbackAnswers, "callbackAnswers");
         this.updateHandlers = updateHandlers == null ? List.of() : List.copyOf(updateHandlers);
         this.membershipHandlers = membershipHandlers == null ? List.of() : List.copyOf(membershipHandlers);
+        this.labels = labels;
+        this.chatIdleTtl = Objects.requireNonNull(chatIdleTtl, "chatIdleTtl");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     public Flux<PartialBotApiMethod<?>> handleUpdates(Flux<UpdateWrapper> updates) {
         Assert.notNull(updates, "Updates is null.");
         return Flux.defer(() -> {
-            // What the chat's next update folds into. It is read when that update's turn comes, after
+            // What each member's next update folds into. It is read when that update's turn comes, after
             // the previous dispatch ended, because a routed text replaces it with its command.
-            var conversation = new AtomicReference<>(ConversationState.empty());
+            var conversations = new ChatConversations(clock, chatIdleTtl);
             return updates
                 .filter(this::addressedToThisBot)
                 // a tap's deadline counts from its arrival, while it waits for its turn; the prefetch lets
                 // updates arrive here ahead of their turn, which is still taken strictly one at a time
                 .map(callbackAnswers::arrived)
-                .concatMap(pending -> Mono.defer(() -> {
-                    var update = pending.update();
-                    if (isCloseTap(update)) {
-                        // the close button deletes its message and leaves the chat's conversation as it was
-                        return closeTapped(update).thenReturn(new DispatchOutcome(conversation.get(), List.of()));
-                    }
-                    if (!update.getUpdate().hasMessage() && !update.getUpdate().hasCallbackQuery()) {
-                        // an edit, a reaction, a membership change, …: handled in turn, never part of the conversation
-                        return dispatchOther(update)
-                            .collectList()
-                            .map(results -> new DispatchOutcome(conversation.get(), results));
-                    }
-                    var context = fold(conversation.get(), update);
-                    conversation.set(context);
-                    return dispatch(context, conversation::set)
-                        .collectList()
-                        .map(results -> new DispatchOutcome(conversation.get(), results));
-                })
+                .concatMap(pending -> Mono.defer(() -> handle(pending.update(), conversations))
                     .doFinally(signal -> pending.settle())
                     .contextWrite(Context.of(CallbackAnswers.Pending.class, pending)), Queues.XS_BUFFER_SIZE)
-                .takeUntil(outcome -> ContextState.close.equals(outcome.context().getState()))
+                .takeUntil(DispatchOutcome::endsStream)
                 .concatMapIterable(DispatchOutcome::results);
         });
     }
@@ -314,6 +337,34 @@ public class TelegramUpdateHandler {
             return true;
         }
         return updateHandlers.stream().anyMatch(handler -> supports(handler, update));
+    }
+
+    private Mono<DispatchOutcome> handle(UpdateWrapper update, ChatConversations conversations) {
+        if (isCloseTap(update)) {
+            // the close button deletes its message and leaves the conversations as they were
+            return closeTapped(update).thenReturn(new DispatchOutcome(false, List.of()));
+        }
+        if (!update.getUpdate().hasMessage() && !update.getUpdate().hasCallbackQuery()) {
+            // an edit, a reaction, a membership change, …: handled in turn, never part of a conversation
+            return dispatchOther(update)
+                .collectList()
+                .map(results -> new DispatchOutcome(false, results));
+        }
+        var group = GroupChats.isGroup(update.getChatType());
+        // a group's conversations are its members'; any other chat has one, whoever sends
+        var member = group ? update.getFrom() : null;
+        var context = fold(conversations.of(member), update);
+        conversations.put(member, context);
+        return dispatch(context, continued -> conversations.put(member, continued))
+            .collectList()
+            .map(results -> {
+                var closed = ContextState.close.equals(conversations.of(member).getState());
+                if (group && closed) {
+                    conversations.remove(member);
+                }
+                // a group's stream outlives its conversations: ending it would drop other members' queued updates
+                return new DispatchOutcome(!group && closed, results);
+            });
     }
 
     private ConversationState fold(ConversationState context, UpdateWrapper update) {
@@ -708,11 +759,9 @@ public class TelegramUpdateHandler {
     }
 
     /**
-     * The conversation the chat's next update folds into, paired with the results its dispatch produced.
-     * Carrying it lets the pipeline complete after the outcome whose command reached {@link ContextState#close},
-     * while still emitting all of that context's results (including cleanup messages) first. A routed text
-     * carries its command only while that command waits for input.
+     * The results an update's dispatch produced, and whether the chat's stream ends after them: a private chat's
+     * does once its conversation closed, after all of that conversation's results (its clean-up included).
      */
-    private record DispatchOutcome(ConversationState context, List<PartialBotApiMethod<?>> results) {
+    private record DispatchOutcome(boolean endsStream, List<PartialBotApiMethod<?>> results) {
     }
 }

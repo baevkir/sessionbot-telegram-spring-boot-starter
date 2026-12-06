@@ -32,6 +32,10 @@ public class HelpCommand implements RegisteredCommand {
         return botCommands;
     }
 
+    public BotLabels getLabels() {
+        return labels;
+    }
+
     @Override
     public String getCommandIdentifier() {
         return "help";
