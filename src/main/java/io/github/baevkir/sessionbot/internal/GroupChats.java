@@ -2,16 +2,21 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import lombok.extern.slf4j.Slf4j;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.ReplyParameters;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
 /** What a group chat's updates say about whom they are meant for. */
+@Slf4j
 final class GroupChats {
 
     private GroupChats() {
@@ -84,6 +89,19 @@ final class GroupChats {
                 .allowSendingWithoutReply(true)
                 .build()));
         }
+    }
+
+    /** The deletes of the conversation's prompts; a prompt whose ref Telegram's data cannot make is left in place. */
+    static List<BotApiMethod<Boolean>> promptDeletes(ConversationState conversation) {
+        var deletes = new ArrayList<BotApiMethod<Boolean>>();
+        for (var question : conversation.getQuestionMessages()) {
+            try {
+                MessageRef.of(question).delete().ifPresent(deletes::add);
+            } catch (IllegalArgumentException refused) {
+                log.warn("A prompt of the conversation in chat {} is left in place", conversation.getChatId(), refused);
+            }
+        }
+        return deletes;
     }
 
     /** The tapped message's ref; empty when it has none, or one Telegram's data cannot make. */

@@ -287,7 +287,17 @@ public class TelegramUpdateHandler {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
+    /** A failed dispatch ends the chat's stream with its error. */
     public Flux<PartialBotApiMethod<?>> handleUpdates(Flux<UpdateWrapper> updates) {
+        return handleUpdates(updates, Flux::error);
+    }
+
+    /**
+     * In a group, a member's failed dispatch ends only that member's conversation, and {@code memberFailed} answers
+     * it; anywhere else it ends the chat's stream with its error.
+     */
+    public Flux<PartialBotApiMethod<?>> handleUpdates(
+        Flux<UpdateWrapper> updates, Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
         Assert.notNull(updates, "Updates is null.");
         return Flux.defer(() -> {
             // What each member's next update folds into. It is read when that update's turn comes, after
@@ -298,11 +308,12 @@ public class TelegramUpdateHandler {
                 // a tap's deadline counts from its arrival, while it waits for its turn; the prefetch lets
                 // updates arrive here ahead of their turn, which is still taken strictly one at a time
                 .map(callbackAnswers::arrived)
-                .concatMap(pending -> Mono.defer(() -> handle(pending.update(), conversations))
+                .concatMap(pending -> Mono.defer(() -> handle(pending.update(), conversations, memberFailed))
                     .doFinally(signal -> pending.settle())
                     .contextWrite(Context.of(CallbackAnswers.Pending.class, pending)), Queues.XS_BUFFER_SIZE)
                 .takeUntil(DispatchOutcome::endsStream)
-                .concatMapIterable(DispatchOutcome::results);
+                .concatMapIterable(DispatchOutcome::results)
+                .concatWith(Flux.defer(() -> abandoned(conversations)));
         });
     }
 
@@ -344,7 +355,9 @@ public class TelegramUpdateHandler {
         return updateHandlers.stream().anyMatch(handler -> supports(handler, update));
     }
 
-    private Mono<DispatchOutcome> handle(UpdateWrapper update, ChatConversations conversations) {
+    private Mono<DispatchOutcome> handle(
+        UpdateWrapper update, ChatConversations conversations,
+        Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
         if (isCloseTap(update)) {
             // the close button deletes its message and leaves the conversations as they were
             return closeTapped(update).thenReturn(new DispatchOutcome(false, List.of()));
@@ -356,14 +369,24 @@ public class TelegramUpdateHandler {
                 .map(results -> new DispatchOutcome(false, results));
         }
         if (!GroupChats.isGroup(update.getChatType())) {
-            // any chat but a group has one conversation, whoever sends
-            return converse(null, folded(update, null, conversations), conversations, false);
+            // any chat but a group has one conversation, whoever sends: its close ends the chat's stream
+            var context = folded(update, null, conversations);
+            return dispatch(context, continued -> conversations.put(null, continued))
+                .collectList()
+                .map(results -> new DispatchOutcome(ContextState.close.equals(conversations.of(null).getState()),
+                    results));
         }
+        // a member idle past the TTL has lost their conversation by the time the chat's next update comes
+        conversations.expire().forEach(this::deletePrompts);
         var member = update.getFrom();
         return switch (GroupChats.route(update, conversations, botUsername, commandsFactory::knows)) {
-            case OPEN, CONTINUE -> converse(member, folded(update, member, conversations), conversations, true);
+            case OPEN -> {
+                replaceOpen(member, conversations);
+                yield converse(member, folded(update, member, conversations), conversations, memberFailed);
+            }
+            case CONTINUE -> converse(member, folded(update, member, conversations), conversations, memberFailed);
             // a reply to a message of the bot that asked nothing: the member's own conversation stays as it was
-            case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, true);
+            case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, memberFailed);
             case NOT_YOURS -> refusedTap(update, labels()::notYours);
             case STALE -> refusedTap(update, labels()::staleAction);
             case IGNORE -> {
@@ -384,19 +407,63 @@ public class TelegramUpdateHandler {
         return context;
     }
 
-    /** Dispatches the member's context: a group drops a closed conversation, a private chat ends its stream. */
-    private Mono<DispatchOutcome> converse(User member, ConversationState context, ChatConversations conversations,
-                                           boolean group) {
-        return dispatch(context, continued -> conversations.put(member, continued))
+    /**
+     * Dispatches a group member's context. A conversation that ends loses its prompts, and a failure ends only the
+     * member's conversation; the stream goes on, since ending it would drop other members' queued updates.
+     */
+    private Mono<DispatchOutcome> converse(
+        User member, ConversationState context, ChatConversations conversations,
+        Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
+        return dispatch(context, routed -> {
+                replaceOpen(member, conversations);
+                conversations.put(member, routed);
+            })
             .collectList()
             .map(results -> {
-                var closed = ContextState.close.equals(conversations.of(member).getState());
-                if (group && closed) {
-                    conversations.remove(member);
+                if (ContextState.close.equals(conversations.of(member).getState())) {
+                    end(member, conversations);
                 }
-                // a group's stream outlives its conversations: ending it would drop other members' queued updates
-                return new DispatchOutcome(!group && closed, results);
+                return new DispatchOutcome(false, results);
+            })
+            .onErrorResume(error -> {
+                log.warn("Dispatch for {} in chat {} failed", userName(context), context.getChatId(), error);
+                if (conversations.of(member) == context) {
+                    end(member, conversations);
+                }
+                return executed(memberFailed.apply(error))
+                    .collectList()
+                    .map(answers -> new DispatchOutcome(false, answers));
             });
+    }
+
+    /** The member's open conversation, about to be replaced by a new one, loses its prompts. */
+    private void replaceOpen(User member, ChatConversations conversations) {
+        var previous = conversations.of(member);
+        if (previous.isOpen()) {
+            deletePrompts(previous);
+        }
+    }
+
+    private void end(User member, ChatConversations conversations) {
+        deletePrompts(conversations.of(member));
+        conversations.remove(member);
+    }
+
+    /** Deletes a group conversation's prompts one by one, so a refused delete is only logged. */
+    private void deletePrompts(ConversationState conversation) {
+        GroupChats.promptDeletes(conversation).forEach(this::executeResult);
+    }
+
+    /** The prompts of the group conversations still open when the chat's stream ends. */
+    private Flux<PartialBotApiMethod<?>> abandoned(ChatConversations conversations) {
+        var open = conversations.open().stream().filter(ConversationState::inGroup).toList();
+        if (open.isEmpty()) {
+            return Flux.empty();
+        }
+        // the stream may end on the bus's timer thread, where no blocking call belongs
+        return Mono.fromRunnable(() -> open.forEach(this::deletePrompts))
+            .subscribeOn(Schedulers.boundedElastic())
+            .thenMany(Flux.empty());
     }
 
     /** Answers a group's tap that may not act, claiming the tap's answer. */

@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
@@ -23,13 +24,16 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
+import reactor.test.publisher.TestPublisher;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -292,13 +296,111 @@ class TelegramUpdateHandlerGroupTest {
         assertThat(prompt.getReplyParameters()).isNull();
     }
 
+    @Test
+    void aCompletedConversationDeletesOnlyItsPromptsOnce() throws Exception {
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+            wrap(groupReplyUpdate(2, 101, alice(), "book", 500)));
+
+        StepVerifier.create(handler().handleUpdates(updates)).thenConsumeWhile(sent -> true).verifyComplete();
+
+        assertThat(deletedIds()).containsExactly(500);
+    }
+
+    @Test
+    void aReplacedConversationLosesItsPrompts() {
+        var updates = TestPublisher.<UpdateWrapper>create();
+
+        StepVerifier.create(handler().handleUpdates(updates.flux()))
+            .then(() -> updates.next(
+                wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+                wrap(groupMessageUpdate(2, 101, bob(), "/order?buy")),
+                wrap(groupMessageUpdate(3, 102, alice(), "/order?qty"))))
+            .then(() -> assertThat(deletedIdsNow()).containsExactly(500))
+            .then(updates::complete)
+            .thenConsumeWhile(sent -> true)
+            .verifyComplete();
+    }
+
+    @Test
+    void aFailedDispatchEndsOnlyThatMembersConversation() throws Exception {
+        var alicesChecks = new AtomicInteger();
+        AuthInterceptor refusingAlicesAnswer = context -> Mono.just(
+            !(context.getUser().getId().equals(alice().getId()) && alicesChecks.incrementAndGet() == 2));
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+            wrap(groupMessageUpdate(2, 101, bob(), "/order?buy")),
+            wrap(groupReplyUpdate(3, 102, alice(), "book", 500)),
+            wrap(groupReplyUpdate(4, 103, bob(), "pen", 501)));
+        var failed = SendMessage.builder().chatId(Fixtures.GROUP_ID).text("failed").build();
+
+        StepVerifier.create(texts(handler(refusingAlicesAnswer, List.of(), List.of())
+                .handleUpdates(updates, error -> Mono.just(failed))))
+            .expectNextCount(2)
+            .expectNext("failed", "buy:pen")
+            .verifyComplete();
+        assertThat(deletedIds()).containsExactly(500, 501);
+    }
+
+    @Test
+    void anExpiredConversationLosesItsPromptsAtTheNextUpdate() throws Exception {
+        var updates = TestPublisher.<UpdateWrapper>create();
+
+        StepVerifier.create(texts(handler().handleUpdates(updates.flux())))
+            .then(() -> updates.next(wrap(groupMessageUpdate(1, 100, alice(), "/order?buy"))))
+            .expectNextMatches(text -> text.contains("product"))
+            .then(() -> clock.advance(Duration.ofMinutes(31)))
+            .then(() -> updates.next(wrap(groupMessageUpdate(2, 101, bob(), "/order?buy"))))
+            .expectNextMatches(text -> text.contains("product"))
+            .then(() -> updates.next(wrap(groupReplyUpdate(3, 102, alice(), "book", 500))))
+            .expectNextMatches(text -> !text.contains("buy:"))
+            .then(updates::complete)
+            .verifyComplete();
+
+        var calls = executed();
+        var aliceDeleted = calls.indexOf(calls.stream()
+            .filter(call -> call instanceof DeleteMessage delete && delete.getMessageId() == 500)
+            .findFirst().orElseThrow());
+        var bobAsked = calls.indexOf(sentMessages().get(1));
+        assertThat(aliceDeleted).isLessThan(bobAsked);
+    }
+
+    @Test
+    void theEndOfAGroupsStreamDeletesItsOpenPrompts() throws Exception {
+        StepVerifier.create(handler().handleUpdates(Flux.just(wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")))))
+            .thenConsumeWhile(sent -> true)
+            .verifyComplete();
+
+        assertThat(deletedIds()).containsExactly(500);
+    }
+
+    @Test
+    void aRefusedPromptDeleteAffectsNoOtherMember() throws Exception {
+        Mockito.when(telegramClient.execute(any(DeleteMessage.class)))
+            .thenThrow(new TelegramApiException("message can't be deleted"));
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+            wrap(groupMessageUpdate(2, 101, alice(), "/order?qty")),
+            wrap(groupMessageUpdate(3, 102, bob(), "/order?buy&pen")));
+
+        StepVerifier.create(texts(handler().handleUpdates(updates)))
+            .expectNextCount(2)
+            .expectNext("buy:pen")
+            .verifyComplete();
+    }
+
     private TelegramUpdateHandler handler() {
         return handler(List.of(), List.of());
     }
 
     private TelegramUpdateHandler handler(List<TextHandler> textHandlers, List<UpdateHandler> updateHandlers) {
+        return handler(ALLOW, textHandlers, updateHandlers);
+    }
+
+    private TelegramUpdateHandler handler(AuthInterceptor auth, List<TextHandler> textHandlers,
+                                          List<UpdateHandler> updateHandlers) {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
-        return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
+        return new TelegramUpdateHandler(commandsFactory, auth, executor,
             List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
@@ -310,6 +412,21 @@ class TelegramUpdateHandlerGroupTest {
         ArgumentCaptor<BotApiMethod<?>> calls = ArgumentCaptor.captor();
         verify(telegramClient, Mockito.atLeast(0)).execute(calls.capture());
         return calls.getAllValues();
+    }
+
+    private List<Integer> deletedIds() throws Exception {
+        return executed().stream()
+            .filter(DeleteMessage.class::isInstance)
+            .map(call -> ((DeleteMessage) call).getMessageId())
+            .toList();
+    }
+
+    private List<Integer> deletedIdsNow() {
+        try {
+            return deletedIds();
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private List<SendMessage> sentMessages() throws Exception {

@@ -107,8 +107,14 @@ public class DispatcherBotCommand implements RegisteredCommand {
         );
     }
 
-    /** The prompts, the user's own messages and the tapped messages, each once, in that order. */
+    /**
+     * The prompts, the user's own messages and the tapped messages, each once, in that order. None in a group, whose
+     * prompts the update handler deletes however the conversation ends.
+     */
     private static List<MessageRef> conversationMessages(ConversationState conversation) {
+        if (conversation.inGroup()) {
+            return List.of();
+        }
         var messages = new LinkedHashSet<MessageRef>();
         var chatId = conversation.getChatId();
         conversation.getQuestionMessages()
