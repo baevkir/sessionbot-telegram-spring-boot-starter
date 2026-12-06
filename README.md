@@ -328,7 +328,10 @@ return Response.deleteCard().then(Response.send(listsScreen.render(lists)));
 `ScreenSender` does the same from your own code, or when you need the message a screen ended up in:
 `onCard(context, screen)` emits the card or the message sent in its place, and `send(chatId, screen,
 viewer)` / `show(chatId, messageId, screen, viewer)` work outside a command (`viewer` picks the
-language). It works without a token too, sending nothing.
+language). `showOnCard(context, screen)` and `show(ref, screen, viewer)` do the same on a card of any
+kind (a chat, business, ephemeral or inline-mode message) and emit the `MessageRef` of where the screen
+ended up. A gone ephemeral card is sent anew to its receiver only; a gone inline-mode card fails, since
+it has no chat to send to. It works without a token too, sending nothing.
 
 ```java
 return screens.onCard(context, boardScreen.render(view))

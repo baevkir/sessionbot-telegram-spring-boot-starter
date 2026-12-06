@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.screen;
 
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.MessageRef;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
@@ -24,4 +25,22 @@ public interface ScreenSender {
 
     /** Edits the message, completing empty; when it is gone or cannot be edited, sends a new one and emits it. */
     Mono<Message> show(String chatId, int messageId, Screen screen, User viewer);
+
+    /**
+     * Edits the message, of any kind, and emits its ref; when it is gone or cannot be edited, sends a new one where
+     * it was (an ephemeral one to its receiver only) and emits that one's ref. An inline-mode message has nowhere to
+     * send to, so it fails. The default handles only a chat message without a business connection.
+     */
+    default Mono<MessageRef> show(MessageRef card, Screen screen, User viewer) {
+        if (card instanceof MessageRef.Chat chat && chat.businessConnectionId() == null) {
+            return show(chat.chatId(), chat.messageId(), screen, viewer).map(MessageRef::of).defaultIfEmpty(card);
+        }
+        return Mono.error(new UnsupportedOperationException(
+            getClass().getSimpleName() + " cannot show a screen on " + card));
+    }
+
+    /** As {@link #onCard}, for a card of any kind, emitting the ref of the message the screen ended up in. */
+    default Mono<MessageRef> showOnCard(CommandContext context, Screen screen) {
+        return onCard(context, screen).map(MessageRef::of);
+    }
 }

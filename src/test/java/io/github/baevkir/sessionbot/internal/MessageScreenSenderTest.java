@@ -1,22 +1,28 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.screen.Button;
 import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -27,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -123,6 +130,159 @@ class MessageScreenSenderTest {
             .expectError(IllegalArgumentException.class)
             .verify();
         verify(sender, never()).send(any());
+    }
+
+    @Test
+    void showOnAChatRefEditsItAndEmitsIt() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(MessageRef.chat(CHAT, 5), screen, null))
+            .expectNext(MessageRef.chat(CHAT, 5))
+            .verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getMessageId()).isEqualTo(5);
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void showOnAnEphemeralRefEditsItWithItsOwnMethod() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(MessageRef.ephemeral(CHAT, 8L, 9), screen, null))
+            .expectNext(MessageRef.ephemeral(CHAT, 8L, 9))
+            .verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditEphemeralMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getReceiverUserId()).isEqualTo(8L);
+        assertThat(edit.getValue().getEphemeralMessageId()).isEqualTo(9);
+    }
+
+    @Test
+    void aGoneEphemeralCardIsSentAnewToItsReceiverOnly() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.ephemeralMessage(CHAT_ID, 10, member())));
+
+        StepVerifier.create(screens.show(MessageRef.ephemeral(CHAT, 8L, 9), screen, null))
+            .expectNext(MessageRef.ephemeral(CHAT, 8L, 10))
+            .verifyComplete();
+
+        assertThat(sentMessage().getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(8L);
+    }
+
+    @Test
+    void aGoneInlineCardFailsWithoutSending() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+
+        StepVerifier.create(screens.show(MessageRef.inline("inl-1"), screen, null))
+            .expectError(MessageUnavailableException.class)
+            .verify();
+
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aGoneBusinessCardIsSentAnewThroughItsConnection() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.businessMessage(CHAT_ID, 6, "bc-1")));
+
+        StepVerifier.create(screens.show(new MessageRef.Chat(CHAT, 5, "bc-1"), screen, null))
+            .expectNext(new MessageRef.Chat(CHAT, 6, "bc-1"))
+            .verifyComplete();
+
+        assertThat(sentMessage().getBusinessConnectionId()).isEqualTo("bc-1");
+    }
+
+    @Test
+    void showOnCardEditsAnInlineCard() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.showOnCard(CommandContext.of(Fixtures.inlineTapUpdate(1, "inl-1", "/go")), screen))
+            .expectNext(MessageRef.inline("inl-1"))
+            .verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getInlineMessageId()).isEqualTo("inl-1");
+    }
+
+    @Test
+    void showOnCardSendsAnewForAnInaccessibleCard() {
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
+
+        StepVerifier.create(screens.showOnCard(ConversationState.forCommand(inaccessibleTap()), screen))
+            .expectNext(MessageRef.chat(CHAT, 101))
+            .verifyComplete();
+
+        verify(sender, times(1)).send(any());
+        verify(sender, never()).edit(any());
+    }
+
+    @Test
+    void onCardOnAnInlineCardEmitsNothingAfterTheEdit() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.onCard(CommandContext.of(Fixtures.inlineTapUpdate(1, "inl-1", "/go")), screen))
+            .verifyComplete();
+
+        verify(sender).edit(any());
+    }
+
+    @Test
+    void onCardOnAGoneEphemeralCardNeverSendsPublicly() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        var sent = Fixtures.ephemeralMessage(CHAT_ID, 10, member());
+        when(sender.send(any())).thenReturn(Mono.just(sent));
+        var tap = Fixtures.wrap(Fixtures.ephemeralTapUpdate(1, CHAT_ID, 9, member(), "/card"));
+
+        StepVerifier.create(screens.onCard(ConversationState.forCommand(tap), screen))
+            .expectNext(sent)
+            .verifyComplete();
+
+        assertThat(sentMessage().getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(8L);
+    }
+
+    @Test
+    void aCustomScreenSenderShowsOnAChatRefThroughItsOldShow() {
+        ScreenSender custom = new ScreenSender() {
+            @Override
+            public Mono<Message> onCard(CommandContext context, Screen shown) {
+                return Mono.empty();
+            }
+
+            @Override
+            public Mono<Message> send(String chatId, Screen shown, User viewer) {
+                return Mono.empty();
+            }
+
+            @Override
+            public Mono<Message> show(String chatId, int messageId, Screen shown, User viewer) {
+                return Mono.empty();
+            }
+        };
+
+        StepVerifier.create(custom.show(MessageRef.chat(CHAT, 5), screen, null))
+            .expectNext(MessageRef.chat(CHAT, 5))
+            .verifyComplete();
+        StepVerifier.create(custom.show(MessageRef.inline("inl-1"), screen, null))
+            .expectError(UnsupportedOperationException.class)
+            .verify();
+    }
+
+    private static MessageUnavailableException gone() {
+        return new MessageUnavailableException(null, CHAT, 400, "Bad Request: message to edit not found", null, null);
+    }
+
+    private static User member() {
+        return Fixtures.user(8L, "member");
+    }
+
+    private SendMessage sentMessage() {
+        var message = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).send(message.capture());
+        return message.getValue();
     }
 
     private static io.github.baevkir.sessionbot.UpdateWrapper inaccessibleTap() {

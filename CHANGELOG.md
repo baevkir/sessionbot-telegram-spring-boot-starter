@@ -12,6 +12,9 @@
   defaults.
 - A callback-only reply a command or handler returns is sent (#89) instead of refused.
   `MessageExecutor.executeOrThrow` still refuses one, pointing at `sendOrThrow`.
+- `ScreenSender.onCard` and `Response.onCard` on an ephemeral card edit it, and a gone one is sent anew to its
+  receiver only, never to the whole group (#89). On an inline-mode card they edit it; `ScreenSender.onCard` then
+  emits nothing, since there is no `Message` to emit.
 
 ### Added
 
@@ -22,6 +25,8 @@
   send a message, including a reply only the tapper sees, and delete any kind of message by its ref.
 - **`CommandContext.getCallbackMessageRef()` and `getOpeningCallbackMessageRef()`** (#89): the ref of the tapped
   message, of any kind, including an inline-mode or ephemeral one, which has no message id.
+- **`ScreenSender.show(MessageRef, …)` and `showOnCard`** (#89): show a screen on a message of any kind and emit
+  the ref of where it ended up. An app's own `ScreenSender` gets defaults that cover a plain chat message.
 
 ## 0.5.0 — 2026-12-05
 
