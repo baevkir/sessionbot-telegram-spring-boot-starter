@@ -101,7 +101,7 @@ Options come from `@Rendering(options = ...)`, an `OptionsProvider` bean (`@Rend
 
 ## Sending from app code
 
-`MessageSender` (default `ExecutorMessageSender`, over `MessageExecutor.executeOrThrow`) is the reactive way for app code to send, edit and delete; its cold `Mono`s fail with a `TelegramCallException`, or `MessageUnavailableException` / `ChatUnavailableException`, as `TelegramCallClassifier` reads Telegram's answer, and an unchanged edit or an already-deleted message completes.
+`MessageSender` (default `ExecutorMessageSender`, over `MessageExecutor.executeOrThrow`) is the reactive way for app code to send, edit and delete; its cold `Mono`s fail with a `TelegramCallException`, or `MessageUnavailableException` / `ChatUnavailableException`, as `TelegramCallClassifier` reads Telegram's answer, and an unchanged edit or an already-deleted message completes. `sendWithResult` (over `MessageExecutor.sendOrThrow`) emits a `SentMessage`, which also covers a callback-only reply without a message, and `delete(MessageRef)` deletes a chat, business, or ephemeral message with its own method (an inline one makes no call).
 
 ## Auth & errors
 

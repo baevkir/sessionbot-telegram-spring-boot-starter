@@ -7,6 +7,19 @@
 - **Breaking:** `EphemeralMessages` is now `SelfDeletingMessages` (bean `selfDeletingMessages`), so it is not confused
   with Telegram's ephemeral messages, which only one member of a group sees (#91). Rename the type where you inject
   or override it. Behaviour, the close button and the buttons already in chats are unchanged.
+- A Mockito mock of `MessageSender` must stub `sendWithResult` and `delete(MessageRef)` too, since the starter
+  calls them (#89); an unstubbed one returns `null`. A `MessageSender` of your own keeps working through their
+  defaults.
+- A callback-only reply a command or handler returns is sent (#89) instead of refused.
+  `MessageExecutor.executeOrThrow` still refuses one, pointing at `sendOrThrow`.
+
+### Added
+
+- **`MessageRef` and `SentMessage`** (#89). A `MessageRef` addresses a message for edits and deletes: one in a
+  chat (with its business connection, if any), an ephemeral one only one member sees, or an inline-mode one. A
+  `SentMessage` is what a send gave: the message and its ref, or a callback-only success without one.
+- **`MessageExecutor.sendOrThrow`, `MessageSender.sendWithResult` and `MessageSender.delete(MessageRef)`** (#89):
+  send a message, including a reply only the tapper sees, and delete any kind of message by its ref.
 
 ## 0.5.0 — 2026-12-05
 

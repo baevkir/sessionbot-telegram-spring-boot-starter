@@ -1,7 +1,9 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -49,6 +51,14 @@ public class ExecutorMessageSender implements MessageSender {
     }
 
     @Override
+    public Mono<SentMessage> sendWithResult(PartialBotApiMethod<Message> method) {
+        return reported(Mono.fromCallable(() -> messageExecutor.sendOrThrow(method))
+            .subscribeOn(Schedulers.boundedElastic())
+            .onErrorMap(error -> TelegramCallClassifier.classify(method, TelegramCallClassifier.chatIdOf(method),
+                error)));
+    }
+
+    @Override
     public Mono<List<Message>> sendMediaGroup(SendMediaGroup group) {
         return reported(call(group, group.getChatId())).map(messages -> messages);
     }
@@ -76,6 +86,14 @@ public class ExecutorMessageSender implements MessageSender {
                 return reported(done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted));
             })
             .then();
+    }
+
+    @Override
+    public Mono<Void> delete(MessageRef ref) {
+        return ref.delete()
+            .map(delete -> reported(done(call(delete, TelegramCallClassifier.chatIdOf(delete)),
+                TelegramCallClassifier::isAlreadyDeleted)))
+            .orElseGet(Mono::empty);
     }
 
     @Override

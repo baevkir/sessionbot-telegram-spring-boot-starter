@@ -573,6 +573,12 @@ sender.send(message).retryWhen(Retry.from(signals -> signals.concatMap(signal ->
 sends an album; `edit` takes any edit method; `delete` takes one id or many (sent as `deleteMessages`,
 100 per call); `execute` takes anything else.
 
+`sendWithResult` sends like `send` but emits a `SentMessage`, so it also takes a send that gives no
+message: a reply only the tapper sees (`callbackOnly()`). Its `ref()` is the sent message's
+`MessageRef`, which `delete(ref)` deletes with the right method. A `MessageRef` is a message in a chat
+(with its business connection, if any), an ephemeral message only one member of a group sees, or an
+inline-mode message, which can be edited but not deleted.
+
 A call completes on success and fails with a `TelegramCallException`, which carries the method, its
 chat id, Telegram's error code and description, and `retryAfter` for a 429. Two subtypes say more:
 

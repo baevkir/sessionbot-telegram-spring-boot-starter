@@ -93,7 +93,8 @@ class MessageExecutorTest {
 
         assertThatThrownBy(() -> executor.executeOrThrow(photo))
             .isInstanceOf(TelegramApiException.class)
-            .hasMessageContaining("callback-only");
+            .hasMessageContaining("callback-only")
+            .hasMessageContaining("sendOrThrow");
         verify(telegramClient, Mockito.never()).executeWithResult(any(CallbackReplyMethod.class));
     }
 
@@ -193,5 +194,81 @@ class MessageExecutorTest {
 
     private static SendMessage sendMessage() {
         return SendMessage.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).text("hi").build();
+    }
+
+    @DisplayName("a callback-only SendMessage goes through executeWithResult, never the generic execute")
+    @Test
+    void aCallbackOnlySendMessageGoesThroughExecuteWithResult() throws Exception {
+        var reply = callbackOnlyText();
+        Mockito.when(telegramClient.executeWithResult(reply)).thenReturn(SendMessageResult.callbackSuccess());
+
+        assertThat(executor.sendOrThrow(reply).callbackOnly()).isTrue();
+        verify(telegramClient, Mockito.never()).execute(any(BotApiMethod.class));
+    }
+
+    @DisplayName("a callback-only photo goes through executeWithResult")
+    @Test
+    void aCallbackOnlyPhotoGoesThroughExecuteWithResult() throws Exception {
+        var photo = SendPhoto.builder()
+            .chatId(String.valueOf(Fixtures.CHAT_ID))
+            .photo(new InputFile("file_id_photo"))
+            .ephemeralMessageParameters(EphemeralMessageParameters.builder().callbackQueryId("cb-1").build())
+            .build();
+        Mockito.when(telegramClient.executeWithResult(photo)).thenReturn(SendMessageResult.callbackSuccess());
+
+        assertThat(executor.sendOrThrow(photo).callbackOnly()).isTrue();
+    }
+
+    @DisplayName("sendOrThrow of an ordinary send gives its message")
+    @Test
+    void anOrdinarySendGivesItsMessage() throws Exception {
+        var send = SendMessage.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).text("hi").build();
+        var sent = Fixtures.message(Fixtures.CHAT_ID, 5, "hi");
+        Mockito.when(telegramClient.execute(send)).thenReturn(sent);
+
+        assertThat(executor.sendOrThrow(send).message()).contains(sent);
+        verify(telegramClient, Mockito.never()).executeWithResult(any(CallbackReplyMethod.class));
+    }
+
+    @DisplayName("a callback-only send that Telegram answers with nothing fails")
+    @Test
+    void aCallbackOnlySendWithoutAResultFails() throws Exception {
+        var reply = callbackOnlyText();
+        Mockito.when(telegramClient.executeWithResult(reply)).thenReturn(null);
+
+        assertThatThrownBy(() -> executor.sendOrThrow(reply)).isInstanceOf(TelegramApiException.class);
+    }
+
+    @DisplayName("executeOrThrow refuses a callback-only SendMessage before sending it, pointing at sendOrThrow")
+    @Test
+    void executeOrThrowRefusesACallbackOnlySendMessageBeforeSendingIt() {
+        assertThatThrownBy(() -> executor.executeOrThrow(callbackOnlyText()))
+            .isInstanceOf(TelegramApiException.class)
+            .hasMessageContaining("sendOrThrow");
+        Mockito.verifyNoInteractions(telegramClient);
+    }
+
+    @DisplayName("the default sendOrThrow wraps the message executeOrThrow gives")
+    @Test
+    void theDefaultSendOrThrowWrapsExecuteOrThrow() throws Exception {
+        var sent = Fixtures.message(Fixtures.CHAT_ID, 5, "hi");
+        MessageExecutor plain = new MessageExecutor() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T extends Serializable> T execute(PartialBotApiMethod<T> message) {
+                return (T) sent;
+            }
+        };
+
+        var send = SendMessage.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).text("hi").build();
+        assertThat(plain.sendOrThrow(send).message()).contains(sent);
+    }
+
+    private static SendMessage callbackOnlyText() {
+        return SendMessage.builder()
+            .chatId(String.valueOf(Fixtures.CHAT_ID))
+            .text("only you")
+            .ephemeralMessageParameters(EphemeralMessageParameters.builder().callbackQueryId("cb-1").build())
+            .build();
     }
 }

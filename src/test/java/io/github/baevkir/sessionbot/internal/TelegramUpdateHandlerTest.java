@@ -41,9 +41,12 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
+import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -53,6 +56,7 @@ import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -257,6 +261,14 @@ class TelegramUpdateHandlerTest {
             .toList();
     }
 
+    private static SendMessage callbackOnlyReply() {
+        return SendMessage.builder()
+            .chatId(String.valueOf(Fixtures.CHAT_ID))
+            .text("only you")
+            .ephemeralMessageParameters(EphemeralMessageParameters.builder().callbackQueryId("cb-1").build())
+            .build();
+    }
+
     private static Flux<String> texts(Flux<PartialBotApiMethod<?>> sent) {
         return sent.filter(SendMessage.class::isInstance).map(message -> ((SendMessage) message).getText());
     }
@@ -409,6 +421,38 @@ class TelegramUpdateHandlerTest {
         StepVerifier.create(texts(handlerWith(ALLOW, List.of(failing), List.of()).handleUpdates(updates)))
             .expectNextMatches(text -> text.contains("product"))
             .expectNext("buy:book")
+            .verifyComplete();
+    }
+
+    @DisplayName("a callback-only reply a handler returns is sent through executeWithResult")
+    @Test
+    void aCallbackOnlyReplyAHandlerReturnsIsSent() throws Exception {
+        var reply = callbackOnlyReply();
+        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class)))
+            .thenReturn(SendMessageResult.callbackSuccess());
+        var replying = handlerReturning(Update::hasEditedMessage, update -> Mono.just(reply));
+        var updates = Flux.just(Fixtures.wrap(Fixtures.editedMessageUpdate(1, Fixtures.CHAT_ID, 100, "x")));
+
+        StepVerifier.create(handlerWith(ALLOW, List.of(replying), List.of()).handleUpdates(updates))
+            .thenConsumeWhile(sent -> true)
+            .verifyComplete();
+
+        verify(telegramClient).executeWithResult(reply);
+    }
+
+    @DisplayName("a callback-only reply Telegram refuses is logged, and the chat goes on")
+    @Test
+    void aFailingCallbackOnlyReplyIsLoggedAndTheChatGoesOn() throws Exception {
+        Mockito.when(telegramClient.executeWithResult(any(CallbackReplyMethod.class)))
+            .thenThrow(new TelegramApiException("refused"));
+        var replying = handlerReturning(Update::hasEditedMessage, update -> Mono.just(callbackOnlyReply()));
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.editedMessageUpdate(1, Fixtures.CHAT_ID, 100, "x")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "/order?buy")));
+
+        StepVerifier.create(texts(handlerWith(ALLOW, List.of(replying), List.of()).handleUpdates(updates)))
+            .expectNext("only you")
+            .expectNextMatches(text -> text.contains("product"))
             .verifyComplete();
     }
 

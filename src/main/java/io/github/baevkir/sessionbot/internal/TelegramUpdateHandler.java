@@ -28,9 +28,11 @@ import org.springframework.util.StringUtils;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -38,6 +40,7 @@ import reactor.util.concurrent.Queues;
 import reactor.util.context.Context;
 import reactor.util.context.ContextView;
 
+import java.io.Serializable;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -403,11 +406,28 @@ public class TelegramUpdateHandler {
                         + "so the command's answer is not sent", answer.getCallbackQueryId());
                     return;
                 }
-                var result = messageExecutor.execute(message);
+                var result = executeResult(message);
                 if (result instanceof Message resultMessage && ContextState.progress.equals(context.getState())) {
                     context.addQuestionMessage(resultMessage);
                 }
             });
+    }
+
+    /**
+     * Executes a method a command or handler returned. A callback-only reply has no message for {@code execute} to
+     * return, so it goes through {@code sendOrThrow}, and a refusal is logged as {@code execute} logs one.
+     */
+    @SuppressWarnings("unchecked")
+    private Serializable executeResult(PartialBotApiMethod<?> method) {
+        if (method instanceof CallbackReplyMethod reply && reply.isCallbackOnly()) {
+            try {
+                messageExecutor.sendOrThrow((PartialBotApiMethod<Message>) method);
+            } catch (TelegramApiException | RuntimeException ex) {
+                log.error("Cannot send the callback-only reply {}", method.getClass().getSimpleName(), ex);
+            }
+            return null;
+        }
+        return messageExecutor.execute(method);
     }
 
     /** Whether a command's own answer may go out: the tap it answers is claimed for it, unless already answered. */
@@ -661,7 +681,7 @@ public class TelegramUpdateHandler {
                     + "so the handler's answer is not sent", answer.getCallbackQueryId());
                 return;
             }
-            messageExecutor.execute(message);
+            executeResult(message);
         });
     }
 

@@ -31,6 +31,22 @@ public interface MessageSender {
     /** Deletes several messages of one chat with deleteMessages, 100 per call. Empty: no call. */
     Mono<Void> delete(String chatId, Collection<Integer> messageIds);
 
+    /**
+     * Sends a message and says what it gave, so a send without a message (a reply only the tapper sees) works too.
+     * The default wraps {@link #send}.
+     */
+    default Mono<SentMessage> sendWithResult(PartialBotApiMethod<Message> method) {
+        return send(method).map(SentMessage::of);
+    }
+
+    /** Deletes a message of any kind with its own method. One already gone completes; an inline one makes no call. */
+    default Mono<Void> delete(MessageRef ref) {
+        if (ref instanceof MessageRef.Chat chat && chat.businessConnectionId() == null) {
+            return delete(chat.chatId(), chat.messageId());
+        }
+        return ref.delete().map(method -> execute(method).then()).orElseGet(Mono::empty);
+    }
+
     /** Any other method, with the same failure types and no success remapping. */
     <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method);
 }
