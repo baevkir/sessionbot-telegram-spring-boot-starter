@@ -95,7 +95,8 @@ class ChatConversationsTest {
     }
 
     private static ConversationState open(User member, int messageId, int promptId) {
-        return ConversationState.forCommand(Fixtures.wrap(Fixtures.groupMessageUpdate(1, messageId, member, "/order?buy")))
+        var command = Fixtures.wrap(Fixtures.groupMessageUpdate(1, messageId, member, "/order?buy"));
+        return ConversationState.forCommand(command)
             .startProgress()
             .addQuestionMessage(Fixtures.groupMessage(promptId, Fixtures.bot(), "product?"));
     }

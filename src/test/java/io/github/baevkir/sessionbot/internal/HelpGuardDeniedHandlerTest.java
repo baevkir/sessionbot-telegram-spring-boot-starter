@@ -16,8 +16,9 @@ class HelpGuardDeniedHandlerTest {
 
     @Test
     void aDeniedCommandForNoBotInAGroupGetsNothing() {
-        StepVerifier.create(denied.onDenied(contextOf(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/secret"))))
-            .verifyComplete();
+        var command = Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/secret");
+
+        StepVerifier.create(denied.onDenied(contextOf(command))).verifyComplete();
     }
 
     @Test

@@ -4,9 +4,11 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.internal.GroupChats.Route;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
+import org.telegram.telegrambots.meta.api.objects.forum.ForumTopicCreated;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -55,6 +57,15 @@ class GroupChatsTest {
         var reply = Fixtures.groupReplyUpdate(1, 101, Fixtures.alice(), "book", 500).getMessage();
 
         assertThat(GroupChats.repliesToBot(reply, null)).isFalse();
+    }
+
+    @Test
+    void aMessageInAForumTopicTheBotCreatedIsNoReplyToIt() {
+        var message = Fixtures.groupReplyUpdate(1, 101, Fixtures.alice(), "hi all", 600).getMessage();
+        message.getReplyToMessage().setForumTopicCreated(
+            ForumTopicCreated.builder().name("Orders").iconColor(0x6FB9F0).build());
+
+        assertThat(GroupChats.repliesToBot(message, "TestBot")).isFalse();
     }
 
     @Test
@@ -202,6 +213,17 @@ class GroupChatsTest {
 
         assertThat(prompt.getReplyMarkup()).isNull();
         assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    @Test
+    void aPromptEditedInPlaceIsDeletedOnce() {
+        var conversation = waiting(Fixtures.alice(), 100, 500)
+            .addQuestionMessage(Fixtures.groupMessage(500, Fixtures.bot(), "May"))
+            .addQuestionMessage(Fixtures.groupMessage(500, Fixtures.bot(), "June"));
+
+        assertThat(GroupChats.promptDeletes(conversation))
+            .singleElement()
+            .isInstanceOfSatisfying(DeleteMessage.class, delete -> assertThat(delete.getMessageId()).isEqualTo(500));
     }
 
     private static SendMessage prompt() {

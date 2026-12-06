@@ -68,7 +68,7 @@ public class TelegramUpdateHandler {
     /** How long a tap may take before it is answered anyway, unless the auto-configuration says otherwise. */
     public static final Duration DEFAULT_CALLBACK_ANSWER_TIMEOUT = Duration.ofSeconds(3);
 
-    /** How long a group member's conversation outlives their last update, unless the auto-configuration says otherwise. */
+    /** How long a group member's conversation outlives their last update, unless the configuration says otherwise. */
     public static final Duration DEFAULT_CHAT_IDLE_TTL = Duration.ofMinutes(30);
 
     /** Characters a routed command id may not carry, since they would change what its typed text means. */
@@ -381,7 +381,7 @@ public class TelegramUpdateHandler {
         var member = update.getFrom();
         return switch (GroupChats.route(update, conversations, botUsername, commandsFactory::knows)) {
             case OPEN -> {
-                replaceOpen(member, conversations);
+                replaceOpen(member, update, conversations);
                 yield converse(member, folded(update, member, conversations), conversations, memberFailed);
             }
             case CONTINUE -> converse(member, folded(update, member, conversations), conversations, memberFailed);
@@ -414,10 +414,10 @@ public class TelegramUpdateHandler {
     private Mono<DispatchOutcome> converse(
         User member, ConversationState context, ChatConversations conversations,
         Function<Throwable, Publisher<? extends PartialBotApiMethod<?>>> memberFailed) {
-        return dispatch(context, routed -> {
-                replaceOpen(member, conversations);
+        return Flux.defer(() -> dispatch(context, routed -> {
+                replaceOpen(member, context.getCommandUpdate(), conversations);
                 conversations.put(member, routed);
-            })
+            }))
             .collectList()
             .map(results -> {
                 if (ContextState.close.equals(conversations.of(member).getState())) {
@@ -436,11 +436,14 @@ public class TelegramUpdateHandler {
             });
     }
 
-    /** The member's open conversation, about to be replaced by a new one, loses its prompts. */
-    private void replaceOpen(User member, ChatConversations conversations) {
+    /**
+     * The member's open conversation, about to be replaced by a new one, loses its prompts, but the one the new
+     * command was tapped on, which it may edit.
+     */
+    private void replaceOpen(User member, UpdateWrapper replacing, ChatConversations conversations) {
         var previous = conversations.of(member);
         if (previous.isOpen()) {
-            deletePrompts(previous);
+            GroupChats.promptDeletes(previous, replacing).forEach(this::executeResult);
         }
     }
 

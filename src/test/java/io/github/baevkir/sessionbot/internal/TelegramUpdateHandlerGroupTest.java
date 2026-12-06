@@ -323,6 +323,20 @@ class TelegramUpdateHandlerGroupTest {
     }
 
     @Test
+    void aCommandTappedOnTheMembersOwnPromptKeepsThatMessageForTheNewCommand() {
+        var updates = TestPublisher.<UpdateWrapper>create();
+
+        StepVerifier.create(handler().handleUpdates(updates.flux()))
+            .then(() -> updates.next(
+                wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+                wrap(groupTapUpdate(2, 500, alice(), "/order?qty"))))
+            .then(() -> assertThat(deletedIdsNow()).doesNotContain(500))
+            .then(updates::complete)
+            .thenConsumeWhile(sent -> true)
+            .verifyComplete();
+    }
+
+    @Test
     void aFailedDispatchEndsOnlyThatMembersConversation() throws Exception {
         var alicesChecks = new AtomicInteger();
         AuthInterceptor refusingAlicesAnswer = context -> Mono.just(
@@ -335,6 +349,30 @@ class TelegramUpdateHandlerGroupTest {
         var failed = SendMessage.builder().chatId(Fixtures.GROUP_ID).text("failed").build();
 
         StepVerifier.create(texts(handler(refusingAlicesAnswer, List.of(), List.of())
+                .handleUpdates(updates, error -> Mono.just(failed))))
+            .expectNextCount(2)
+            .expectNext("failed", "buy:pen")
+            .verifyComplete();
+        assertThat(deletedIds()).containsExactly(500, 501);
+    }
+
+    @Test
+    void aCheckThatThrowsEndsOnlyThatMembersConversation() throws Exception {
+        var alicesChecks = new AtomicInteger();
+        AuthInterceptor throwingOnAlicesAnswer = context -> {
+            if (alice().getId().equals(context.getUser().getId()) && alicesChecks.incrementAndGet() == 2) {
+                throw new IllegalStateException("the user store is down");
+            }
+            return Mono.just(true);
+        };
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+            wrap(groupMessageUpdate(2, 101, bob(), "/order?buy")),
+            wrap(groupReplyUpdate(3, 102, alice(), "book", 500)),
+            wrap(groupReplyUpdate(4, 103, bob(), "pen", 501)));
+        var failed = SendMessage.builder().chatId(Fixtures.GROUP_ID).text("failed").build();
+
+        StepVerifier.create(texts(handler(throwingOnAlicesAnswer, List.of(), List.of())
                 .handleUpdates(updates, error -> Mono.just(failed))))
             .expectNextCount(2)
             .expectNext("failed", "buy:pen")

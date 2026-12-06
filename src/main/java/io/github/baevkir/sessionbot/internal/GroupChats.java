@@ -11,8 +11,10 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** What a group chat's updates say about whom they are meant for. */
@@ -26,10 +28,14 @@ final class GroupChats {
         return "group".equals(chatType) || "supergroup".equals(chatType);
     }
 
-    /** Whether the message replies to a message of this bot, named {@code botUsername}. */
+    /**
+     * Whether the message replies to a message of this bot, named {@code botUsername}. In a forum topic every message
+     * replies to the topic's creation, which is no reply to the bot even when the bot created the topic.
+     */
     static boolean repliesToBot(Message message, String botUsername) {
         var repliedTo = message.getReplyToMessage();
-        if (botUsername == null || repliedTo == null || repliedTo.getFrom() == null) {
+        if (botUsername == null || repliedTo == null || repliedTo.getFrom() == null
+            || repliedTo.hasForumTopicCreated()) {
             return false;
         }
         var author = repliedTo.getFrom();
@@ -91,17 +97,16 @@ final class GroupChats {
         }
     }
 
-    /** The deletes of the conversation's prompts; a prompt whose ref Telegram's data cannot make is left in place. */
+    /** The deletes of the conversation's prompts. */
     static List<BotApiMethod<Boolean>> promptDeletes(ConversationState conversation) {
-        var deletes = new ArrayList<BotApiMethod<Boolean>>();
-        for (var question : conversation.getQuestionMessages()) {
-            try {
-                MessageRef.of(question).delete().ifPresent(deletes::add);
-            } catch (IllegalArgumentException refused) {
-                log.warn("A prompt of the conversation in chat {} is left in place", conversation.getChatId(), refused);
-            }
-        }
-        return deletes;
+        return deletes(prompts(conversation));
+    }
+
+    /** The deletes of the conversation's prompts but the one the replacing tap was on: its command may edit it. */
+    static List<BotApiMethod<Boolean>> promptDeletes(ConversationState conversation, UpdateWrapper replacing) {
+        var prompts = prompts(conversation);
+        tappedPrompt(replacing).ifPresent(prompts::remove);
+        return deletes(prompts);
     }
 
     /** The tapped message's ref; empty when it has none, or one Telegram's data cannot make. */
@@ -124,6 +129,28 @@ final class GroupChats {
 
     private static boolean sameMember(User owner, User member) {
         return owner != null && member != null && owner.getId().equals(member.getId());
+    }
+
+    /**
+     * The conversation's prompts, each once, since a prompt edited in place is recorded again; a prompt whose ref
+     * Telegram's data cannot make is left out, so it stays in the chat.
+     */
+    private static Set<MessageRef> prompts(ConversationState conversation) {
+        var prompts = new LinkedHashSet<MessageRef>();
+        for (var question : conversation.getQuestionMessages()) {
+            try {
+                prompts.add(MessageRef.of(question));
+            } catch (IllegalArgumentException refused) {
+                log.warn("A prompt of the conversation in chat {} is left in place", conversation.getChatId(), refused);
+            }
+        }
+        return prompts;
+    }
+
+    private static List<BotApiMethod<Boolean>> deletes(Set<MessageRef> prompts) {
+        var deletes = new ArrayList<BotApiMethod<Boolean>>();
+        prompts.forEach(prompt -> prompt.delete().ifPresent(deletes::add));
+        return deletes;
     }
 
     /** Where a group's update goes. */
