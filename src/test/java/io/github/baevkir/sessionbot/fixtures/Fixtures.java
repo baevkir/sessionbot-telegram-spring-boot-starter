@@ -29,6 +29,8 @@ import java.util.Locale;
 public final class Fixtures {
 
     public static final long CHAT_ID = 4242L;
+    public static final long GROUP_ID = -1004242L;
+    public static final String BOT_USERNAME = "TestBot";
 
     private Fixtures() {
     }
@@ -44,6 +46,62 @@ public final class Fixtures {
             .firstName("Test")
             .isBot(false)
             .build();
+    }
+
+    public static User alice() {
+        return user(7L, "alice");
+    }
+
+    public static User bob() {
+        return user(8L, "bob");
+    }
+
+    /** The bot itself, as Telegram names it in the messages it sent. */
+    public static User bot() {
+        return User.builder()
+            .id(4200L)
+            .userName(BOT_USERNAME)
+            .firstName("Bot")
+            .isBot(true)
+            .build();
+    }
+
+    /** A message {@code from} sent in the supergroup {@link #GROUP_ID}. */
+    public static Message groupMessage(int messageId, User from, String text) {
+        return Message.builder()
+            .messageId(messageId)
+            .chat(Chat.builder().id(GROUP_ID).type("supergroup").build())
+            .from(from)
+            .text(text)
+            .build();
+    }
+
+    public static Update groupMessageUpdate(int updateId, int messageId, User from, String text) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setMessage(groupMessage(messageId, from, text));
+        return update;
+    }
+
+    /** {@code from}'s reply in the supergroup to the bot's message {@code repliedToMessageId}. */
+    public static Update groupReplyUpdate(int updateId, int messageId, User from, String text,
+                                          int repliedToMessageId) {
+        var update = groupMessageUpdate(updateId, messageId, from, text);
+        update.getMessage().setReplyToMessage(groupMessage(repliedToMessageId, bot(), "prompt"));
+        return update;
+    }
+
+    /** {@code from}'s tap on a button of the bot's message {@code tappedMessageId} in the supergroup. */
+    public static Update groupTapUpdate(int updateId, int tappedMessageId, User from, String data) {
+        var callback = new CallbackQuery();
+        callback.setId("cb-" + updateId);
+        callback.setData(data);
+        callback.setFrom(from);
+        callback.setMessage(groupMessage(tappedMessageId, bot(), "question"));
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setCallbackQuery(callback);
+        return update;
     }
 
     public static Message message(long chatId, int messageId, String text) {

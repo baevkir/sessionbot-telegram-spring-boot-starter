@@ -545,11 +545,34 @@ In a group, Telegram delivers commands as `/order@MyBot`. The bot runs a command
 own `bot-username` (case-insensitive) or to no one, and ignores one addressed to another bot — no
 reply, no `/help`.
 
-A conversation belongs to the chat, not to the member who is typing: in a group, any member's reply
-or button tap continues the open conversation, and the `AuthInterceptor` and command guards judge the
-member who opened it, not whoever answers. A guarded multi-step command is therefore **not safe in
-groups yet** — any group member can continue (and complete) a conversation another member started
-under the permissions of whoever opened it.
+In a group or supergroup, a conversation belongs to the member who started it. Several members can run
+commands at once, each in their own conversation; only its member's replies and taps continue it, so the
+`AuthInterceptor` and command guards always judge the member who acts. A private chat works as before.
+
+- **Answers are replies.** A typed answer is a reply to the member's prompt. A prompt without a keyboard of
+  its own is sent as a reply to the member's message with a `ForceReply` for that member only, so their reply
+  field opens by itself; a prompt with an inline keyboard keeps it, and a typed answer is then a reply by hand.
+  This works with the bot's privacy mode on, which delivers only commands and replies to the bot.
+- **Someone else's prompt.** A tap on another member's prompt changes nothing and is answered "This question
+  is for another member"; a button of a conversation that ended is answered "This button is out of date". A
+  reply to another member's prompt is ignored.
+- **What the bot leaves alone.** Group messages that are neither a command nor a reply to the bot, service
+  messages included, never reach a conversation, a text handler, the text router or `/help`: they go only to
+  an `UpdateHandler` that supports them, and are dropped at intake without one. This holds for the contact,
+  document and photo handlers too: a bot with privacy mode off that collects such group messages takes them
+  with an `UpdateHandler`. A `/command` that names no bot and is not one of the bot's commands is ignored,
+  since it may be meant for another bot, and the default answer to a guard's denial sends nothing when the
+  denied command names no bot. A reply to a message of the bot that asked nothing is handled as any message
+  outside a command, and the member's own conversation stays as it was.
+- **Clean-up.** However a member's conversation ends (completed, replaced by their new command, denied,
+  failed, or idle for `chat-idle-ttl` without their update), its prompts are deleted, and only them: the
+  members' own messages stay. A command tapped on the member's own prompt keeps that prompt, which it may
+  edit. A member's failure is answered by the error handlers and ends only their conversation.
+
+Limits: prompts are not placed in a member's forum topic; anonymous admins all send as one user and share one
+conversation; the command menu is per chat, not per member; anyone may tap a self-deleting message's close
+button; a chat's updates are handled one at a time, and an active group holds a `max-concurrent-chats` slot
+until it is quiet for `chat-idle-ttl`, so a bot in many busy groups may need a higher `max-concurrent-chats`.
 
 ## Sending from your own code
 

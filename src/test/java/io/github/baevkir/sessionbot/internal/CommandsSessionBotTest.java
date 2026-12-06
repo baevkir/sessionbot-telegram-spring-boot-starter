@@ -260,6 +260,33 @@ class CommandsSessionBotTest {
         verify(telegramClient, timeout(5000).atLeast(3)).execute(any(BotApiMethod.class));
     }
 
+    @DisplayName("a member's failure in a group is answered, and the other members' conversations go on")
+    @Test
+    void aMemberFailureInAGroupIsAnsweredAndTheChatGoesOn() throws Exception {
+        Mockito.when(telegramClient.execute(any(BotApiMethod.class))).thenAnswer(invocation ->
+            invocation.getArgument(0) instanceof SendMessage sent
+                ? Fixtures.groupMessage(999, Fixtures.bot(), sent.getText())
+                : Boolean.TRUE);
+        var alice = Fixtures.alice();
+        AuthInterceptor refusingAlice = context -> Mono.just(!alice.getId().equals(context.getUser().getId()));
+        var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
+        var updateHandler = new TelegramUpdateHandler(commandsFactory, refusingAlice, executor, List.of(), List.of(),
+            List.of(), List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()),
+            Fixtures.BOT_USERNAME);
+        var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus,
+            updateHandler, new SinkInboundUpdateBus(Duration.ofMinutes(30)), 256);
+        bot.init();
+
+        bot.consume(Fixtures.groupMessageUpdate(1, 100, Fixtures.bob(), "/order?buy"));
+        bot.consume(Fixtures.groupMessageUpdate(2, 101, Fixtures.alice(), "/order?buy&book"));
+        bot.consume(Fixtures.groupReplyUpdate(3, 102, Fixtures.bob(), "pen", 999));
+
+        verify(telegramClient, timeout(5000)).execute(Mockito.<BotApiMethod<?>>argThat(call ->
+            call instanceof SendMessage sent && "buy:pen".equals(sent.getText())));
+        verify(telegramClient).execute(Mockito.<BotApiMethod<?>>argThat(call ->
+            call instanceof SendMessage sent && "You are not allowed to use this bot.".equals(sent.getText())));
+    }
+
     @DisplayName("a document handler's raw RuntimeException still produces a reply, not silence")
     @Test
     void documentHandlerErrorProducesReply() throws Exception {

@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **Group chats work per member** (#90). In a group, a conversation belongs to the member who started it, several
+  members run commands at once, and the checks judge whoever acts. A typed answer is a reply to the member's
+  prompt, which opens the reply field for them with a selective `ForceReply`. A tap on another member's prompt
+  gets a short answer and changes nothing. Group messages that are neither a command nor a reply to the bot no
+  longer reach the contact, document, photo and text handlers, the text router or `/help`: a bot with privacy
+  mode off that needs them takes them with an `UpdateHandler`. An unknown `/command` that names no bot is
+  ignored. A conversation's prompts are deleted however it ends, and a member's failure ends only their
+  conversation. A group's stream no longer ends when a conversation closes, so a custom `InboundUpdateBus`
+  should time out idle chat streams, as its javadoc asks. Private chats are unchanged.
 - **Breaking:** `EphemeralMessages` is now `SelfDeletingMessages` (bean `selfDeletingMessages`), so it is not confused
   with Telegram's ephemeral messages, which only one member of a group sees (#91). Rename the type where you inject
   or override it. Behaviour, the close button and the buttons already in chats are unchanged.

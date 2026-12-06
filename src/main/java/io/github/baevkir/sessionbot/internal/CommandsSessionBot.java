@@ -126,7 +126,8 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
     }
 
     private Flux<PartialBotApiMethod<?>> handleChat(ChatUpdateStream stream) {
-        return updateHandler.handleUpdates(stream.updates().publishOn(Schedulers.boundedElastic()))
+        var updates = stream.updates().publishOn(Schedulers.boundedElastic());
+        return updateHandler.handleUpdates(updates, errorHandler::handle)
             .onErrorResume(error -> {
                 log.warn("Handling pipeline error in chat {}", stream.chatId(), error);
                 return errorHandler.handle(error).doOnNext(messageExecutor::execute);

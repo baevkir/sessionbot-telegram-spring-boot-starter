@@ -64,6 +64,11 @@ public class CommandsFactory {
         return commandRegistryMap.getOrDefault(commandName, helpCommand);
     }
 
+    /** Whether the bot has a command, an action included, of this name. */
+    public final boolean knows(String commandName) {
+        return helpCommand.getCommandIdentifier().equals(commandName) || commandRegistryMap.containsKey(commandName);
+    }
+
     public final List<RegisteredCommand> getCommands() {
         var commands = new ArrayList<RegisteredCommand>();
         commands.add(helpCommand);

@@ -72,6 +72,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -161,7 +162,8 @@ public class SessionBotAutoConfiguration {
             ObjectProvider<TextRouter> textRouters,
             DeletionTimers deletionTimers,
             ObjectProvider<UpdateHandler> updateHandlers,
-            ObjectProvider<BotMembershipHandler> membershipHandlers) {
+            ObjectProvider<BotMembershipHandler> membershipHandlers,
+            BotLabels botLabels) {
         return new TelegramUpdateHandler(commandsFactory, authInterceptor, messageExecutor,
             documentHandlers.orderedStream().toList(),
             contactHandlers.orderedStream().toList(),
@@ -175,7 +177,10 @@ public class SessionBotAutoConfiguration {
             deletionTimers,
             new CallbackAnswers(messageExecutor, properties.getCallbackAnswerTimeout(), Schedulers.boundedElastic()),
             updateHandlers.orderedStream().toList(),
-            membershipHandlers.orderedStream().toList());
+            membershipHandlers.orderedStream().toList(),
+            botLabels,
+            properties.getChatIdleTtl(),
+            Clock.systemUTC());
     }
 
     @Bean

@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -36,6 +37,56 @@ class ConversationStateTest {
             assertThatThrownBy(() -> context.addUpdate(command))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Command should create new context");
+        }
+    }
+
+    @Nested
+    @DisplayName("in a group")
+    class InAGroup {
+
+        @Test
+        void aSupergroupCommandIsInAGroup() {
+            var group = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order")));
+            var direct = ConversationState.forCommand(Fixtures.wrap(Fixtures.messageUpdate(1, 4242L, 100, "/order")));
+
+            assertThat(group.inGroup()).isTrue();
+            assertThat(direct.inGroup()).isFalse();
+            assertThat(ConversationState.empty().inGroup()).isFalse();
+        }
+
+        @Test
+        void aCommandConversationIsOpenUntilItCloses() {
+            var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order")));
+            var bare = ConversationState.forBareUpdate(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "hello")));
+
+            assertThat(conversation.isOpen()).isTrue();
+            assertThat(conversation.startProgress().isOpen()).isTrue();
+            assertThat(conversation.close().isOpen()).isFalse();
+            assertThat(bare.isOpen()).isFalse();
+        }
+
+        @Test
+        void aQuestionIsMatchedByItsRef() {
+            var conversation = ConversationState.forCommand(
+                    Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")))
+                .addQuestionMessage(Fixtures.groupMessage(500, Fixtures.bot(), "product?"));
+
+            assertThat(conversation.asked(MessageRef.chat(String.valueOf(Fixtures.GROUP_ID), 500))).isTrue();
+            assertThat(conversation.asked(MessageRef.chat(String.valueOf(Fixtures.GROUP_ID), 501))).isFalse();
+        }
+
+        @Test
+        void aQuestionWithoutARefNeverMatches() {
+            var question = Fixtures.groupMessage(500, Fixtures.bot(), "product?");
+            question.setReceiverUser(Fixtures.alice());
+            var conversation = ConversationState.forCommand(
+                    Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")))
+                .addQuestionMessage(question);
+
+            assertThat(conversation.asked(MessageRef.chat(String.valueOf(Fixtures.GROUP_ID), 500))).isFalse();
         }
     }
 

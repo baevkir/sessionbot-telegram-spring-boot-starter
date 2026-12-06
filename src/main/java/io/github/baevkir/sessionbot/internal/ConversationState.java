@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.DynamicParameters;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.springframework.util.Assert;
 import org.telegram.telegrambots.meta.api.objects.User;
@@ -102,6 +103,21 @@ public final class ConversationState implements CommandContext {
         return command;
     }
 
+    /** Whether the conversation is in a group or supergroup. */
+    public boolean inGroup() {
+        return openingUpdate != null && GroupChats.isGroup(openingUpdate.getChatType());
+    }
+
+    /** A command conversation that has not closed. */
+    public boolean isOpen() {
+        return command && state != ContextState.close;
+    }
+
+    /** Whether {@code prompt} is one of the conversation's question messages. */
+    public boolean asked(MessageRef prompt) {
+        return questionMessages.stream().anyMatch(question -> prompt.equals(refOf(question)));
+    }
+
     public ContextState getState() {
         return state;
     }
@@ -190,5 +206,13 @@ public final class ConversationState implements CommandContext {
             return List.of();
         }
         return getCurrentUpdate().map(UpdateWrapper::getAnswers).orElse(List.of());
+    }
+
+    private static MessageRef refOf(Message question) {
+        try {
+            return MessageRef.of(question);
+        } catch (IllegalArgumentException unknown) {
+            return null;
+        }
     }
 }
