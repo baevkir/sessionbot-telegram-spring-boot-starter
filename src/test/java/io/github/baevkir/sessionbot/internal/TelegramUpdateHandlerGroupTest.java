@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.AuthInterceptor;
+import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
@@ -9,14 +10,20 @@ import io.github.baevkir.sessionbot.fixtures.EchoCommand;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.fixtures.OrderCommand;
+import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.reactivestreams.Publisher;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -25,6 +32,7 @@ import reactor.test.StepVerifier;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -33,8 +41,11 @@ import static io.github.baevkir.sessionbot.fixtures.Fixtures.alice;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.bob;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupMessageUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupReplyUpdate;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupTapUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.wrap;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 
 class TelegramUpdateHandlerGroupTest {
 
@@ -114,14 +125,174 @@ class TelegramUpdateHandlerGroupTest {
             .verifyComplete();
     }
 
+    @Test
+    void aTapOnAnotherMembersPromptIsAnsweredAndChangesNothing() throws Exception {
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?size")),
+            wrap(groupTapUpdate(2, 500, bob(), "m")),
+            wrap(groupTapUpdate(3, 500, alice(), "m")));
+
+        StepVerifier.create(texts(handler().handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("size"))
+            .expectNext("size:m")
+            .verifyComplete();
+        assertThat(tapAnswers()).filteredOn(answer -> "cb-2".equals(answer.getCallbackQueryId()))
+            .extracting(AnswerCallbackQuery::getText)
+            .containsExactly("This question is for another member");
+    }
+
+    @Test
+    void anOutOfDateAnswerTapGetsTheStaleToastAndNoHelp() throws Exception {
+        StepVerifier.create(handler().handleUpdates(Flux.just(wrap(groupTapUpdate(1, 777, bob(), "m")))))
+            .thenConsumeWhile(sent -> true)
+            .verifyComplete();
+
+        assertThat(tapAnswers()).extracting(AnswerCallbackQuery::getText).containsExactly("This button is out of date");
+        assertThat(executed()).noneMatch(SendMessage.class::isInstance);
+    }
+
+    @Test
+    void chatterIsNeitherAnAnswerNorHelp() {
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+            wrap(groupMessageUpdate(2, 101, alice(), "lol")),
+            wrap(groupReplyUpdate(3, 102, alice(), "book", 500)));
+
+        StepVerifier.create(texts(handler().handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:book")
+            .verifyComplete();
+    }
+
+    @Test
+    void chatterReachesOnlyTheUpdateHandlers() throws Exception {
+        var seen = new ArrayList<String>();
+        UpdateHandler chatter = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasMessage() && "lol".equals(update.getMessage().getText());
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                seen.add(update.getMessage().getText());
+                return Flux.empty();
+            }
+        };
+
+        StepVerifier.create(handler(List.of(), List.of(chatter))
+                .handleUpdates(Flux.just(wrap(groupMessageUpdate(1, 100, alice(), "lol")))))
+            .verifyComplete();
+
+        assertThat(seen).containsExactly("lol");
+        assertThat(executed()).noneMatch(SendMessage.class::isInstance);
+    }
+
+    @Test
+    void aServiceMessageGetsNoHelp() throws Exception {
+        var joined = groupMessageUpdate(1, 100, alice(), null);
+        joined.getMessage().setNewChatMembers(List.of(bob()));
+
+        StepVerifier.create(handler().handleUpdates(Flux.just(wrap(joined)))).verifyComplete();
+
+        assertThat(executed()).noneMatch(SendMessage.class::isInstance);
+    }
+
+    @Test
+    void theBotDoesNotWantChatterNoHandlerTakes() {
+        UpdateHandler anything = new UpdateHandler() {
+            @Override
+            public boolean supports(Update update) {
+                return update.hasMessage();
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, Update update) {
+                return Flux.empty();
+            }
+        };
+
+        assertThat(handler().wants(groupMessageUpdate(1, 100, alice(), "lol"))).isFalse();
+        assertThat(handler(List.of(), List.of(anything)).wants(groupMessageUpdate(1, 100, alice(), "lol"))).isTrue();
+        assertThat(handler().wants(groupMessageUpdate(1, 100, alice(), "/order"))).isTrue();
+        assertThat(handler().wants(groupReplyUpdate(1, 100, alice(), "book", 500))).isTrue();
+        assertThat(handler().wants(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "lol"))).isTrue();
+    }
+
+    @Test
+    void anUnknownCommandForNoBotIsIgnored() {
+        StepVerifier.create(texts(handler().handleUpdates(
+                Flux.just(wrap(groupMessageUpdate(1, 100, alice(), "/nosuch"))))))
+            .verifyComplete();
+        StepVerifier.create(texts(handler().handleUpdates(
+                Flux.just(wrap(groupMessageUpdate(1, 100, alice(), "/nosuch@TestBot"))))))
+            .expectNextCount(1)
+            .verifyComplete();
+    }
+
+    @Test
+    void aReplyToAnotherBotMessageIsBareAndKeepsTheConversation() {
+        TextHandler greeter = new TextHandler() {
+            @Override
+            public boolean supports(String text) {
+                return "hello".equals(text);
+            }
+
+            @Override
+            public Publisher<? extends PartialBotApiMethod<?>> handle(CommandContext context, String text) {
+                return Mono.just(SendMessage.builder().chatId(context.getChatId()).text("hi there").build());
+            }
+        };
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),
+            wrap(groupReplyUpdate(2, 101, alice(), "hello", 600)),
+            wrap(groupReplyUpdate(3, 102, alice(), "book", 500)));
+
+        StepVerifier.create(texts(handler(List.of(greeter), List.of()).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("hi there", "buy:book")
+            .verifyComplete();
+    }
+
+    @Test
+    void twoMembersOpeningTheSameCardGetTheirOwnConversations() {
+        var updates = Flux.just(
+            wrap(groupTapUpdate(1, 600, alice(), "/order?buy")),
+            wrap(groupTapUpdate(2, 600, bob(), "/order?buy")),
+            wrap(groupReplyUpdate(3, 102, alice(), "book", 500)),
+            wrap(groupReplyUpdate(4, 103, bob(), "pen", 501)));
+
+        StepVerifier.create(texts(handler().handleUpdates(updates)))
+            .expectNextCount(2)
+            .expectNext("buy:book", "buy:pen")
+            .verifyComplete();
+    }
+
     private TelegramUpdateHandler handler() {
+        return handler(List.of(), List.of());
+    }
+
+    private TelegramUpdateHandler handler(List<TextHandler> textHandlers, List<UpdateHandler> updateHandlers) {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         return new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
-            List.of(), List.of(), List.of(), List.of(), List.of(),
+            List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()),
-            List.of(), List.of(), Fixtures.labels(Locale.ENGLISH), Duration.ofMinutes(30), clock);
+            updateHandlers, List.of(), Fixtures.labels(Locale.ENGLISH), Duration.ofMinutes(30), clock);
+    }
+
+    private List<BotApiMethod<?>> executed() throws Exception {
+        ArgumentCaptor<BotApiMethod<?>> calls = ArgumentCaptor.captor();
+        verify(telegramClient, Mockito.atLeast(0)).execute(calls.capture());
+        return calls.getAllValues();
+    }
+
+    private List<AnswerCallbackQuery> tapAnswers() throws Exception {
+        return executed().stream()
+            .filter(AnswerCallbackQuery.class::isInstance)
+            .map(AnswerCallbackQuery.class::cast)
+            .toList();
     }
 
     private static Flux<String> texts(Flux<PartialBotApiMethod<?>> sent) {

@@ -31,6 +31,7 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
@@ -326,11 +327,14 @@ public class TelegramUpdateHandler {
     }
 
     /**
-     * Whether the update is worth taking in: a message or a tap on a chat's message always is, any other kind only
-     * when a handler takes it. Asked for every update on the intake thread, so a handler's {@code supports} is cheap.
+     * Whether the update is worth taking in: a tap on a chat's message always is, and so is a message unless it is a
+     * group's message not addressed to the bot; any other one only when a handler takes it. Asked for every update on
+     * the intake thread, so a handler's {@code supports} is cheap.
      */
     public boolean wants(Update update) {
-        if (update.hasMessage() || update.hasCallbackQuery() && update.getCallbackQuery().getMessage() != null) {
+        var message = update.getMessage();
+        if (update.hasMessage() && (!inGroup(message) || GroupChats.addressed(message, botUsername))
+            || update.hasCallbackQuery() && update.getCallbackQuery().getMessage() != null) {
             return true;
         }
         if (update.hasMyChatMember() && !membershipHandlers.isEmpty()) {
@@ -350,11 +354,38 @@ public class TelegramUpdateHandler {
                 .collectList()
                 .map(results -> new DispatchOutcome(false, results));
         }
-        var group = GroupChats.isGroup(update.getChatType());
-        // a group's conversations are its members'; any other chat has one, whoever sends
-        var member = group ? update.getFrom() : null;
+        if (!GroupChats.isGroup(update.getChatType())) {
+            // any chat but a group has one conversation, whoever sends
+            return converse(null, folded(update, null, conversations), conversations, false);
+        }
+        var member = update.getFrom();
+        return switch (GroupChats.route(update, conversations, botUsername, commandsFactory::knows)) {
+            case OPEN, CONTINUE -> converse(member, folded(update, member, conversations), conversations, true);
+            // a reply to a message of the bot that asked nothing: the member's own conversation stays as it was
+            case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, true);
+            case NOT_YOURS -> refusedTap(update, labels()::notYours);
+            case STALE -> refusedTap(update, labels()::staleAction);
+            case IGNORE -> {
+                log.debug("Ignoring update {} in chat {}: it is meant for another bot or member",
+                    update.getUpdate().getUpdateId(), update.getChatId());
+                yield Mono.just(new DispatchOutcome(false, List.of()));
+            }
+            case ELSEWHERE -> dispatchOther(update)
+                .collectList()
+                .map(results -> new DispatchOutcome(false, results));
+        };
+    }
+
+    /** The update folded into the member's conversation, which it then is. */
+    private ConversationState folded(UpdateWrapper update, User member, ChatConversations conversations) {
         var context = fold(conversations.of(member), update);
         conversations.put(member, context);
+        return context;
+    }
+
+    /** Dispatches the member's context: a group drops a closed conversation, a private chat ends its stream. */
+    private Mono<DispatchOutcome> converse(User member, ConversationState context, ChatConversations conversations,
+                                           boolean group) {
         return dispatch(context, continued -> conversations.put(member, continued))
             .collectList()
             .map(results -> {
@@ -365,6 +396,18 @@ public class TelegramUpdateHandler {
                 // a group's stream outlives its conversations: ending it would drop other members' queued updates
                 return new DispatchOutcome(!group && closed, results);
             });
+    }
+
+    /** Answers a group's tap that may not act, claiming the tap's answer. */
+    private Mono<DispatchOutcome> refusedTap(UpdateWrapper update, Function<CommandContext, String> text) {
+        var tap = update.getUpdate().getCallbackQuery();
+        var answer = AnswerCallbackQuery.builder()
+            .callbackQueryId(tap.getId())
+            .text(text.apply(CommandContext.of(update.getUpdate())))
+            .build();
+        return executed(Mono.just(answer))
+            .collectList()
+            .map(results -> new DispatchOutcome(false, results));
     }
 
     private ConversationState fold(ConversationState context, UpdateWrapper update) {
@@ -741,6 +784,14 @@ public class TelegramUpdateHandler {
             }
             executeResult(message);
         });
+    }
+
+    private BotLabels labels() {
+        return labels != null ? labels : commandsFactory.getHelpCommand().getLabels();
+    }
+
+    private static boolean inGroup(Message message) {
+        return message.getChat() != null && GroupChats.isGroup(message.getChat().getType());
     }
 
     private static SendChatAction typing(ConversationState context) {

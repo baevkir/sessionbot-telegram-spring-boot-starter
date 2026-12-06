@@ -1,6 +1,12 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
+import io.github.baevkir.sessionbot.UpdateWrapper;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+
+import java.util.Optional;
+import java.util.function.Predicate;
 
 /** What a group chat's updates say about whom they are meant for. */
 final class GroupChats {
@@ -25,5 +31,67 @@ final class GroupChats {
     /** Whether a group message may be meant for the bot: a command, or a reply to the bot. */
     static boolean addressed(Message message, String botUsername) {
         return message.hasText() && message.getText().startsWith("/") || repliesToBot(message, botUsername);
+    }
+
+    /** Where a group's message or tap goes, given its members' conversations. */
+    static Route route(UpdateWrapper update, ChatConversations conversations, String botUsername,
+                       Predicate<String> knownCommand) {
+        var member = update.getFrom();
+        if (update.getUpdate().hasCallbackQuery()) {
+            var owner = tappedPrompt(update).flatMap(conversations::askedBy);
+            if (owner.isPresent() && !sameMember(owner.get().getUser(), member)) {
+                return Route.NOT_YOURS;
+            }
+            if (update.isCommand()) {
+                return Route.OPEN;
+            }
+            return owner.isPresent() ? Route.CONTINUE : Route.STALE;
+        }
+        if (update.isCommand()) {
+            // a command that names no bot may be meant for another one
+            var forNoBot = update.getAddressee().isEmpty();
+            return forNoBot && !knownCommand.test(update.getCommand()) ? Route.IGNORE : Route.OPEN;
+        }
+        var message = update.getUpdate().getMessage();
+        var repliedTo = message.getReplyToMessage();
+        if (repliedTo != null) {
+            var prompt = MessageRef.chat(String.valueOf(message.getChatId()), repliedTo.getMessageId());
+            var owner = conversations.askedBy(prompt);
+            if (owner.isPresent()) {
+                return sameMember(owner.get().getUser(), member) ? Route.CONTINUE : Route.IGNORE;
+            }
+        }
+        return repliesToBot(message, botUsername) ? Route.BARE : Route.ELSEWHERE;
+    }
+
+    /** The tapped message's ref; empty when it has none, or one Telegram's data cannot make. */
+    private static Optional<MessageRef> tappedPrompt(UpdateWrapper update) {
+        try {
+            return TappedMessages.refOf(update);
+        } catch (IllegalArgumentException unknown) {
+            return Optional.empty();
+        }
+    }
+
+    private static boolean sameMember(User owner, User member) {
+        return owner != null && member != null && owner.getId().equals(member.getId());
+    }
+
+    /** Where a group's update goes. */
+    enum Route {
+        /** A command: a new conversation for the sender, replacing their own. */
+        OPEN,
+        /** An answer to the sender's own prompt. */
+        CONTINUE,
+        /** A reply to a message of the bot that is no open prompt: handled as an update outside any command. */
+        BARE,
+        /** A tap on another member's prompt. */
+        NOT_YOURS,
+        /** An answer tap on a message no open conversation asked. */
+        STALE,
+        /** A command for another bot, or a reply to another member's prompt. */
+        IGNORE,
+        /** Not addressed to the bot: only the update handlers see it. */
+        ELSEWHERE
     }
 }

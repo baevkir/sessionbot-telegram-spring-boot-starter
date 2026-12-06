@@ -1,11 +1,23 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.internal.GroupChats.Route;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GroupChatsTest {
+
+    private static final Predicate<String> KNOWN = Set.of("order", "help")::contains;
 
     @Test
     void groupsAreGroupAndSupergroup() {
@@ -55,5 +67,77 @@ class GroupChatsTest {
     @Test
     void aMessageWithoutTextIsAddressedOnlyAsAReply() {
         assertThat(GroupChats.addressed(Fixtures.groupMessage(100, Fixtures.alice(), null), "TestBot")).isFalse();
+    }
+
+    @Test
+    void aTapOnAnotherMembersPromptIsNotYours() {
+        assertThat(route(Fixtures.groupTapUpdate(1, 501, Fixtures.alice(), "x"))).isEqualTo(Route.NOT_YOURS);
+        assertThat(route(Fixtures.groupTapUpdate(2, 501, Fixtures.alice(), "/order?buy"))).isEqualTo(Route.NOT_YOURS);
+    }
+
+    @Test
+    void aCommandTapElsewhereOpensAConversation() {
+        assertThat(route(Fixtures.groupTapUpdate(1, 600, Fixtures.alice(), "/order?buy"))).isEqualTo(Route.OPEN);
+    }
+
+    @Test
+    void aTapOnTheTappersOwnPromptContinues() {
+        assertThat(route(Fixtures.groupTapUpdate(1, 500, Fixtures.alice(), "x"))).isEqualTo(Route.CONTINUE);
+    }
+
+    @Test
+    void anAnswerTapNobodyAskedForIsStale() {
+        assertThat(route(Fixtures.groupTapUpdate(1, 600, Fixtures.alice(), "x"))).isEqualTo(Route.STALE);
+    }
+
+    @Test
+    void aTapWhoseRefCannotBeBuiltIsStale() {
+        var tap = Fixtures.groupTapUpdate(1, 600, Fixtures.alice(), "x");
+        ((Message) tap.getCallbackQuery().getMessage()).setReceiverUser(Fixtures.bob());
+
+        assertThat(route(tap)).isEqualTo(Route.STALE);
+    }
+
+    @Test
+    void aKnownCommandOpensAndAnUnknownOneForNoBotIsIgnored() {
+        assertThat(route(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy"))).isEqualTo(Route.OPEN);
+        assertThat(route(Fixtures.groupMessageUpdate(2, 101, Fixtures.alice(), "/nosuch"))).isEqualTo(Route.IGNORE);
+        assertThat(route(Fixtures.groupMessageUpdate(3, 102, Fixtures.alice(), "/nosuch@TestBot")))
+            .isEqualTo(Route.OPEN);
+    }
+
+    @Test
+    void aReplyToTheMembersPromptContinuesAndToAnothersIsIgnored() {
+        assertThat(route(Fixtures.groupReplyUpdate(1, 100, Fixtures.alice(), "book", 500))).isEqualTo(Route.CONTINUE);
+        assertThat(route(Fixtures.groupReplyUpdate(2, 101, Fixtures.alice(), "book", 501))).isEqualTo(Route.IGNORE);
+    }
+
+    @Test
+    void aReplyToAnyOtherBotMessageIsBare() {
+        assertThat(route(Fixtures.groupReplyUpdate(1, 100, Fixtures.alice(), "hello", 600))).isEqualTo(Route.BARE);
+    }
+
+    @Test
+    void chatterAndServiceMessagesGoElsewhere() {
+        var joined = Fixtures.groupMessageUpdate(2, 101, Fixtures.alice(), null);
+        joined.getMessage().setNewChatMembers(List.of(Fixtures.bob()));
+
+        assertThat(route(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "lol"))).isEqualTo(Route.ELSEWHERE);
+        assertThat(route(joined)).isEqualTo(Route.ELSEWHERE);
+    }
+
+    /** Routes {@code update} while alice waits for an answer to prompt 500 and bob to prompt 501. */
+    private static Route route(Update update) {
+        var conversations = new ChatConversations(Clock.systemUTC(), Duration.ofMinutes(30));
+        conversations.put(Fixtures.alice(), waiting(Fixtures.alice(), 100, 500));
+        conversations.put(Fixtures.bob(), waiting(Fixtures.bob(), 101, 501));
+        return GroupChats.route(Fixtures.wrap(update), conversations, "TestBot", KNOWN);
+    }
+
+    private static ConversationState waiting(User member, int messageId, int promptId) {
+        var command = Fixtures.wrap(Fixtures.groupMessageUpdate(1, messageId, member, "/order?buy"));
+        return ConversationState.forCommand(command)
+            .startProgress()
+            .addQuestionMessage(Fixtures.groupMessage(promptId, Fixtures.bot(), "product?"));
     }
 }
