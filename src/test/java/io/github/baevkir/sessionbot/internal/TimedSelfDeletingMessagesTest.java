@@ -14,6 +14,7 @@ import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -38,6 +39,8 @@ import java.util.Locale;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,8 +60,8 @@ class TimedSelfDeletingMessagesTest {
     @BeforeEach
     void setUp() {
         sender = Mockito.mock(MessageSender.class);
-        when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(sent)));
-        when(sender.delete(any(MessageRef.class))).thenReturn(Mono.empty());
+        when(sender.send(any())).thenReturn(Mono.just(sent));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
         scheduler = VirtualTimeScheduler.create();
         timers = new DeletionTimers(sender, scheduler);
         selfDeletingMessages =
@@ -71,16 +74,15 @@ class TimedSelfDeletingMessagesTest {
         StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectNext(sent).verifyComplete();
 
         scheduler.advanceTimeBy(Duration.ofSeconds(4));
-        verify(sender, never()).delete(any(MessageRef.class));
+        verify(sender, never()).delete(anyString(), anyInt());
         scheduler.advanceTimeBy(Duration.ofSeconds(1));
-        verify(sender).delete(MessageRef.chat("42", 500));
+        verify(sender).delete("42", 500);
     }
 
     @DisplayName("a send that fails fails the Mono and schedules nothing")
     @Test
     void aFailedSendSchedulesNothing() {
-        when(sender.sendWithResult(any()))
-            .thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
+        when(sender.send(any())).thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
 
         StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectError(TelegramCallException.class).verify();
 
@@ -90,8 +92,8 @@ class TimedSelfDeletingMessagesTest {
     @DisplayName("nothing is sent before subscription")
     @Test
     void nothingIsSentBeforeSubscription() {
-        PublisherProbe<SentMessage> probe = PublisherProbe.of(Mono.just(SentMessage.of(sent)));
-        when(sender.sendWithResult(any())).thenReturn(probe.mono());
+        PublisherProbe<Message> probe = PublisherProbe.of(Mono.just(sent));
+        when(sender.send(any())).thenReturn(probe.mono());
 
         selfDeletingMessages.send(text(), TTL);
         selfDeletingMessages.sendClosable(text(), TTL);
@@ -160,7 +162,7 @@ class TimedSelfDeletingMessagesTest {
         StepVerifier.create(selfDeletingMessages.sendClosable(message, TTL))
             .expectError(IllegalArgumentException.class).verify();
 
-        verify(sender, never()).sendWithResult(any());
+        verify(sender, never()).send(any());
     }
 
     @DisplayName("the close row is one button with the bot-wide caption and the reserved callback data")
@@ -176,7 +178,8 @@ class TimedSelfDeletingMessagesTest {
     @Test
     void aMessageForOneMemberIsDeletedAsAnEphemeralOne() {
         var ephemeral = Fixtures.ephemeralMessage(42, 9, Fixtures.user(8L, "member"));
-        when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(ephemeral)));
+        when(sender.send(any())).thenReturn(Mono.just(ephemeral));
+        when(sender.delete(MessageRef.ephemeral("42", 8L, 9))).thenReturn(Mono.empty());
 
         StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectNext(ephemeral).verifyComplete();
         scheduler.advanceTimeBy(TTL);
@@ -188,11 +191,16 @@ class TimedSelfDeletingMessagesTest {
     @Test
     void aCallbackOnlySendCompletesEmptyAndSchedulesNothing() {
         when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(SendMessageResult.callbackSuccess())));
+        var reply = SendMessage.builder().chatId("42").text("hi")
+            .ephemeralMessageParameters(EphemeralMessageParameters.builder().callbackQueryId("cb-1").build())
+            .build();
 
-        StepVerifier.create(selfDeletingMessages.send(text(), TTL)).verifyComplete();
+        StepVerifier.create(selfDeletingMessages.send(reply, TTL)).verifyComplete();
         scheduler.advanceTimeBy(TTL);
 
         assertThat(timers.pendingCount()).isZero();
+        verify(sender).sendWithResult(reply);
+        verify(sender, never()).send(any());
         verify(sender, never()).delete(any(MessageRef.class));
     }
 
@@ -216,7 +224,7 @@ class TimedSelfDeletingMessagesTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private InlineKeyboardMarkup keyboardSent() {
         ArgumentCaptor<PartialBotApiMethod> sends = ArgumentCaptor.forClass(PartialBotApiMethod.class);
-        verify(sender, Mockito.atLeastOnce()).sendWithResult(sends.capture());
+        verify(sender, Mockito.atLeastOnce()).send(sends.capture());
         return (InlineKeyboardMarkup) ((SendMessage) sends.getValue()).getReplyMarkup();
     }
 

@@ -51,7 +51,6 @@ class ResponseExecutorTest {
         when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
         when(sender.edit(any())).thenReturn(Mono.empty());
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
-        when(sender.delete(any(MessageRef.class))).thenReturn(Mono.empty());
         var labels = Fixtures.labels(Locale.ENGLISH);
         var renderer = new ScreenRenderer(labels, type -> true);
         executor = new ResponseExecutor(renderer, new MessageScreenSender(sender, renderer), sender, labels);
@@ -63,7 +62,7 @@ class ResponseExecutorTest {
 
         var order = inOrder(sender);
         order.verify(sender).send(any());
-        order.verify(sender).delete(MessageRef.chat(CHAT, 100));
+        order.verify(sender).delete(CHAT, 100);
     }
 
     @Test
@@ -108,8 +107,8 @@ class ResponseExecutorTest {
         StepVerifier.create(executor.execute(Response.send(screen).then(Response.delete(List.of(5, 6))), tap()))
             .verifyComplete();
 
-        verify(sender).delete(MessageRef.chat(CHAT, 5));
-        verify(sender).delete(MessageRef.chat(CHAT, 6));
+        verify(sender).delete(CHAT, 5);
+        verify(sender).delete(CHAT, 6);
     }
 
     @Test
@@ -120,12 +119,12 @@ class ResponseExecutorTest {
             .verifyComplete();
 
         assertThat(output).contains("WARN " + ResponseExecutor.class.getName());
-        verify(sender).delete(MessageRef.chat(CHAT, 5));
+        verify(sender).delete(CHAT, 5);
     }
 
     @Test
     void aRefusedDeleteDropsTheKeyboard() {
-        when(sender.delete(MessageRef.chat(CHAT, 5))).thenReturn(Mono.error(
+        when(sender.delete(CHAT, 5)).thenReturn(Mono.error(
             new MessageUnavailableException(null, CHAT, 400, "Bad Request: message can't be deleted", null, null)));
 
         StepVerifier.create(executor.execute(Response.delete(List.of(5)), tap())).verifyComplete();
@@ -170,11 +169,12 @@ class ResponseExecutorTest {
     void aRemoveStepDeletesEachRefInOrder() {
         var first = MessageRef.chat(CHAT, 5);
         var second = MessageRef.ephemeral(CHAT, 8L, 9);
+        when(sender.delete(second)).thenReturn(Mono.empty());
 
         StepVerifier.create(executor.execute(Response.delete(first, second), tap())).verifyComplete();
 
         var order = inOrder(sender);
-        order.verify(sender).delete(first);
+        order.verify(sender).delete(CHAT, 5);
         order.verify(sender).delete(second);
     }
 
@@ -204,6 +204,7 @@ class ResponseExecutorTest {
     @Test
     void deleteCardOfAnEphemeralCardDeletesItWithItsOwnMethod() {
         var tap = Fixtures.wrap(Fixtures.ephemeralTapUpdate(1, CHAT_ID, 9, Fixtures.user(8L, "member"), "/x"));
+        when(sender.delete(MessageRef.ephemeral(CHAT, 8L, 9))).thenReturn(Mono.empty());
 
         StepVerifier.create(executor.execute(Response.deleteCard(), ConversationState.forCommand(tap)))
             .verifyComplete();
@@ -222,6 +223,15 @@ class ResponseExecutorTest {
         verify(sender).edit(edit.capture());
         assertThat(edit.getValue().getBusinessConnectionId()).isEqualTo("bc-1");
         assertThat(edit.getValue().getMessageId()).isEqualTo(5);
+    }
+
+    @Test
+    void aFailedRemoveLogsTheMessageItWasFor(CapturedOutput output) {
+        when(sender.edit(any())).thenReturn(Mono.error(new IllegalStateException("boom")));
+
+        StepVerifier.create(executor.execute(Response.delete(MessageRef.inline("inl-1")), tap())).verifyComplete();
+
+        assertThat(output).contains("inl-1");
     }
 
     private static MessageUnavailableException refused() {

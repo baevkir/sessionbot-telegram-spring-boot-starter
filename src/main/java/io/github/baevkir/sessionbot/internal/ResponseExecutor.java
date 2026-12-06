@@ -86,21 +86,22 @@ public class ResponseExecutor {
             }
             case Response.DeleteCard ignored -> () -> deleteCard(context);
             case Response.Delete delete -> () -> Flux.fromIterable(delete.messageIds())
-                .concatMap(messageId -> remove(MessageRef.chat(chatId, messageId), chatId))
+                .concatMap(messageId -> remove(MessageRef.chat(chatId, messageId)))
                 .then();
             case Response.Remove remove -> () -> Flux.fromIterable(remove.messages())
-                .concatMap(message -> remove(message, chatId))
+                .concatMap(this::remove)
                 .then();
         };
     }
 
     private static Mono<Void> run(Supplier<Mono<?>> call, String chatId) {
-        return Mono.defer(call).then().onErrorResume(error -> failed(chatId, error));
+        return Mono.defer(call).then()
+            .onErrorResume(error -> failed(error, "A response step in chat {} failed", chatId));
     }
 
     private Mono<Void> deleteCard(CommandContext context) {
         return context.getOpeningCallbackMessageRef()
-            .map(card -> remove(card, context.getChatId()))
+            .map(this::remove)
             .orElseGet(() -> {
                 log.debug("No card to delete in chat {}", context.getChatId());
                 return Mono.empty();
@@ -111,20 +112,20 @@ public class ResponseExecutor {
      * Deletes the message; one Telegram refuses to delete (over 48 hours old) loses its keyboard instead, and so
      * does an inline-mode one, which cannot be deleted.
      */
-    private Mono<Void> remove(MessageRef message, String chatId) {
+    private Mono<Void> remove(MessageRef message) {
         var removed = message.delete().isEmpty()
             ? messageSender.edit(message.editKeyboard(null))
-            : messageSender.delete(message).onErrorResume(MessageUnavailableException.class,
+            : MessageDeletes.delete(messageSender, message).onErrorResume(MessageUnavailableException.class,
                 refused -> messageSender.edit(message.editKeyboard(null)));
-        return removed.onErrorResume(error -> failed(chatId, error));
+        return removed.onErrorResume(error -> failed(error, "Removing message {} failed", message));
     }
 
     /** Telegram's refusal is logged by the default {@link MessageSender} already; anything else is a warning here. */
-    private static Mono<Void> failed(String chatId, Throwable error) {
+    private static Mono<Void> failed(Throwable error, String format, Object subject) {
         if (error instanceof TelegramCallException) {
-            log.debug("A response step in chat {} failed", chatId, error);
+            log.debug(format, subject, error);
         } else {
-            log.warn("A response step in chat {} failed", chatId, error);
+            log.warn(format, subject, error);
         }
         return Mono.empty();
     }

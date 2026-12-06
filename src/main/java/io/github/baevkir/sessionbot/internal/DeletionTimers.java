@@ -65,7 +65,7 @@ public class DeletionTimers {
         handle.update(Mono.delay(ttl, scheduler)
             .then(Mono.defer(() -> {
                 pending.remove(message, handle);
-                return messageSender.delete(message);
+                return MessageDeletes.delete(messageSender, message);
             }))
             .onErrorResume(error -> failed("delete", message, error))
             .subscribe());
@@ -86,7 +86,7 @@ public class DeletionTimers {
     public Mono<Void> close(MessageRef message, InlineKeyboardMarkup keyboard) {
         return Mono.defer(() -> {
                 cancel(message);
-                return messageSender.delete(message);
+                return MessageDeletes.delete(messageSender, message);
             })
             .onErrorResume(MessageUnavailableException.class, refusal -> keyboard == null
                 ? Mono.empty()

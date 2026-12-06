@@ -181,6 +181,7 @@ class ExecutorMessageSenderTest {
         StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
         StepVerifier.create(sender.edit(edit)).expectError(TelegramCallException.class).verify();
         StepVerifier.create(sender.delete("42", 7)).expectError(TelegramCallException.class).verify();
+        StepVerifier.create(sender.sendWithResult(card)).expectError(TelegramCallException.class).verify();
     }
 
     @DisplayName("an exception that is not Telegram's arrives as an error of the Mono")

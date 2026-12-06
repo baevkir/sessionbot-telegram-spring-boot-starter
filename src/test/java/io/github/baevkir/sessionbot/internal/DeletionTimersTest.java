@@ -25,9 +25,12 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DeletionTimersTest {
@@ -45,7 +48,7 @@ class DeletionTimersTest {
     @BeforeEach
     void setUp() {
         sender = Mockito.mock(MessageSender.class);
-        when(sender.delete(any(MessageRef.class))).thenReturn(Mono.empty());
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
         when(sender.edit(any())).thenReturn(Mono.empty());
         scheduler = VirtualTimeScheduler.create();
         timers = new DeletionTimers(sender, scheduler);
@@ -57,10 +60,10 @@ class DeletionTimersTest {
         timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
 
         scheduler.advanceTimeBy(Duration.ofSeconds(4));
-        verify(sender, never()).delete(MessageRef.chat("42", 7));
+        verify(sender, never()).delete("42", 7);
 
         scheduler.advanceTimeBy(Duration.ofSeconds(1));
-        verify(sender, times(1)).delete(MessageRef.chat("42", 7));
+        verify(sender, times(1)).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
     }
 
@@ -72,7 +75,7 @@ class DeletionTimersTest {
         timers.cancel(MessageRef.chat("42", 7));
         scheduler.advanceTimeBy(Duration.ofMinutes(1));
 
-        verify(sender, never()).delete(any(MessageRef.class));
+        verifyNoInteractions(sender);
         assertThat(timers.pendingCount()).isZero();
     }
 
@@ -82,19 +85,19 @@ class DeletionTimersTest {
         timers.schedule(MessageRef.chat("42", 7), Duration.ZERO);
         scheduler.advanceTime();
 
-        verify(sender, times(1)).delete(MessageRef.chat("42", 7));
+        verify(sender, times(1)).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
     }
 
     @DisplayName("a zero TTL whose delete is still in flight leaves no entry")
     @Test
     void anAsynchronousDeleteWithAZeroTtlLeavesNoEntry() {
-        when(sender.delete(MessageRef.chat("42", 7))).thenReturn(Mono.never());
+        when(sender.delete("42", 7)).thenReturn(Mono.never());
 
         timers.schedule(MessageRef.chat("42", 7), Duration.ZERO);
         scheduler.advanceTime();
 
-        verify(sender).delete(MessageRef.chat("42", 7));
+        verify(sender).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
     }
 
@@ -105,22 +108,22 @@ class DeletionTimersTest {
         timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(10));
 
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
-        verify(sender, never()).delete(MessageRef.chat("42", 7));
+        verify(sender, never()).delete("42", 7);
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
-        verify(sender, times(1)).delete(MessageRef.chat("42", 7));
+        verify(sender, times(1)).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
     }
 
     @DisplayName("a delete that fails is completed quietly")
     @Test
     void aFailedDeleteIsCompletedQuietly() {
-        when(sender.delete(MessageRef.chat("42", 7)))
+        when(sender.delete("42", 7))
             .thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
 
         timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
 
-        verify(sender).delete(MessageRef.chat("42", 7));
+        verify(sender).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
     }
 
@@ -133,7 +136,7 @@ class DeletionTimersTest {
         timers.shutdown();
         scheduler.advanceTimeBy(Duration.ofHours(1));
 
-        verify(sender, never()).delete(any(MessageRef.class));
+        verifyNoInteractions(sender);
         assertThat(timers.pendingCount()).isZero();
     }
 
@@ -145,7 +148,7 @@ class DeletionTimersTest {
         StepVerifier.create(timers.close(MessageRef.chat("42", 7), null)).verifyComplete();
         scheduler.advanceTimeBy(Duration.ofSeconds(10));
 
-        verify(sender, times(1)).delete(MessageRef.chat("42", 7));
+        verify(sender, times(1)).delete("42", 7);
         verify(sender, never()).edit(any());
     }
 
@@ -200,7 +203,7 @@ class DeletionTimersTest {
     @DisplayName("any other failure of the delete makes no edit")
     @Test
     void anyOtherFailureMakesNoEdit() {
-        when(sender.delete(MessageRef.chat("42", 7))).thenReturn(
+        when(sender.delete("42", 7)).thenReturn(
             Mono.error(new ChatUnavailableException(null, "42", 403, "Forbidden: bot was blocked by the user", null, null)));
 
         StepVerifier.create(timers.close(MessageRef.chat("42", 7), keyboard(new InlineKeyboardRow(close))))
@@ -217,7 +220,7 @@ class DeletionTimersTest {
 
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
 
-        verify(sender, never()).delete(MessageRef.chat("42", 7));
+        verify(sender, never()).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
     }
 
@@ -225,6 +228,7 @@ class DeletionTimersTest {
     @Test
     void anEphemeralMessageIsDeletedWithItsOwnRef() {
         var ref = MessageRef.ephemeral("42", 8L, 9);
+        when(sender.delete(ref)).thenReturn(Mono.empty());
 
         timers.schedule(ref, Duration.ofSeconds(5));
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
@@ -250,8 +254,21 @@ class DeletionTimersTest {
         assertThat(edit.getValue().getReplyMarkup().getKeyboard()).containsExactly(new InlineKeyboardRow(buttonA));
     }
 
+    @DisplayName("a business message is deleted through its ref, not as a plain chat message")
+    @Test
+    void aBusinessMessageIsDeletedThroughItsRef() {
+        var ref = new MessageRef.Chat("42", 7, "bc-1");
+        when(sender.delete(ref)).thenReturn(Mono.empty());
+
+        timers.schedule(ref, Duration.ofSeconds(5));
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+
+        verify(sender).delete(ref);
+        verify(sender, never()).delete(anyString(), anyInt());
+    }
+
     private void refuseTheDelete() {
-        when(sender.delete(MessageRef.chat("42", 7))).thenReturn(
+        when(sender.delete("42", 7)).thenReturn(
             Mono.error(new MessageUnavailableException(null, "42", 400, "Bad Request: message can't be deleted", null, null)));
     }
 

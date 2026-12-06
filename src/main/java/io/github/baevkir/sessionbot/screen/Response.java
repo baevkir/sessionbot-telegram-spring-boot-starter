@@ -12,8 +12,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * What a handler wants done, as a value: steps the library carries out in order, in the chat of the command
- * that returned it, and an answer to the tap (a toast or an alert), sent first. Immutable.
+ * What a handler wants done, as a value: steps the library carries out in order, and an answer to the tap (a toast
+ * or an alert), sent first. A step that names no {@link MessageRef} acts in the chat of the command that returned
+ * it. Immutable.
  */
 @EqualsAndHashCode
 @ToString
