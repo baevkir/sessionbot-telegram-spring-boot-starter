@@ -27,6 +27,9 @@
   message, of any kind, including an inline-mode or ephemeral one, which has no message id.
 - **`ScreenSender.show(MessageRef, …)` and `showOnCard`** (#89): show a screen on a message of any kind and emit
   the ref of where it ended up. An app's own `ScreenSender` gets defaults that cover a plain chat message.
+- **`Response.edit(MessageRef, Screen)` and `Response.delete(MessageRef...)`** (#89): edit or delete a message of
+  any kind. `Response.deleteCard()` deletes an ephemeral card with its own method and drops an inline-mode card's
+  keyboard.
 
 ## 0.5.0 — 2026-12-05
 

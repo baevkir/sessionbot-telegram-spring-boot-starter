@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
@@ -14,6 +15,8 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -48,6 +51,7 @@ class ResponseExecutorTest {
         when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
         when(sender.edit(any())).thenReturn(Mono.empty());
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+        when(sender.delete(any(MessageRef.class))).thenReturn(Mono.empty());
         var labels = Fixtures.labels(Locale.ENGLISH);
         var renderer = new ScreenRenderer(labels, type -> true);
         executor = new ResponseExecutor(renderer, new MessageScreenSender(sender, renderer), sender, labels);
@@ -59,7 +63,7 @@ class ResponseExecutorTest {
 
         var order = inOrder(sender);
         order.verify(sender).send(any());
-        order.verify(sender).delete(CHAT, 100);
+        order.verify(sender).delete(MessageRef.chat(CHAT, 100));
     }
 
     @Test
@@ -104,8 +108,8 @@ class ResponseExecutorTest {
         StepVerifier.create(executor.execute(Response.send(screen).then(Response.delete(List.of(5, 6))), tap()))
             .verifyComplete();
 
-        verify(sender).delete(CHAT, 5);
-        verify(sender).delete(CHAT, 6);
+        verify(sender).delete(MessageRef.chat(CHAT, 5));
+        verify(sender).delete(MessageRef.chat(CHAT, 6));
     }
 
     @Test
@@ -116,12 +120,12 @@ class ResponseExecutorTest {
             .verifyComplete();
 
         assertThat(output).contains("WARN " + ResponseExecutor.class.getName());
-        verify(sender).delete(CHAT, 5);
+        verify(sender).delete(MessageRef.chat(CHAT, 5));
     }
 
     @Test
     void aRefusedDeleteDropsTheKeyboard() {
-        when(sender.delete(CHAT, 5)).thenReturn(Mono.error(
+        when(sender.delete(MessageRef.chat(CHAT, 5))).thenReturn(Mono.error(
             new MessageUnavailableException(null, CHAT, 400, "Bad Request: message can't be deleted", null, null)));
 
         StepVerifier.create(executor.execute(Response.delete(List.of(5)), tap())).verifyComplete();
@@ -149,6 +153,79 @@ class ResponseExecutorTest {
         StepVerifier.create(executor.execute(Response.deleteCard(), Fixtures.contextFor("/x"))).verifyComplete();
 
         verifyNoInteractions(sender);
+    }
+
+    @Test
+    void aShowStepEditsItsRef() {
+        StepVerifier.create(executor.execute(Response.edit(MessageRef.ephemeral(CHAT, 8L, 9), screen), tap()))
+            .verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditEphemeralMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getEphemeralMessageId()).isEqualTo(9);
+        assertThat(edit.getValue().getReceiverUserId()).isEqualTo(8L);
+    }
+
+    @Test
+    void aRemoveStepDeletesEachRefInOrder() {
+        var first = MessageRef.chat(CHAT, 5);
+        var second = MessageRef.ephemeral(CHAT, 8L, 9);
+
+        StepVerifier.create(executor.execute(Response.delete(first, second), tap())).verifyComplete();
+
+        var order = inOrder(sender);
+        order.verify(sender).delete(first);
+        order.verify(sender).delete(second);
+    }
+
+    @Test
+    void aRemoveTelegramRefusesLosesItsKeyboardInstead() {
+        var ref = MessageRef.ephemeral(CHAT, 8L, 9);
+        when(sender.delete(ref)).thenReturn(Mono.error(refused()));
+
+        StepVerifier.create(executor.execute(Response.delete(ref), tap())).verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditEphemeralMessageReplyMarkup.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue()).usingRecursiveComparison().isEqualTo(ref.editKeyboard(null));
+    }
+
+    @Test
+    void removingAnInlineMessageOnlyDropsItsKeyboard() {
+        StepVerifier.create(executor.execute(Response.delete(MessageRef.inline("inl-1")), tap())).verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageReplyMarkup.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getInlineMessageId()).isEqualTo("inl-1");
+        assertThat(edit.getValue().getReplyMarkup()).isNull();
+        verify(sender, never()).delete(any(MessageRef.class));
+    }
+
+    @Test
+    void deleteCardOfAnEphemeralCardDeletesItWithItsOwnMethod() {
+        var tap = Fixtures.wrap(Fixtures.ephemeralTapUpdate(1, CHAT_ID, 9, Fixtures.user(8L, "member"), "/x"));
+
+        StepVerifier.create(executor.execute(Response.deleteCard(), ConversationState.forCommand(tap)))
+            .verifyComplete();
+
+        verify(sender).delete(MessageRef.ephemeral(CHAT, 8L, 9));
+    }
+
+    @Test
+    void aRefusedBusinessDeleteDropsTheKeyboardThroughItsConnection() {
+        var ref = new MessageRef.Chat(CHAT, 5, "bc-1");
+        when(sender.delete(ref)).thenReturn(Mono.error(refused()));
+
+        StepVerifier.create(executor.execute(Response.delete(ref), tap())).verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageReplyMarkup.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getBusinessConnectionId()).isEqualTo("bc-1");
+        assertThat(edit.getValue().getMessageId()).isEqualTo(5);
+    }
+
+    private static MessageUnavailableException refused() {
+        return new MessageUnavailableException(null, CHAT, 400, "Bad Request: message can't be deleted", null, null);
     }
 
     private static ConversationState tap() {

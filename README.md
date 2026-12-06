@@ -318,6 +318,8 @@ return Response.deleteCard().then(Response.send(listsScreen.render(lists)));
 - `Response.onCard(screen)` edits the card the conversation was opened from (the message whose button
   started it), else sends a new message. `send(screen)`, `edit(messageId, screen)` (else send),
   `deleteCard()`, `delete(messageIds)`, and `then(response)` to add another response's steps.
+  `edit(ref, screen)` and `delete(refs...)` take a `MessageRef`, so they reach an ephemeral or
+  inline-mode message too; an inline-mode message cannot be deleted, so it loses its keyboard instead.
 - `.toast(text)` or `.alert(text)` answers the tap, before the steps. A conversation completed by a
   typed reply has no tap to answer, so the toast is dropped there. `Response.empty().toast(...)` only
   answers.

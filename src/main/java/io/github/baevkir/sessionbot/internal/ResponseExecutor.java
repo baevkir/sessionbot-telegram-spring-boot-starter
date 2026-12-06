@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
@@ -9,7 +10,6 @@ import io.github.baevkir.sessionbot.screen.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
-import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.User;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -70,7 +70,7 @@ public class ResponseExecutor {
         return switch (step) {
             case Response.OnCard onCard -> {
                 var rendered = renderer.render(onCard.screen(), viewer);
-                yield () -> screens.onCard(context, rendered);
+                yield () -> screens.showOnCard(context, rendered);
             }
             case Response.Send send -> {
                 var rendered = renderer.render(send.screen(), viewer);
@@ -78,11 +78,18 @@ public class ResponseExecutor {
             }
             case Response.Edit edit -> {
                 var rendered = renderer.render(edit.screen(), viewer);
-                yield () -> screens.show(chatId, edit.messageId(), rendered);
+                yield () -> screens.show(MessageRef.chat(chatId, edit.messageId()), rendered);
+            }
+            case Response.Show show -> {
+                var rendered = renderer.render(show.screen(), viewer);
+                yield () -> screens.show(show.card(), rendered);
             }
             case Response.DeleteCard ignored -> () -> deleteCard(context);
             case Response.Delete delete -> () -> Flux.fromIterable(delete.messageIds())
-                .concatMap(messageId -> delete(chatId, messageId))
+                .concatMap(messageId -> remove(MessageRef.chat(chatId, messageId), chatId))
+                .then();
+            case Response.Remove remove -> () -> Flux.fromIterable(remove.messages())
+                .concatMap(message -> remove(message, chatId))
                 .then();
         };
     }
@@ -92,22 +99,24 @@ public class ResponseExecutor {
     }
 
     private Mono<Void> deleteCard(CommandContext context) {
-        return context.getOpeningCallbackMessage()
-            .map(card -> delete(context.getChatId(), card.getMessageId()))
+        return context.getOpeningCallbackMessageRef()
+            .map(card -> remove(card, context.getChatId()))
             .orElseGet(() -> {
                 log.debug("No card to delete in chat {}", context.getChatId());
                 return Mono.empty();
             });
     }
 
-    /** Deletes the message; one Telegram refuses to delete (over 48 hours old) loses its keyboard instead. */
-    private Mono<Void> delete(String chatId, Integer messageId) {
-        return messageSender.delete(chatId, messageId)
-            .onErrorResume(MessageUnavailableException.class, refused -> messageSender.edit(EditMessageReplyMarkup.builder()
-                .chatId(chatId)
-                .messageId(messageId)
-                .build()))
-            .onErrorResume(error -> failed(chatId, error));
+    /**
+     * Deletes the message; one Telegram refuses to delete (over 48 hours old) loses its keyboard instead, and so
+     * does an inline-mode one, which cannot be deleted.
+     */
+    private Mono<Void> remove(MessageRef message, String chatId) {
+        var removed = message.delete().isEmpty()
+            ? messageSender.edit(message.editKeyboard(null))
+            : messageSender.delete(message).onErrorResume(MessageUnavailableException.class,
+                refused -> messageSender.edit(message.editKeyboard(null)));
+        return removed.onErrorResume(error -> failed(chatId, error));
     }
 
     /** Telegram's refusal is logged by the default {@link MessageSender} already; anything else is a warning here. */

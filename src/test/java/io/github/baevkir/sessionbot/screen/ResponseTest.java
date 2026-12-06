@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.screen;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.Test;
 
@@ -7,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ResponseTest {
 
@@ -54,5 +56,26 @@ class ResponseTest {
         base.toast("x");
         base.then(Response.deleteCard());
         assertThat(base).isEqualTo(Response.send(screen));
+    }
+
+    @Test
+    void editOfARefIsAShowStep() {
+        var ref = MessageRef.ephemeral("42", 8L, 9);
+
+        assertThat(Response.edit(ref, screen).steps()).containsExactly(new Response.Show(ref, screen));
+    }
+
+    @Test
+    void deleteOfRefsIsARemoveStep() {
+        var first = MessageRef.chat("42", 5);
+        var second = MessageRef.inline("inl-1");
+
+        assertThat(Response.delete(first, second).steps()).containsExactly(new Response.Remove(List.of(first, second)));
+    }
+
+    @Test
+    void aRemoveStepRefusesANullRef() {
+        assertThatThrownBy(() -> Response.delete(MessageRef.chat("42", 5), null))
+            .isInstanceOf(NullPointerException.class);
     }
 }
