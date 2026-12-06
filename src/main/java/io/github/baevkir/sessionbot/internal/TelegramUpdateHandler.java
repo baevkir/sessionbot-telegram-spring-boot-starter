@@ -23,6 +23,7 @@ import io.github.baevkir.sessionbot.handler.UpdateHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import lombok.extern.slf4j.Slf4j;
 import org.reactivestreams.Publisher;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
@@ -507,8 +508,12 @@ public class TelegramUpdateHandler {
                         + "so the command's answer is not sent", answer.getCallbackQueryId());
                     return;
                 }
+                var asking = ContextState.progress.equals(context.getState());
+                if (asking && context.inGroup() && message instanceof SendMessage prompt) {
+                    GroupChats.asGroupPrompt(prompt, context);
+                }
                 var result = executeResult(message);
-                if (result instanceof Message resultMessage && ContextState.progress.equals(context.getState())) {
+                if (result instanceof Message resultMessage && asking) {
                     context.addQuestionMessage(resultMessage);
                 }
             });

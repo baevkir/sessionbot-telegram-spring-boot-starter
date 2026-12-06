@@ -24,6 +24,7 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -268,6 +269,29 @@ class TelegramUpdateHandlerGroupTest {
             .verifyComplete();
     }
 
+    @Test
+    void aGroupPromptIsSentAsAReplyWithForceReply() throws Exception {
+        StepVerifier.create(handler().handleUpdates(Flux.just(wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")))))
+            .thenConsumeWhile(sent -> true)
+            .verifyComplete();
+
+        var prompt = sentMessages().getFirst();
+        assertThat(prompt.getReplyMarkup()).isInstanceOfSatisfying(ForceReplyKeyboard.class,
+            keyboard -> assertThat(keyboard.getSelective()).isTrue());
+        assertThat(prompt.getReplyParameters().getMessageId()).isEqualTo(100);
+    }
+
+    @Test
+    void aPrivatePromptIsSentAsToday() throws Exception {
+        var update = wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy"));
+
+        StepVerifier.create(handler().handleUpdates(Flux.just(update))).thenConsumeWhile(sent -> true).verifyComplete();
+
+        var prompt = sentMessages().getFirst();
+        assertThat(prompt.getReplyMarkup()).isNull();
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
     private TelegramUpdateHandler handler() {
         return handler(List.of(), List.of());
     }
@@ -286,6 +310,13 @@ class TelegramUpdateHandlerGroupTest {
         ArgumentCaptor<BotApiMethod<?>> calls = ArgumentCaptor.captor();
         verify(telegramClient, Mockito.atLeast(0)).execute(calls.capture());
         return calls.getAllValues();
+    }
+
+    private List<SendMessage> sentMessages() throws Exception {
+        return executed().stream()
+            .filter(SendMessage.class::isInstance)
+            .map(SendMessage.class::cast)
+            .toList();
     }
 
     private List<AnswerCallbackQuery> tapAnswers() throws Exception {

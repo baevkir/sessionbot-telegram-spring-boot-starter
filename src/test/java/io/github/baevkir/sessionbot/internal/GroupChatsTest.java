@@ -3,9 +3,15 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.internal.GroupChats.Route;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -124,6 +130,82 @@ class GroupChatsTest {
 
         assertThat(route(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "lol"))).isEqualTo(Route.ELSEWHERE);
         assertThat(route(joined)).isEqualTo(Route.ELSEWHERE);
+    }
+
+    @Test
+    void aPromptWithoutMarkupForcesAReplyFromItsMember() {
+        var conversation = ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")));
+        var prompt = prompt();
+
+        GroupChats.asGroupPrompt(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isInstanceOfSatisfying(ForceReplyKeyboard.class, keyboard -> {
+            assertThat(keyboard.getForceReply()).isTrue();
+            assertThat(keyboard.getSelective()).isTrue();
+        });
+        assertThat(prompt.getReplyParameters().getMessageId()).isEqualTo(100);
+        assertThat(prompt.getReplyParameters().getAllowSendingWithoutReply()).isTrue();
+    }
+
+    @Test
+    void thePromptRepliesToTheMembersLatestMessage() {
+        var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")))
+            .addUpdate(Fixtures.wrap(Fixtures.groupReplyUpdate(2, 103, Fixtures.alice(), "x", 500)));
+        var prompt = prompt();
+
+        GroupChats.asGroupPrompt(prompt, conversation);
+
+        assertThat(prompt.getReplyParameters().getMessageId()).isEqualTo(103);
+    }
+
+    @Test
+    void aConversationOpenedByATapHasNoReplyTarget() {
+        var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupTapUpdate(1, 600, Fixtures.alice(), "/order?buy")))
+            .addUpdate(Fixtures.wrap(Fixtures.groupTapUpdate(2, 500, Fixtures.alice(), "x")));
+        var prompt = prompt();
+
+        GroupChats.asGroupPrompt(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isInstanceOf(ForceReplyKeyboard.class);
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    @Test
+    void aPromptKeepsItsOwnKeyboardAndReplyTarget() {
+        var conversation = ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?size")));
+        var keyboard = InlineKeyboardMarkup.builder()
+            .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Small").callbackData("s").build()))
+            .build();
+        var prompt = prompt();
+        prompt.setReplyMarkup(keyboard);
+        prompt.setReplyToMessageId(42);
+
+        GroupChats.asGroupPrompt(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isSameAs(keyboard);
+        assertThat(prompt.getReplyToMessageId()).isEqualTo(42);
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    @Test
+    void anEphemeralPromptIsLeftAlone() {
+        var conversation = ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")));
+        var prompt = prompt();
+        prompt.setEphemeralMessageParameters(EphemeralMessageParameters.builder().receiverUserId(7L).build());
+
+        GroupChats.asGroupPrompt(prompt, conversation);
+
+        assertThat(prompt.getReplyMarkup()).isNull();
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    private static SendMessage prompt() {
+        return SendMessage.builder().chatId(Fixtures.GROUP_ID).text("product?").build();
     }
 
     /** Routes {@code update} while alice waits for an answer to prompt 500 and bob to prompt 501. */

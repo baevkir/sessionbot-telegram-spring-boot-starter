@@ -2,8 +2,11 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.ReplyParameters;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -64,6 +67,25 @@ final class GroupChats {
         return repliesToBot(message, botUsername) ? Route.BARE : Route.ELSEWHERE;
     }
 
+    /**
+     * Makes a prompt open the reply field for its member: a {@code ForceReply} when it has no markup, replying to the
+     * member's latest message in the conversation when it replies to nothing. An ephemeral prompt is left as it is.
+     */
+    static void asGroupPrompt(SendMessage prompt, ConversationState conversation) {
+        if (prompt.getEphemeralMessageParameters() != null) {
+            return;
+        }
+        if (prompt.getReplyMarkup() == null) {
+            prompt.setReplyMarkup(ForceReplyKeyboard.builder().forceReply(true).selective(true).build());
+        }
+        if (prompt.getReplyParameters() == null && prompt.getReplyToMessageId() == null) {
+            latestMessageId(conversation).ifPresent(messageId -> prompt.setReplyParameters(ReplyParameters.builder()
+                .messageId(messageId)
+                .allowSendingWithoutReply(true)
+                .build()));
+        }
+    }
+
     /** The tapped message's ref; empty when it has none, or one Telegram's data cannot make. */
     private static Optional<MessageRef> tappedPrompt(UpdateWrapper update) {
         try {
@@ -71,6 +93,15 @@ final class GroupChats {
         } catch (IllegalArgumentException unknown) {
             return Optional.empty();
         }
+    }
+
+    /** The id of the member's latest message in the conversation: a typed answer, else the typed command. */
+    private static Optional<Integer> latestMessageId(ConversationState conversation) {
+        return conversation.getUpdates().reversed().stream()
+            .map(UpdateWrapper::getMessageId)
+            .flatMap(Optional::stream)
+            .findFirst()
+            .or(() -> conversation.getCommandUpdate().getMessageId());
     }
 
     private static boolean sameMember(User owner, User member) {
