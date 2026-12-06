@@ -53,7 +53,7 @@ The config scans the app context for beans annotated `@BotCommand` and wraps eac
    - each callback update is answered once by `CallbackAnswers` (stopping the button's spinner): after its dispatch, or at `sessionbot.telegram.callback-answer-timeout` if that comes first, unless the command answers it itself: `dispatchCommand` claims the tap through the `CallbackAnswers.Pending` in the Reactor context before it sends a command's `AnswerCallbackQuery`, and drops one that comes after the deadline. The deadline starts when the update reaches `handleUpdates` (its `concatMap` prefetches, so behind an asynchronous dispatch a tap's deadline runs while it waits; behind a blocking one it starts only once that ends).
 4. The matched `RegisteredCommand.process(conversation)` returns a `Publisher<? extends PartialBotApiMethod<?>>`; each result is executed against the Telegram API. The chat's stream completes as soon as a step closes the state: a requested `/help`, an unknown command, and a guard denial all close it; the `/help` sent as the fallback for an unhandled bare update does **not**, since closing would cancel the chat's group and drop updates already queued behind it. For the same reason a routed text's own step never completes it: a routed command that finishes or is denied at once leaves the chat outside any command, and one that asks for input becomes the conversation the next update folds into.
 
-`ConversationState` holds the originating update, accumulated `answers`, sent `questionMessages`, and a `ContextState` (`open → progress → close`); commands, guards, handlers and renderers see it only through the read-only `CommandContext` interface. When a command needs more input it enters `progress`; when complete it `close`s and the framework deletes the prior question/answer messages (`DeleteMessage`) to keep the chat clean.
+`ConversationState` holds the originating update, accumulated `answers`, sent `questionMessages`, and a `ContextState` (`open → progress → close`); commands, guards, handlers and renderers see it only through the read-only `CommandContext` interface. When a command needs more input it enters `progress`; when complete it `close`s and the framework deletes the prior question/answer messages, each through its `MessageRef` (`DeleteMessage`, or the ephemeral or business delete), to keep the chat clean.
 
 ## Command dispatch & argument matching
 
@@ -101,7 +101,7 @@ Options come from `@Rendering(options = ...)`, an `OptionsProvider` bean (`@Rend
 
 ## Sending from app code
 
-`MessageSender` (default `ExecutorMessageSender`, over `MessageExecutor.executeOrThrow`) is the reactive way for app code to send, edit and delete; its cold `Mono`s fail with a `TelegramCallException`, or `MessageUnavailableException` / `ChatUnavailableException`, as `TelegramCallClassifier` reads Telegram's answer, and an unchanged edit or an already-deleted message completes.
+`MessageSender` (default `ExecutorMessageSender`, over `MessageExecutor.executeOrThrow`) is the reactive way for app code to send, edit and delete; its cold `Mono`s fail with a `TelegramCallException`, or `MessageUnavailableException` / `ChatUnavailableException`, as `TelegramCallClassifier` reads Telegram's answer, and an unchanged edit or an already-deleted message completes. `sendWithResult` (over `MessageExecutor.sendOrThrow`) emits a `SentMessage`, which also covers a callback-only reply without a message, and `delete(MessageRef)` deletes a chat, business, or ephemeral message with its own method (an inline one makes no call).
 
 ## Auth & errors
 

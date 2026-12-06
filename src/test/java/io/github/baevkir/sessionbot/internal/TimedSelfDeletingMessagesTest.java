@@ -1,7 +1,9 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,8 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -23,8 +28,11 @@ import reactor.test.StepVerifier;
 import reactor.test.publisher.PublisherProbe;
 import reactor.test.scheduler.VirtualTimeScheduler;
 
+import java.io.Serializable;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 
@@ -166,6 +174,49 @@ class TimedSelfDeletingMessagesTest {
         });
     }
 
+    @DisplayName("a message only one member sees is deleted as an ephemeral one")
+    @Test
+    void aMessageForOneMemberIsDeletedAsAnEphemeralOne() {
+        var ephemeral = Fixtures.ephemeralMessage(42, 9, Fixtures.user(8L, "member"));
+        when(sender.send(any())).thenReturn(Mono.just(ephemeral));
+        when(sender.delete(MessageRef.ephemeral("42", 8L, 9))).thenReturn(Mono.empty());
+
+        StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectNext(ephemeral).verifyComplete();
+        scheduler.advanceTimeBy(TTL);
+
+        verify(sender).delete(MessageRef.ephemeral("42", 8L, 9));
+    }
+
+    @DisplayName("a callback-only send completes empty and schedules nothing")
+    @Test
+    void aCallbackOnlySendCompletesEmptyAndSchedulesNothing() {
+        when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(SendMessageResult.callbackSuccess())));
+        var reply = SendMessage.builder().chatId("42").text("hi")
+            .ephemeralMessageParameters(EphemeralMessageParameters.builder().callbackQueryId("cb-1").build())
+            .build();
+
+        StepVerifier.create(selfDeletingMessages.send(reply, TTL)).verifyComplete();
+        scheduler.advanceTimeBy(TTL);
+
+        assertThat(timers.pendingCount()).isZero();
+        verify(sender).sendWithResult(reply);
+        verify(sender, never()).send(any());
+        verify(sender, never()).delete(any(MessageRef.class));
+    }
+
+    @DisplayName("a MessageSender with only the old methods still deletes a chat message")
+    @Test
+    void aSenderWithOnlyTheOldMethodsStillDeletesAChatMessage() {
+        var oldSender = new OldSender(Fixtures.message(Fixtures.CHAT_ID, 5, "sent"));
+        var oldTimers = new DeletionTimers(oldSender, scheduler);
+        var messages = new TimedSelfDeletingMessages(oldSender, oldTimers, Fixtures.labels(Locale.ENGLISH));
+
+        StepVerifier.create(messages.send(text(), TTL)).expectNextCount(1).verifyComplete();
+        scheduler.advanceTimeBy(TTL);
+
+        assertThat(oldSender.deletes).containsExactly(Fixtures.CHAT_ID + " 5");
+    }
+
     private static SendMessage text() {
         return SendMessage.builder().chatId("42").text("hi").build();
     }
@@ -175,5 +226,47 @@ class TimedSelfDeletingMessagesTest {
         ArgumentCaptor<PartialBotApiMethod> sends = ArgumentCaptor.forClass(PartialBotApiMethod.class);
         verify(sender, Mockito.atLeastOnce()).send(sends.capture());
         return (InlineKeyboardMarkup) ((SendMessage) sends.getValue()).getReplyMarkup();
+    }
+
+    /** Implements only the methods MessageSender had before the ref-based ones, and records the deletes. */
+    private static final class OldSender implements MessageSender {
+
+        private final List<String> deletes = new ArrayList<>();
+        private final Message sentMessage;
+
+        private OldSender(Message sentMessage) {
+            this.sentMessage = sentMessage;
+        }
+
+        @Override
+        public Mono<Message> send(PartialBotApiMethod<Message> method) {
+            return Mono.just(sentMessage);
+        }
+
+        @Override
+        public Mono<List<Message>> sendMediaGroup(SendMediaGroup group) {
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<Void> edit(PartialBotApiMethod<? extends Serializable> edit) {
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<Void> delete(String chatId, Integer messageId) {
+            deletes.add(chatId + " " + messageId);
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<Void> delete(String chatId, Collection<Integer> messageIds) {
+            return Mono.empty();
+        }
+
+        @Override
+        public <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method) {
+            return Mono.empty();
+        }
     }
 }

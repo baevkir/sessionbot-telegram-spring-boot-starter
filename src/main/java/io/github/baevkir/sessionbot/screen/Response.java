@@ -1,17 +1,20 @@
 package io.github.baevkir.sessionbot.screen;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
- * What a handler wants done, as a value: steps the library carries out in order, in the chat of the command
- * that returned it, and an answer to the tap (a toast or an alert), sent first. Immutable.
+ * What a handler wants done, as a value: steps the library carries out in order, and an answer to the tap (a toast
+ * or an alert), sent first. A step that names no {@link MessageRef} acts in the chat of the command that returned
+ * it. Immutable.
  */
 @EqualsAndHashCode
 @ToString
@@ -49,6 +52,16 @@ public final class Response {
     /** Deletes the messages; one too old to delete loses its keyboard instead. */
     public static Response delete(Collection<Integer> messageIds) {
         return of(new Delete(List.copyOf(messageIds)));
+    }
+
+    /** Edits the message, of any kind, else sends a new one where it was. */
+    public static Response edit(MessageRef card, Screen screen) {
+        return of(new Show(card, screen));
+    }
+
+    /** Deletes the messages, of any kind; one Telegram will not delete, or an inline-mode one, loses its keyboard. */
+    public static Response delete(MessageRef... messages) {
+        return of(new Remove(Arrays.asList(messages)));
     }
 
     /** No step, for a response that only answers the tap. */
@@ -89,7 +102,7 @@ public final class Response {
     }
 
     /** One thing a response does. */
-    public sealed interface Step permits OnCard, Send, Edit, DeleteCard, Delete {
+    public sealed interface Step permits OnCard, Send, Edit, DeleteCard, Delete, Show, Remove {
     }
 
     public record OnCard(Screen screen) implements Step {
@@ -116,6 +129,19 @@ public final class Response {
     public record Delete(List<Integer> messageIds) implements Step {
         public Delete {
             messageIds = List.copyOf(messageIds);
+        }
+    }
+
+    public record Show(MessageRef card, Screen screen) implements Step {
+        public Show {
+            Objects.requireNonNull(card, "card");
+            Objects.requireNonNull(screen, "screen");
+        }
+    }
+
+    public record Remove(List<MessageRef> messages) implements Step {
+        public Remove {
+            messages = List.copyOf(messages);
         }
     }
 

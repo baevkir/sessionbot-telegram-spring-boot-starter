@@ -1,7 +1,9 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 
 /** The default {@link MessageSender}, over {@link MessageExecutor#executeOrThrow}. */
@@ -46,6 +49,12 @@ public class ExecutorMessageSender implements MessageSender {
     @Override
     public Mono<Message> send(PartialBotApiMethod<Message> method) {
         return reported(call(method, TelegramCallClassifier.chatIdOf(method)));
+    }
+
+    @Override
+    public Mono<SentMessage> sendWithResult(PartialBotApiMethod<Message> method) {
+        return reported(classified(method, TelegramCallClassifier.chatIdOf(method),
+            () -> messageExecutor.sendOrThrow(method)));
     }
 
     @Override
@@ -79,14 +88,26 @@ public class ExecutorMessageSender implements MessageSender {
     }
 
     @Override
+    public Mono<Void> delete(MessageRef ref) {
+        return ref.delete()
+            .map(delete -> reported(done(call(delete, TelegramCallClassifier.chatIdOf(delete)),
+                TelegramCallClassifier::isAlreadyDeleted)))
+            .orElseGet(Mono::empty);
+    }
+
+    @Override
     public <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method) {
         return reported(call(method, TelegramCallClassifier.chatIdOf(method)));
     }
 
-    /** The call, cold and off the caller's thread; any failure, including no result, is classified. */
     private <T extends Serializable> Mono<T> call(PartialBotApiMethod<T> method, String chatId) {
+        return classified(method, chatId, () -> messageExecutor.executeOrThrow(method));
+    }
+
+    /** The call, cold and off the caller's thread; any failure, including no result, is classified. */
+    private static <T> Mono<T> classified(PartialBotApiMethod<?> method, String chatId, Callable<T> call) {
         return Mono.fromCallable(() -> {
-                T result = messageExecutor.executeOrThrow(method);
+                T result = call.call();
                 if (result == null) {
                     throw new TelegramApiException("No result for " + method.getMethod());
                 }

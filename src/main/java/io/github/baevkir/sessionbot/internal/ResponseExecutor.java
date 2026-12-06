@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
@@ -9,7 +10,6 @@ import io.github.baevkir.sessionbot.screen.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
-import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.User;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -70,7 +70,7 @@ public class ResponseExecutor {
         return switch (step) {
             case Response.OnCard onCard -> {
                 var rendered = renderer.render(onCard.screen(), viewer);
-                yield () -> screens.onCard(context, rendered);
+                yield () -> screens.showOnCard(context, rendered);
             }
             case Response.Send send -> {
                 var rendered = renderer.render(send.screen(), viewer);
@@ -78,44 +78,54 @@ public class ResponseExecutor {
             }
             case Response.Edit edit -> {
                 var rendered = renderer.render(edit.screen(), viewer);
-                yield () -> screens.show(chatId, edit.messageId(), rendered);
+                yield () -> screens.show(MessageRef.chat(chatId, edit.messageId()), rendered);
+            }
+            case Response.Show show -> {
+                var rendered = renderer.render(show.screen(), viewer);
+                yield () -> screens.show(show.card(), rendered);
             }
             case Response.DeleteCard ignored -> () -> deleteCard(context);
             case Response.Delete delete -> () -> Flux.fromIterable(delete.messageIds())
-                .concatMap(messageId -> delete(chatId, messageId))
+                .concatMap(messageId -> remove(MessageRef.chat(chatId, messageId)))
+                .then();
+            case Response.Remove remove -> () -> Flux.fromIterable(remove.messages())
+                .concatMap(this::remove)
                 .then();
         };
     }
 
     private static Mono<Void> run(Supplier<Mono<?>> call, String chatId) {
-        return Mono.defer(call).then().onErrorResume(error -> failed(chatId, error));
+        return Mono.defer(call).then()
+            .onErrorResume(error -> failed(error, "A response step in chat {} failed", chatId));
     }
 
     private Mono<Void> deleteCard(CommandContext context) {
-        return context.getOpeningCallbackMessage()
-            .map(card -> delete(context.getChatId(), card.getMessageId()))
+        return context.getOpeningCallbackMessageRef()
+            .map(this::remove)
             .orElseGet(() -> {
                 log.debug("No card to delete in chat {}", context.getChatId());
                 return Mono.empty();
             });
     }
 
-    /** Deletes the message; one Telegram refuses to delete (over 48 hours old) loses its keyboard instead. */
-    private Mono<Void> delete(String chatId, Integer messageId) {
-        return messageSender.delete(chatId, messageId)
-            .onErrorResume(MessageUnavailableException.class, refused -> messageSender.edit(EditMessageReplyMarkup.builder()
-                .chatId(chatId)
-                .messageId(messageId)
-                .build()))
-            .onErrorResume(error -> failed(chatId, error));
+    /**
+     * Deletes the message; one Telegram refuses to delete (over 48 hours old) loses its keyboard instead, and so
+     * does an inline-mode one, which cannot be deleted.
+     */
+    private Mono<Void> remove(MessageRef message) {
+        var removed = message.delete().isEmpty()
+            ? messageSender.edit(message.editKeyboard(null))
+            : MessageDeletes.delete(messageSender, message).onErrorResume(MessageUnavailableException.class,
+                refused -> messageSender.edit(message.editKeyboard(null)));
+        return removed.onErrorResume(error -> failed(error, "Removing message {} failed", message));
     }
 
     /** Telegram's refusal is logged by the default {@link MessageSender} already; anything else is a warning here. */
-    private static Mono<Void> failed(String chatId, Throwable error) {
+    private static Mono<Void> failed(Throwable error, String format, Object subject) {
         if (error instanceof TelegramCallException) {
-            log.debug("A response step in chat {} failed", chatId, error);
+            log.debug(format, subject, error);
         } else {
-            log.warn("A response step in chat {} failed", chatId, error);
+            log.warn(format, subject, error);
         }
         return Mono.empty();
     }

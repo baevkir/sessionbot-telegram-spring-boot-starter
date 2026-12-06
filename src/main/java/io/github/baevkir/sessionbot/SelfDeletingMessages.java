@@ -16,7 +16,10 @@ import java.time.Duration;
  */
 public interface SelfDeletingMessages {
 
-    /** Sends a message that deletes itself after ttl. */
+    /**
+     * Sends a message that deletes itself after ttl; a callback-only reply (one only the tapper sees) has no
+     * message to delete, so it completes empty.
+     */
     Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl);
 
     /** Sends a text message with a close row under its keyboard; it deletes itself after ttl. */

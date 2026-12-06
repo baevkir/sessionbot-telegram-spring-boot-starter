@@ -1,8 +1,11 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.ChatUnavailableException;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
+import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,12 +17,15 @@ import org.mockito.Mockito;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.business.DeleteBusinessMessages;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteEphemeralMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessages;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.ApiResponse;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
+import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import reactor.test.StepVerifier;
@@ -175,6 +181,7 @@ class ExecutorMessageSenderTest {
         StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
         StepVerifier.create(sender.edit(edit)).expectError(TelegramCallException.class).verify();
         StepVerifier.create(sender.delete("42", 7)).expectError(TelegramCallException.class).verify();
+        StepVerifier.create(sender.sendWithResult(card)).expectError(TelegramCallException.class).verify();
     }
 
     @DisplayName("an exception that is not Telegram's arrives as an error of the Mono")
@@ -261,5 +268,67 @@ class ExecutorMessageSenderTest {
     private static TelegramApiRequestException answer(int code, String description) {
         var response = ApiResponse.builder().ok(false).errorCode(code).errorDescription(description).build();
         return new TelegramApiRequestException("Error executing", response);
+    }
+
+    @DisplayName("sendWithResult emits what the executor sent")
+    @Test
+    void sendWithResultEmitsWhatTheExecutorSent() throws Exception {
+        doReturn(SentMessage.of(SendMessageResult.callbackSuccess())).when(executor).sendOrThrow(any());
+
+        StepVerifier.create(sender.sendWithResult(card))
+            .assertNext(sent -> assertThat(sent.callbackOnly()).isTrue())
+            .verifyComplete();
+    }
+
+    @DisplayName("sendWithResult classifies Telegram's refusal")
+    @Test
+    void sendWithResultClassifiesARefusal() throws Exception {
+        doThrow(answer(403, "Forbidden: bot was blocked by the user")).when(executor).sendOrThrow(any());
+
+        StepVerifier.create(sender.sendWithResult(card)).expectError(ChatUnavailableException.class).verify();
+    }
+
+    @DisplayName("deleting an ephemeral ref uses DeleteEphemeralMessage")
+    @Test
+    void deletingAnEphemeralRefUsesDeleteEphemeralMessage() throws Exception {
+        doReturn(Boolean.TRUE).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.delete(MessageRef.ephemeral("42", 8L, 9))).verifyComplete();
+
+        assertThat(onlyCall()).usingRecursiveComparison().isEqualTo(
+            DeleteEphemeralMessage.builder().chatId("42").receiverUserId(8L).ephemeralMessageId(9).build());
+    }
+
+    @DisplayName("deleting an ephemeral message that is already gone completes")
+    @Test
+    void deletingAnEphemeralMessageAlreadyGoneCompletes() throws Exception {
+        doThrow(answer(400, "Bad Request: message to delete not found")).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.delete(MessageRef.ephemeral("42", 8L, 9))).verifyComplete();
+    }
+
+    @DisplayName("deleting a business ref uses DeleteBusinessMessages")
+    @Test
+    void deletingABusinessRefUsesDeleteBusinessMessages() throws Exception {
+        doReturn(Boolean.TRUE).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.delete(new MessageRef.Chat("42", 7, "bc-1"))).verifyComplete();
+
+        assertThat(onlyCall()).usingRecursiveComparison().isEqualTo(
+            DeleteBusinessMessages.builder().businessConnectionId("bc-1").messageIds(List.of(7)).build());
+    }
+
+    @DisplayName("deleting an inline ref makes no call: Telegram cannot delete one")
+    @Test
+    void deletingAnInlineRefMakesNoCall() throws Exception {
+        StepVerifier.create(sender.delete(MessageRef.inline("inl-1"))).verifyComplete();
+
+        verify(executor, Mockito.never()).executeOrThrow(any());
+    }
+
+    private PartialBotApiMethod<?> onlyCall() throws Exception {
+        ArgumentCaptor<PartialBotApiMethod> calls = ArgumentCaptor.forClass(PartialBotApiMethod.class);
+        verify(executor).executeOrThrow(calls.capture());
+        return calls.getValue();
     }
 }

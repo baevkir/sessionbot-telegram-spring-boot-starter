@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.SentMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.SetMyProfilePhoto;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
@@ -57,6 +58,10 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
     @SuppressWarnings("unchecked")
     public <T extends Serializable> T executeOrThrow(PartialBotApiMethod<T> message) throws TelegramApiException {
         log.debug("Executing {}", message.getClass().getSimpleName());
+        if (message instanceof CallbackReplyMethod reply && reply.isCallbackOnly()) {
+            throw new TelegramApiException("A callback-only reply (" + message.getClass().getSimpleName()
+                + ") has no message: send it with sendOrThrow");
+        }
         return switch (message) {
             case BotApiMethod<?> botApiMethod -> telegramClient.execute((BotApiMethod<T>) botApiMethod);
             case CallbackReplyMethod reply -> (T) sendWithResult(reply, message);
@@ -75,15 +80,28 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
         };
     }
 
-    /**
-     * Sends with {@code executeWithResult} and returns the message sent. A callback-only ephemeral reply has none and is
-     * refused before it is sent; a client without {@code executeWithResult}, or one that answers with nothing, fails.
-     */
-    private Message sendWithResult(CallbackReplyMethod reply, PartialBotApiMethod<?> method) throws TelegramApiException {
-        var name = method.getClass().getSimpleName();
-        if (reply.isCallbackOnly()) {
-            throw new TelegramApiException("A callback-only reply (" + name + ") is not supported yet: it has no message");
+    @Override
+    public SentMessage sendOrThrow(PartialBotApiMethod<Message> method) throws TelegramApiException {
+        if (method instanceof CallbackReplyMethod reply && reply.isCallbackOnly()) {
+            log.debug("Sending callback-only {}", method.getClass().getSimpleName());
+            return SentMessage.of(resultOf(reply, method));
         }
+        return SentMessage.of(executeOrThrow(method));
+    }
+
+    /** Sends with {@code executeWithResult} and returns the message sent; one that answers with none fails. */
+    private Message sendWithResult(CallbackReplyMethod reply, PartialBotApiMethod<?> method) throws TelegramApiException {
+        var result = resultOf(reply, method);
+        if (result.getMessage() == null) {
+            throw new TelegramApiException("Sending " + method.getClass().getSimpleName() + " returned no message");
+        }
+        return result.getMessage();
+    }
+
+    /** What {@code executeWithResult} answered; a client without it, or one that answers with nothing, fails. */
+    private SendMessageResult resultOf(CallbackReplyMethod reply, PartialBotApiMethod<?> method)
+        throws TelegramApiException {
+        var name = method.getClass().getSimpleName();
         SendMessageResult result;
         try {
             result = telegramClient.executeWithResult(reply);
@@ -91,9 +109,9 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
             throw new TelegramApiException("The TelegramClient does not implement executeWithResult, which sends "
                 + name + " since telegrambots 10.4", ex);
         }
-        if (result == null || result.getMessage() == null) {
-            throw new TelegramApiException("Sending " + name + " returned no message");
+        if (result == null) {
+            throw new TelegramApiException("Sending " + name + " returned nothing");
         }
-        return result.getMessage();
+        return result;
     }
 }

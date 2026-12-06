@@ -318,6 +318,8 @@ return Response.deleteCard().then(Response.send(listsScreen.render(lists)));
 - `Response.onCard(screen)` edits the card the conversation was opened from (the message whose button
   started it), else sends a new message. `send(screen)`, `edit(messageId, screen)` (else send),
   `deleteCard()`, `delete(messageIds)`, and `then(response)` to add another response's steps.
+  `edit(ref, screen)` and `delete(refs...)` take a `MessageRef`, so they reach an ephemeral or
+  inline-mode message too; an inline-mode message cannot be deleted, so it loses its keyboard instead.
 - `.toast(text)` or `.alert(text)` answers the tap, before the steps. A conversation completed by a
   typed reply has no tap to answer, so the toast is dropped there. `Response.empty().toast(...)` only
   answers.
@@ -328,7 +330,10 @@ return Response.deleteCard().then(Response.send(listsScreen.render(lists)));
 `ScreenSender` does the same from your own code, or when you need the message a screen ended up in:
 `onCard(context, screen)` emits the card or the message sent in its place, and `send(chatId, screen,
 viewer)` / `show(chatId, messageId, screen, viewer)` work outside a command (`viewer` picks the
-language). It works without a token too, sending nothing.
+language). `showOnCard(context, screen)` and `show(ref, screen, viewer)` do the same on a card of any
+kind (a chat, business, ephemeral or inline-mode message) and emit the `MessageRef` of where the screen
+ended up. A gone ephemeral card is sent anew to its receiver only; a gone inline-mode card fails, since
+it has no chat to send to. It works without a token too, sending nothing.
 
 ```java
 return screens.onCard(context, boardScreen.render(view))
@@ -572,6 +577,12 @@ sender.send(message).retryWhen(Retry.from(signals -> signals.concatMap(signal ->
 `send` takes any method that answers with a `Message` (text, photo, document, ...); `sendMediaGroup`
 sends an album; `edit` takes any edit method; `delete` takes one id or many (sent as `deleteMessages`,
 100 per call); `execute` takes anything else.
+
+`sendWithResult` sends like `send` but emits a `SentMessage`, so it also takes a send that gives no
+message: a reply only the tapper sees (`callbackOnly()`). Its `ref()` is the sent message's
+`MessageRef`, which `delete(ref)` deletes with the right method. A `MessageRef` is a message in a chat
+(with its business connection, if any), an ephemeral message only one member of a group sees, or an
+inline-mode message, which can be edited but not deleted.
 
 A call completes on success and fails with a `TelegramCallException`, which carries the method, its
 chat id, Telegram's error code and description, and `retryAfter` for a 429. Two subtypes say more:

@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot;
 
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
 import java.io.Serializable;
@@ -26,5 +27,13 @@ public interface MessageExecutor {
             throw new TelegramApiException("No result for " + method.getMethod());
         }
         return result;
+    }
+
+    /**
+     * Sends a message and says what it gave: the message, or a callback-only success without one (a reply only the
+     * tapper sees). The default goes through {@link #executeOrThrow}, which cannot send a callback-only reply.
+     */
+    default SentMessage sendOrThrow(PartialBotApiMethod<Message> method) throws TelegramApiException {
+        return SentMessage.of(executeOrThrow(method));
     }
 }

@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -28,6 +30,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DeletionTimersTest {
@@ -54,7 +57,7 @@ class DeletionTimersTest {
     @DisplayName("a scheduled message is deleted after its TTL, not before, and leaves no entry")
     @Test
     void deletesAfterTheTtlNotBefore() {
-        timers.schedule("42", 7, Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
 
         scheduler.advanceTimeBy(Duration.ofSeconds(4));
         verify(sender, never()).delete("42", 7);
@@ -67,19 +70,19 @@ class DeletionTimersTest {
     @DisplayName("a cancelled delete never runs and leaves no entry")
     @Test
     void cancelPreventsTheDelete() {
-        timers.schedule("42", 7, Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
 
-        timers.cancel("42", 7);
+        timers.cancel(MessageRef.chat("42", 7));
         scheduler.advanceTimeBy(Duration.ofMinutes(1));
 
-        verify(sender, never()).delete(anyString(), anyInt());
+        verifyNoInteractions(sender);
         assertThat(timers.pendingCount()).isZero();
     }
 
     @DisplayName("a zero TTL deletes at once and leaves no entry")
     @Test
     void aZeroTtlLeavesNoEntry() {
-        timers.schedule("42", 7, Duration.ZERO);
+        timers.schedule(MessageRef.chat("42", 7), Duration.ZERO);
         scheduler.advanceTime();
 
         verify(sender, times(1)).delete("42", 7);
@@ -91,7 +94,7 @@ class DeletionTimersTest {
     void anAsynchronousDeleteWithAZeroTtlLeavesNoEntry() {
         when(sender.delete("42", 7)).thenReturn(Mono.never());
 
-        timers.schedule("42", 7, Duration.ZERO);
+        timers.schedule(MessageRef.chat("42", 7), Duration.ZERO);
         scheduler.advanceTime();
 
         verify(sender).delete("42", 7);
@@ -101,8 +104,8 @@ class DeletionTimersTest {
     @DisplayName("scheduling the same message again replaces its earlier delete")
     @Test
     void schedulingTheSameMessageAgainReplacesTheEarlierDelete() {
-        timers.schedule("42", 7, Duration.ofSeconds(5));
-        timers.schedule("42", 7, Duration.ofSeconds(10));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(10));
 
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
         verify(sender, never()).delete("42", 7);
@@ -114,9 +117,10 @@ class DeletionTimersTest {
     @DisplayName("a delete that fails is completed quietly")
     @Test
     void aFailedDeleteIsCompletedQuietly() {
-        when(sender.delete("42", 7)).thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
+        when(sender.delete("42", 7))
+            .thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
 
-        timers.schedule("42", 7, Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
 
         verify(sender).delete("42", 7);
@@ -126,22 +130,22 @@ class DeletionTimersTest {
     @DisplayName("shutdown disposes every pending delete")
     @Test
     void shutdownDisposesEveryPendingDelete() {
-        timers.schedule("42", 7, Duration.ofSeconds(5));
-        timers.schedule("42", 8, Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 8), Duration.ofSeconds(5));
 
         timers.shutdown();
         scheduler.advanceTimeBy(Duration.ofHours(1));
 
-        verify(sender, never()).delete(anyString(), anyInt());
+        verifyNoInteractions(sender);
         assertThat(timers.pendingCount()).isZero();
     }
 
     @DisplayName("closing deletes the message and cancels its pending delete")
     @Test
     void closeDeletesAndCancels() {
-        timers.schedule("42", 7, Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
 
-        StepVerifier.create(timers.close("42", 7, null)).verifyComplete();
+        StepVerifier.create(timers.close(MessageRef.chat("42", 7), null)).verifyComplete();
         scheduler.advanceTimeBy(Duration.ofSeconds(10));
 
         verify(sender, times(1)).delete("42", 7);
@@ -151,7 +155,8 @@ class DeletionTimersTest {
     @DisplayName("closing a message that is already gone makes no edit")
     @Test
     void closeOfAGoneMessageMakesNoEdit() {
-        StepVerifier.create(timers.close("42", 7, keyboard(new InlineKeyboardRow(close)))).verifyComplete();
+        StepVerifier.create(timers.close(MessageRef.chat("42", 7), keyboard(new InlineKeyboardRow(close))))
+            .verifyComplete();
 
         verify(sender, never()).edit(any());
     }
@@ -165,7 +170,7 @@ class DeletionTimersTest {
             new InlineKeyboardRow(close),
             new InlineKeyboardRow(buttonC, close, site));
 
-        StepVerifier.create(timers.close("42", 7, keyboard)).verifyComplete();
+        StepVerifier.create(timers.close(MessageRef.chat("42", 7), keyboard)).verifyComplete();
 
         var edit = editSent();
         assertThat(edit.getChatId()).isEqualTo("42");
@@ -179,7 +184,8 @@ class DeletionTimersTest {
     void aRefusedCloseWithOnlyTheCloseButtonRemovesTheKeyboard() {
         refuseTheDelete();
 
-        StepVerifier.create(timers.close("42", 7, keyboard(new InlineKeyboardRow(close)))).verifyComplete();
+        StepVerifier.create(timers.close(MessageRef.chat("42", 7), keyboard(new InlineKeyboardRow(close))))
+            .verifyComplete();
 
         assertThat(editSent().getReplyMarkup()).isNull();
     }
@@ -189,7 +195,7 @@ class DeletionTimersTest {
     void aRefusedCloseWithAnUnknownKeyboardMakesNoEdit() {
         refuseTheDelete();
 
-        StepVerifier.create(timers.close("42", 7, null)).verifyComplete();
+        StepVerifier.create(timers.close(MessageRef.chat("42", 7), null)).verifyComplete();
 
         verify(sender, never()).edit(any());
     }
@@ -200,7 +206,8 @@ class DeletionTimersTest {
         when(sender.delete("42", 7)).thenReturn(
             Mono.error(new ChatUnavailableException(null, "42", 403, "Forbidden: bot was blocked by the user", null, null)));
 
-        StepVerifier.create(timers.close("42", 7, keyboard(new InlineKeyboardRow(close)))).verifyComplete();
+        StepVerifier.create(timers.close(MessageRef.chat("42", 7), keyboard(new InlineKeyboardRow(close))))
+            .verifyComplete();
 
         verify(sender, never()).edit(any());
     }
@@ -209,12 +216,55 @@ class DeletionTimersTest {
     @Test
     void nothingIsScheduledAfterShutdown() {
         timers.shutdown();
-        timers.schedule("42", 7, Duration.ofSeconds(5));
+        timers.schedule(MessageRef.chat("42", 7), Duration.ofSeconds(5));
 
         scheduler.advanceTimeBy(Duration.ofSeconds(5));
 
         verify(sender, never()).delete("42", 7);
         assertThat(timers.pendingCount()).isZero();
+    }
+
+    @DisplayName("an ephemeral message is deleted with its own method")
+    @Test
+    void anEphemeralMessageIsDeletedWithItsOwnRef() {
+        var ref = MessageRef.ephemeral("42", 8L, 9);
+        when(sender.delete(ref)).thenReturn(Mono.empty());
+
+        timers.schedule(ref, Duration.ofSeconds(5));
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+
+        verify(sender).delete(ref);
+        assertThat(timers.pendingCount()).isZero();
+    }
+
+    @DisplayName("a close Telegram refuses on an ephemeral message drops the close button with the ephemeral edit")
+    @Test
+    void aRefusedCloseOfAnEphemeralMessageDropsTheCloseButtonWithItsOwnMethod() {
+        var ref = MessageRef.ephemeral("42", 8L, 9);
+        when(sender.delete(ref)).thenReturn(Mono.error(
+            new MessageUnavailableException(null, "42", 400, "Bad Request: message can't be deleted", null, null)));
+
+        StepVerifier.create(timers.close(ref, keyboard(new InlineKeyboardRow(buttonA), new InlineKeyboardRow(close))))
+            .verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditEphemeralMessageReplyMarkup.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getReceiverUserId()).isEqualTo(8L);
+        assertThat(edit.getValue().getEphemeralMessageId()).isEqualTo(9);
+        assertThat(edit.getValue().getReplyMarkup().getKeyboard()).containsExactly(new InlineKeyboardRow(buttonA));
+    }
+
+    @DisplayName("a business message is deleted through its ref, not as a plain chat message")
+    @Test
+    void aBusinessMessageIsDeletedThroughItsRef() {
+        var ref = new MessageRef.Chat("42", 7, "bc-1");
+        when(sender.delete(ref)).thenReturn(Mono.empty());
+
+        timers.schedule(ref, Duration.ofSeconds(5));
+        scheduler.advanceTimeBy(Duration.ofSeconds(5));
+
+        verify(sender).delete(ref);
+        verify(sender, never()).delete(anyString(), anyInt());
     }
 
     private void refuseTheDelete() {

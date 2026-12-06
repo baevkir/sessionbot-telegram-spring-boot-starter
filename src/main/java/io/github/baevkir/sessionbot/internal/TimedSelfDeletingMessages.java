@@ -1,9 +1,11 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -34,8 +36,11 @@ public class TimedSelfDeletingMessages implements SelfDeletingMessages {
     @Override
     public Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl) {
         requirePositive(ttl);
-        return messageSender.send(method)
-            .doOnNext(message -> timers.schedule(String.valueOf(message.getChatId()), message.getMessageId(), ttl));
+        if (method instanceof CallbackReplyMethod reply && reply.isCallbackOnly()) {
+            // Telegram answers one with no message, so there is nothing to delete
+            return messageSender.sendWithResult(method).flatMap(sent -> Mono.justOrEmpty(sent.message()));
+        }
+        return messageSender.send(method).doOnNext(message -> timers.schedule(MessageRef.of(message), ttl));
     }
 
     @Override

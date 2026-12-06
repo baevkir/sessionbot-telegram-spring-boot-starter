@@ -1,10 +1,10 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import reactor.core.Disposable;
@@ -29,7 +29,7 @@ public class DeletionTimers {
 
     private final MessageSender messageSender;
     private final Scheduler scheduler;
-    private final Map<String, Disposable> pending = new ConcurrentHashMap<>();
+    private final Map<MessageRef, Disposable> pending = new ConcurrentHashMap<>();
     private volatile boolean stopped;
 
     public DeletionTimers(MessageSender messageSender, Scheduler scheduler) {
@@ -45,35 +45,34 @@ public class DeletionTimers {
     }
 
     /** Deletes the message after {@code ttl}, replacing an earlier delete of it; nothing once shut down. */
-    public void schedule(String chatId, Integer messageId, Duration ttl) {
+    public void schedule(MessageRef message, Duration ttl) {
         if (stopped) {
-            log.debug("Shut down, so message {} in chat {} is not scheduled for deletion", messageId, chatId);
+            log.debug("Shut down, so message {} is not scheduled for deletion", message);
             return;
         }
-        String key = keyOf(chatId, messageId);
         // stored before the timer starts, so a delete that fires at once still finds and removes its own entry
         Disposable.Swap handle = Disposables.swap();
-        Disposable earlier = pending.put(key, handle);
+        Disposable earlier = pending.put(message, handle);
         if (earlier != null) {
             earlier.dispose();
         }
         if (stopped) {
             // a shutdown came in between: it may have missed this handle
-            pending.remove(key, handle);
+            pending.remove(message, handle);
             handle.dispose();
             return;
         }
         handle.update(Mono.delay(ttl, scheduler)
             .then(Mono.defer(() -> {
-                pending.remove(key, handle);
-                return messageSender.delete(chatId, messageId);
+                pending.remove(message, handle);
+                return MessageDeletes.delete(messageSender, message);
             }))
-            .onErrorResume(error -> failed("delete", chatId, messageId, error))
+            .onErrorResume(error -> failed("delete", message, error))
             .subscribe());
     }
 
-    public void cancel(String chatId, Integer messageId) {
-        Disposable handle = pending.remove(keyOf(chatId, messageId));
+    public void cancel(MessageRef message) {
+        Disposable handle = pending.remove(message);
         if (handle != null) {
             handle.dispose();
         }
@@ -84,19 +83,15 @@ public class DeletionTimers {
      * old), removes the close button from {@code keyboard}; an unknown ({@code null}) keyboard is left alone, since
      * nothing proves it had a close button. Always completes.
      */
-    public Mono<Void> close(String chatId, Integer messageId, InlineKeyboardMarkup keyboard) {
+    public Mono<Void> close(MessageRef message, InlineKeyboardMarkup keyboard) {
         return Mono.defer(() -> {
-                cancel(chatId, messageId);
-                return messageSender.delete(chatId, messageId);
+                cancel(message);
+                return MessageDeletes.delete(messageSender, message);
             })
             .onErrorResume(MessageUnavailableException.class, refusal -> keyboard == null
                 ? Mono.empty()
-                : messageSender.edit(EditMessageReplyMarkup.builder()
-                    .chatId(chatId)
-                    .messageId(messageId)
-                    .replyMarkup(withoutClose(keyboard))
-                    .build()))
-            .onErrorResume(error -> failed("close", chatId, messageId, error));
+                : messageSender.edit(message.editKeyboard(withoutClose(keyboard))))
+            .onErrorResume(error -> failed("close", message, error));
     }
 
     /** How many deletes are still waiting; for tests. */
@@ -105,13 +100,9 @@ public class DeletionTimers {
     }
 
     /** The default {@link MessageSender} logs each failure already, so this only adds a debug line. */
-    private static Mono<Void> failed(String action, String chatId, Integer messageId, Throwable error) {
-        log.debug("The {} of self-deleting message {} in chat {} failed", action, messageId, chatId, error);
+    private static Mono<Void> failed(String action, MessageRef message, Throwable error) {
+        log.debug("The {} of self-deleting message {} failed", action, message, error);
         return Mono.empty();
-    }
-
-    private static String keyOf(String chatId, Integer messageId) {
-        return chatId + ":" + messageId;
     }
 
     /** The keyboard without its close buttons and the rows they leave empty; {@code null} when nothing is left. */

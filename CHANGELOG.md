@@ -7,6 +7,34 @@
 - **Breaking:** `EphemeralMessages` is now `SelfDeletingMessages` (bean `selfDeletingMessages`), so it is not confused
   with Telegram's ephemeral messages, which only one member of a group sees (#91). Rename the type where you inject
   or override it. Behaviour, the close button and the buttons already in chats are unchanged.
+- A Mockito mock of `MessageSender` keeps working: the starter still sends and deletes a plain chat message
+  through `send` and `delete(chatId, messageId)` (#89). Stub `sendWithResult` for a callback-only reply and
+  `delete(MessageRef)` for an ephemeral or business message; unstubbed, they return `null`. A `MessageSender` of
+  your own keeps working through their defaults.
+- `Response.Step` has two more kinds, `Show` and `Remove` (#89): a `switch` over the steps without a `default`
+  must handle them.
+- A callback-only reply a command or handler returns is sent (#89) instead of refused.
+  `MessageExecutor.executeOrThrow` still refuses one, pointing at `sendOrThrow`.
+- `ScreenSender.onCard` and `Response.onCard` on an ephemeral card edit it, and a gone one is sent anew to its
+  receiver only, never to the whole group (#89).
+- Self-deleting messages, the close button and a command's clean-up delete a message of any kind with its own
+  method: an ephemeral one with `deleteEphemeralMessage`, a business one with `deleteBusinessMessages` (#89).
+  `SelfDeletingMessages.send` of a callback-only reply completes empty. A prompt whose ephemeral fields contradict
+  each other is logged and left in the chat.
+
+### Added
+
+- **`MessageRef` and `SentMessage`** (#89). A `MessageRef` addresses a message for edits and deletes: one in a
+  chat (with its business connection, if any), an ephemeral one only one member sees, or an inline-mode one. A
+  `SentMessage` is what a send gave: the message and its ref, or a callback-only success without one.
+- **`MessageExecutor.sendOrThrow`, `MessageSender.sendWithResult` and `MessageSender.delete(MessageRef)`** (#89):
+  send a message, including a reply only the tapper sees, and delete any kind of message by its ref.
+- **`CommandContext.getCallbackMessageRef()` and `getOpeningCallbackMessageRef()`** (#89): the ref of the tapped
+  message, of any kind, including an inline-mode or ephemeral one, which has no message id.
+- **`ScreenSender.show(MessageRef, …)` and `showOnCard`** (#89): show a screen on a message of any kind and emit
+  the ref of where it ended up. An app's own `ScreenSender` gets defaults that cover a plain chat message.
+- **`Response.edit(MessageRef, Screen)` and `Response.delete(MessageRef...)`** (#89): edit or delete a message of
+  any kind. `Response.deleteCard()` deletes an ephemeral card with its own method.
 
 ## 0.5.0 — 2026-12-05
 
