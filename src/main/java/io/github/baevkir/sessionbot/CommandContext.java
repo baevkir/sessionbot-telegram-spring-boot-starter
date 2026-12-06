@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot;
 
 import io.github.baevkir.sessionbot.internal.ConversationState;
+import io.github.baevkir.sessionbot.internal.TappedMessages;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
@@ -58,6 +59,16 @@ public interface CommandContext {
     /** The id of {@link #getOpeningCallbackMessage()}; empty when no button opened the context. */
     default Optional<Integer> getOpeningCallbackMessageId() {
         return getOpeningCallbackMessage().map(MaybeInaccessibleMessage::getMessageId);
+    }
+
+    /** The ref of the tapped message, of any kind: the latest update's tap, else the opening update's. */
+    default Optional<MessageRef> getCallbackMessageRef() {
+        return getCurrentUpdate().flatMap(TappedMessages::refOf).or(this::getOpeningCallbackMessageRef);
+    }
+
+    /** The ref of the message whose inline button opened the context, of any kind. */
+    default Optional<MessageRef> getOpeningCallbackMessageRef() {
+        return Optional.ofNullable(getCommandUpdate()).flatMap(TappedMessages::refOf);
     }
 
     DynamicParameters getDynamicParams();

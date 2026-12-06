@@ -20,6 +20,8 @@
   `SentMessage` is what a send gave: the message and its ref, or a callback-only success without one.
 - **`MessageExecutor.sendOrThrow`, `MessageSender.sendWithResult` and `MessageSender.delete(MessageRef)`** (#89):
   send a message, including a reply only the tapper sees, and delete any kind of message by its ref.
+- **`CommandContext.getCallbackMessageRef()` and `getOpeningCallbackMessageRef()`** (#89): the ref of the tapped
+  message, of any kind, including an inline-mode or ephemeral one, which has no message id.
 
 ## 0.5.0 — 2026-12-05
 

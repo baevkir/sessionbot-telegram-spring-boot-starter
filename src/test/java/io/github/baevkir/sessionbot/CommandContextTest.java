@@ -14,6 +14,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CommandContextTest {
 
+    private static final String CHAT = String.valueOf(Fixtures.CHAT_ID);
+
     @Test
     @DisplayName("of(Update) opens a command context for a command")
     void ofCommandUpdate() {
@@ -171,5 +173,59 @@ class CommandContextTest {
         var context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy"));
 
         assertThatThrownBy(() -> context.getAnswers().add("x")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("a tap on a chat message gives its chat ref")
+    void aTapOnAChatMessageGivesItsChatRef() {
+        var context = CommandContext.of(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 5, "/go"));
+
+        assertThat(context.getOpeningCallbackMessageRef()).contains(MessageRef.chat(CHAT, 5));
+        assertThat(context.getCallbackMessageRef()).contains(MessageRef.chat(CHAT, 5));
+    }
+
+    @Test
+    @DisplayName("a tap on an inline-mode message gives its inline ref")
+    void aTapOnAnInlineMessageGivesItsInlineRef() {
+        var context = CommandContext.of(Fixtures.inlineTapUpdate(1, "inl-1", "/go"));
+
+        assertThat(context.getOpeningCallbackMessageRef()).contains(MessageRef.inline("inl-1"));
+    }
+
+    @Test
+    @DisplayName("a tap on an ephemeral message gives its ephemeral ref")
+    void aTapOnAnEphemeralMessageGivesItsEphemeralRef() {
+        var update = Fixtures.ephemeralTapUpdate(1, Fixtures.CHAT_ID, 9, Fixtures.user(8L, "member"), "/go");
+
+        assertThat(CommandContext.of(update).getOpeningCallbackMessageRef())
+            .contains(MessageRef.ephemeral(CHAT, 8L, 9));
+    }
+
+    @Test
+    @DisplayName("a tapped ephemeral message without its receiver is the tapper's")
+    void anEphemeralReplyWithoutReceiverTakesTheTapper() {
+        var update = Fixtures.ephemeralTapUpdate(1, Fixtures.CHAT_ID, 9, null, "/go");
+
+        assertThat(CommandContext.of(update).getOpeningCallbackMessageRef())
+            .contains(MessageRef.ephemeral(CHAT, 7L, 9));
+    }
+
+    @Test
+    @DisplayName("without a tap there is no ref")
+    void withoutATapThereIsNoRef() {
+        var context = CommandContext.of(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order"));
+
+        assertThat(context.getCallbackMessageRef()).isEmpty();
+        assertThat(context.getOpeningCallbackMessageRef()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the latest tap's ref wins over the opening one's")
+    void theLatestTapWinsOverTheOpeningOne() {
+        var opening = Fixtures.wrap(Fixtures.callbackUpdate(1, Fixtures.CHAT_ID, 5, "/order"));
+        var context = ConversationState.forCommand(opening).addUpdate(Fixtures.answerWrapper(2, 6, "buy"));
+
+        assertThat(context.getCallbackMessageRef()).contains(MessageRef.chat(CHAT, 6));
+        assertThat(context.getOpeningCallbackMessageRef()).contains(MessageRef.chat(CHAT, 5));
     }
 }

@@ -178,6 +178,20 @@ public final class Fixtures {
         return update;
     }
 
+    /** The tester's tap on an ephemeral message only {@code receiver} sees; {@code receiver} may be left out. */
+    public static Update ephemeralTapUpdate(int updateId, long chatId, int ephemeralMessageId, User receiver,
+                                            String data) {
+        var callback = new CallbackQuery();
+        callback.setId("cb-" + updateId);
+        callback.setData(data);
+        callback.setFrom(user("tester"));
+        callback.setMessage(ephemeralMessage(chatId, ephemeralMessageId, receiver));
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setCallbackQuery(callback);
+        return update;
+    }
+
     /** The tester's reaction to a message in the chat. */
     public static Update reactionUpdate(int updateId, long chatId, int messageId) {
         var update = new Update();
