@@ -893,7 +893,8 @@ class TelegramUpdateHandlerTest {
     void aCloseTapIsAnswered() throws Exception {
         StepVerifier.create(handler(ALLOW).handleUpdates(Flux.just(closeTap(1, 300)))).verifyComplete();
 
-        assertThat(answers()).hasSize(1);
+        // the close's delete runs on another thread, and the tap is answered there once the stream completed
+        verify(telegramClient, timeout(2000)).execute(any(AnswerCallbackQuery.class));
     }
 
     @DisplayName("a tap whose dispatch fails is still answered, and the error goes on")
