@@ -15,6 +15,10 @@
 - `ScreenSender.onCard` and `Response.onCard` on an ephemeral card edit it, and a gone one is sent anew to its
   receiver only, never to the whole group (#89). On an inline-mode card they edit it; `ScreenSender.onCard` then
   emits nothing, since there is no `Message` to emit.
+- Self-deleting messages, the close button and a command's clean-up delete a message of any kind with its own
+  method: an ephemeral one with `deleteEphemeralMessage`, a business one with `deleteBusinessMessages` (#89).
+  `SelfDeletingMessages.send` of a callback-only reply completes empty. A prompt whose ephemeral fields contradict
+  each other is logged and left in the chat.
 
 ### Added
 

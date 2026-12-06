@@ -204,13 +204,13 @@ class SessionBotOfflineAutoConfigurationTest {
     @Test
     void anAppsSenderIsUsedByTheOfflineSelfDeletingMessages() {
         MessageSender appSender = Mockito.mock(MessageSender.class);
-        Mockito.when(appSender.send(Mockito.any())).thenReturn(Mono.empty());
+        Mockito.when(appSender.sendWithResult(Mockito.any())).thenReturn(Mono.empty());
         var text = SendMessage.builder().chatId("42").text("hi").build();
 
         runner.withBean(MessageSender.class, () -> appSender).run(context -> {
             context.getBean(SelfDeletingMessages.class).send(text, Duration.ofSeconds(5)).block();
 
-            Mockito.verify(appSender).send(text);
+            Mockito.verify(appSender).sendWithResult(text);
         });
     }
 

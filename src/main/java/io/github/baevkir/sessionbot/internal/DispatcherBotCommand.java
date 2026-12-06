@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.guard.CommandGuard;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import lombok.extern.slf4j.Slf4j;
@@ -10,14 +11,14 @@ import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.util.Assert;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
-import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.objects.User;
-import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
-import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 
 /**
@@ -98,28 +99,35 @@ public class DispatcherBotCommand implements RegisteredCommand {
         }
         commandContext.close();
         log.debug("Command '{}' complete, cleaning up question/answer messages", commandsDispatcher.getCommandId());
-        var removeOldMessages = Flux.<Integer>create(sink -> {
-                commandContext.getQuestionMessages().stream()
-                    .map(Message::getMessageId)
-                    .forEach(sink::next);
-
-                commandContext.getUpdates().forEach(update -> {
-                    update.getMessageId().ifPresent(sink::next);
-                    update.getCallbackMessage().map(MaybeInaccessibleMessage::getMessageId).ifPresent(sink::next);
-                });
-                sink.complete();
-            })
-            .distinct()
-            .map(messageId ->
-                DeleteMessage.builder()
-                    .chatId(commandContext.getChatId())
-                    .messageId(messageId)
-                    .build()
-            );
+        var removeOldMessages = Flux.defer(() -> Flux.fromIterable(conversationMessages(commandContext)))
+            .concatMapIterable(message -> message.delete().stream().toList());
         return Flux.concat(
             invocationResult.getInvocation(),
             removeOldMessages
         );
+    }
+
+    /** The prompts, the user's own messages and the tapped messages, each once, in that order. */
+    private static List<MessageRef> conversationMessages(ConversationState conversation) {
+        var messages = new LinkedHashSet<MessageRef>();
+        var chatId = conversation.getChatId();
+        conversation.getQuestionMessages()
+            .forEach(question -> refOf(() -> Optional.of(MessageRef.of(question)), chatId).ifPresent(messages::add));
+        conversation.getUpdates().forEach(update -> {
+            update.getMessageId().ifPresent(messageId -> messages.add(MessageRef.chat(chatId, messageId)));
+            refOf(() -> TappedMessages.refOf(update), chatId).ifPresent(messages::add);
+        });
+        return List.copyOf(messages);
+    }
+
+    /** A message whose fields contradict each other is left in the chat rather than deleted as another kind. */
+    private static Optional<MessageRef> refOf(Supplier<Optional<MessageRef>> ref, String chatId) {
+        try {
+            return ref.get();
+        } catch (IllegalArgumentException ex) {
+            log.warn("A message of the conversation in chat {} is left in place", chatId, ex);
+            return Optional.empty();
+        }
     }
 
     private CommandGuard resolveGuard(Class<? extends CommandGuard> type) {

@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.handler.ContactHandler;
 import io.github.baevkir.sessionbot.handler.DocumentHandler;
@@ -43,6 +44,7 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteEphemeralMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
@@ -259,6 +261,21 @@ class TelegramUpdateHandlerTest {
             .filter(DeleteMessage.class::isInstance)
             .map(call -> ((DeleteMessage) call).getMessageId())
             .toList();
+    }
+
+    /** A command that prompts for a word, then the tap that answers it. */
+    private static Flux<UpdateWrapper> promptThenAnswer() {
+        return Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/echo?sentAfter")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 101, "hi")));
+    }
+
+    private static DeleteEphemeralMessage ephemeralDelete() {
+        return DeleteEphemeralMessage.builder()
+            .chatId(String.valueOf(Fixtures.CHAT_ID))
+            .receiverUserId(8L)
+            .ephemeralMessageId(9)
+            .build();
     }
 
     private static SendMessage callbackOnlyReply() {
@@ -1029,7 +1046,7 @@ class TelegramUpdateHandlerTest {
     void aCloseTapCancelsAPendingDelete() {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         var timers = new DeletionTimers(new ExecutorMessageSender(executor), VirtualTimeScheduler.create());
-        timers.schedule(String.valueOf(Fixtures.CHAT_ID), 300, Duration.ofMinutes(5));
+        timers.schedule(MessageRef.chat(String.valueOf(Fixtures.CHAT_ID), 300), Duration.ofMinutes(5));
         var handler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor,
             List.of(), List.of(), List.of(), List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(), timers);
@@ -1049,6 +1066,49 @@ class TelegramUpdateHandlerTest {
 
         assertThat(deletedIds()).isEmpty();
         assertThat(executed()).noneMatch(SendMessage.class::isInstance);
+    }
+
+    @DisplayName("a close tap on an ephemeral message deletes it with DeleteEphemeralMessage")
+    @Test
+    void aCloseTapOnAnEphemeralMessageDeletesItWithDeleteEphemeralMessage() throws Exception {
+        var update = Fixtures.ephemeralTapUpdate(1, Fixtures.CHAT_ID, 9, Fixtures.user(8L, "member"),
+            DeletionTimers.CLOSE_DATA);
+        var close = InlineKeyboardButton.builder().text("Close").callbackData(DeletionTimers.CLOSE_DATA).build();
+        ((Message) update.getCallbackQuery().getMessage())
+            .setReplyMarkup(InlineKeyboardMarkup.builder().keyboardRow(new InlineKeyboardRow(close)).build());
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(Flux.just(Fixtures.wrap(update)))).verifyComplete();
+
+        assertThat(executed()).filteredOn(DeleteEphemeralMessage.class::isInstance).singleElement()
+            .usingRecursiveComparison().isEqualTo(ephemeralDelete());
+        assertThat(deletedIds()).isEmpty();
+    }
+
+    @DisplayName("an ephemeral prompt is deleted with its own method once the command completes")
+    @Test
+    void anEphemeralPromptIsDeletedWithItsOwnMethodOnceTheCommandCompletes() throws Exception {
+        Mockito.when(telegramClient.execute(any(BotApiMethod.class)))
+            .thenReturn(Fixtures.ephemeralMessage(Fixtures.CHAT_ID, 9, Fixtures.user(8L, "member")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(promptThenAnswer())).thenConsumeWhile(sent -> true)
+            .verifyComplete();
+
+        assertThat(executed()).filteredOn(DeleteEphemeralMessage.class::isInstance).singleElement()
+            .usingRecursiveComparison().isEqualTo(ephemeralDelete());
+        assertThat(deletedIds()).containsExactly(101);
+    }
+
+    @DisplayName("a prompt whose ref is refused is skipped in the clean-up, and the rest is deleted")
+    @Test
+    void aPromptWhoseRefIsRefusedIsSkippedInTheCleanUp() throws Exception {
+        Mockito.when(telegramClient.execute(any(BotApiMethod.class)))
+            .thenReturn(Fixtures.ephemeralMessage(Fixtures.CHAT_ID, 9, null));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(promptThenAnswer())).thenConsumeWhile(sent -> true)
+            .verifyComplete();
+
+        assertThat(deletedIds()).containsExactly(101);
+        assertThat(executed()).noneMatch(DeleteEphemeralMessage.class::isInstance);
     }
 
     @DisplayName("a close tap on an inaccessible message still deletes it")

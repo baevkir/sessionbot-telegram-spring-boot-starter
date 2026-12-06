@@ -347,7 +347,14 @@ public class TelegramUpdateHandler {
                     log.debug("Ignoring a close request on message {} without a close button", tapped.getMessageId());
                     return Mono.empty();
                 }
-                return deletionTimers.close(String.valueOf(tapped.getChatId()), tapped.getMessageId(), keyboard);
+                return Mono.fromCallable(() -> TappedMessages.refOf(update))
+                    .flatMap(Mono::justOrEmpty)
+                    .flatMap(ref -> deletionTimers.close(ref, keyboard))
+                    .onErrorResume(IllegalArgumentException.class, refused -> {
+                        log.warn("Cannot close message {} in chat {}", tapped.getMessageId(), tapped.getChatId(),
+                            refused);
+                        return Mono.empty();
+                    });
             });
     }
 

@@ -1,7 +1,9 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,8 +12,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -23,16 +27,17 @@ import reactor.test.StepVerifier;
 import reactor.test.publisher.PublisherProbe;
 import reactor.test.scheduler.VirtualTimeScheduler;
 
+import java.io.Serializable;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -52,8 +57,8 @@ class TimedSelfDeletingMessagesTest {
     @BeforeEach
     void setUp() {
         sender = Mockito.mock(MessageSender.class);
-        when(sender.send(any())).thenReturn(Mono.just(sent));
-        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+        when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(sent)));
+        when(sender.delete(any(MessageRef.class))).thenReturn(Mono.empty());
         scheduler = VirtualTimeScheduler.create();
         timers = new DeletionTimers(sender, scheduler);
         selfDeletingMessages =
@@ -66,15 +71,16 @@ class TimedSelfDeletingMessagesTest {
         StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectNext(sent).verifyComplete();
 
         scheduler.advanceTimeBy(Duration.ofSeconds(4));
-        verify(sender, never()).delete(anyString(), anyInt());
+        verify(sender, never()).delete(any(MessageRef.class));
         scheduler.advanceTimeBy(Duration.ofSeconds(1));
-        verify(sender).delete("42", 500);
+        verify(sender).delete(MessageRef.chat("42", 500));
     }
 
     @DisplayName("a send that fails fails the Mono and schedules nothing")
     @Test
     void aFailedSendSchedulesNothing() {
-        when(sender.send(any())).thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
+        when(sender.sendWithResult(any()))
+            .thenReturn(Mono.error(new TelegramCallException(null, "42", 400, "x", null, null)));
 
         StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectError(TelegramCallException.class).verify();
 
@@ -84,8 +90,8 @@ class TimedSelfDeletingMessagesTest {
     @DisplayName("nothing is sent before subscription")
     @Test
     void nothingIsSentBeforeSubscription() {
-        PublisherProbe<Message> probe = PublisherProbe.of(Mono.just(sent));
-        when(sender.send(any())).thenReturn(probe.mono());
+        PublisherProbe<SentMessage> probe = PublisherProbe.of(Mono.just(SentMessage.of(sent)));
+        when(sender.sendWithResult(any())).thenReturn(probe.mono());
 
         selfDeletingMessages.send(text(), TTL);
         selfDeletingMessages.sendClosable(text(), TTL);
@@ -154,7 +160,7 @@ class TimedSelfDeletingMessagesTest {
         StepVerifier.create(selfDeletingMessages.sendClosable(message, TTL))
             .expectError(IllegalArgumentException.class).verify();
 
-        verify(sender, never()).send(any());
+        verify(sender, never()).sendWithResult(any());
     }
 
     @DisplayName("the close row is one button with the bot-wide caption and the reserved callback data")
@@ -166,6 +172,43 @@ class TimedSelfDeletingMessagesTest {
         });
     }
 
+    @DisplayName("a message only one member sees is deleted as an ephemeral one")
+    @Test
+    void aMessageForOneMemberIsDeletedAsAnEphemeralOne() {
+        var ephemeral = Fixtures.ephemeralMessage(42, 9, Fixtures.user(8L, "member"));
+        when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(ephemeral)));
+
+        StepVerifier.create(selfDeletingMessages.send(text(), TTL)).expectNext(ephemeral).verifyComplete();
+        scheduler.advanceTimeBy(TTL);
+
+        verify(sender).delete(MessageRef.ephemeral("42", 8L, 9));
+    }
+
+    @DisplayName("a callback-only send completes empty and schedules nothing")
+    @Test
+    void aCallbackOnlySendCompletesEmptyAndSchedulesNothing() {
+        when(sender.sendWithResult(any())).thenReturn(Mono.just(SentMessage.of(SendMessageResult.callbackSuccess())));
+
+        StepVerifier.create(selfDeletingMessages.send(text(), TTL)).verifyComplete();
+        scheduler.advanceTimeBy(TTL);
+
+        assertThat(timers.pendingCount()).isZero();
+        verify(sender, never()).delete(any(MessageRef.class));
+    }
+
+    @DisplayName("a MessageSender with only the old methods still deletes a chat message")
+    @Test
+    void aSenderWithOnlyTheOldMethodsStillDeletesAChatMessage() {
+        var oldSender = new OldSender(Fixtures.message(Fixtures.CHAT_ID, 5, "sent"));
+        var oldTimers = new DeletionTimers(oldSender, scheduler);
+        var messages = new TimedSelfDeletingMessages(oldSender, oldTimers, Fixtures.labels(Locale.ENGLISH));
+
+        StepVerifier.create(messages.send(text(), TTL)).expectNextCount(1).verifyComplete();
+        scheduler.advanceTimeBy(TTL);
+
+        assertThat(oldSender.deletes).containsExactly(Fixtures.CHAT_ID + " 5");
+    }
+
     private static SendMessage text() {
         return SendMessage.builder().chatId("42").text("hi").build();
     }
@@ -173,7 +216,49 @@ class TimedSelfDeletingMessagesTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private InlineKeyboardMarkup keyboardSent() {
         ArgumentCaptor<PartialBotApiMethod> sends = ArgumentCaptor.forClass(PartialBotApiMethod.class);
-        verify(sender, Mockito.atLeastOnce()).send(sends.capture());
+        verify(sender, Mockito.atLeastOnce()).sendWithResult(sends.capture());
         return (InlineKeyboardMarkup) ((SendMessage) sends.getValue()).getReplyMarkup();
+    }
+
+    /** Implements only the methods MessageSender had before the ref-based ones, and records the deletes. */
+    private static final class OldSender implements MessageSender {
+
+        private final List<String> deletes = new ArrayList<>();
+        private final Message sentMessage;
+
+        private OldSender(Message sentMessage) {
+            this.sentMessage = sentMessage;
+        }
+
+        @Override
+        public Mono<Message> send(PartialBotApiMethod<Message> method) {
+            return Mono.just(sentMessage);
+        }
+
+        @Override
+        public Mono<List<Message>> sendMediaGroup(SendMediaGroup group) {
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<Void> edit(PartialBotApiMethod<? extends Serializable> edit) {
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<Void> delete(String chatId, Integer messageId) {
+            deletes.add(chatId + " " + messageId);
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<Void> delete(String chatId, Collection<Integer> messageIds) {
+            return Mono.empty();
+        }
+
+        @Override
+        public <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method) {
+            return Mono.empty();
+        }
     }
 }

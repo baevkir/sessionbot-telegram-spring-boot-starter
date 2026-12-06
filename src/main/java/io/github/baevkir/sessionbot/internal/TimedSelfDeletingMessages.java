@@ -34,8 +34,9 @@ public class TimedSelfDeletingMessages implements SelfDeletingMessages {
     @Override
     public Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl) {
         requirePositive(ttl);
-        return messageSender.send(method)
-            .doOnNext(message -> timers.schedule(String.valueOf(message.getChatId()), message.getMessageId(), ttl));
+        return messageSender.sendWithResult(method)
+            .doOnNext(sent -> sent.ref().ifPresent(ref -> timers.schedule(ref, ttl)))
+            .flatMap(sent -> Mono.justOrEmpty(sent.message()));
     }
 
     @Override
