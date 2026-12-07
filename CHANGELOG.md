@@ -2,6 +2,12 @@
 
 ## 0.7.0 — unreleased
 
+### Added
+
+- `Screen.silent()` sends a screen without a sound, as Telegram's `disable_notification` (#98): `Response.send`,
+  `ScreenSender.send`, the private sends, and the new message `onCard`, `edit` and `show` send when the card cannot
+  be edited. Edits never notify, so they are unchanged. The flag is part of the screen's equality.
+
 ### Changed
 
 - `CommandMenuService`'s constructor takes a `Supplier<CommandsFactory>` (#101), so that a command may depend on the

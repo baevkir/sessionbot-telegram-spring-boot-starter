@@ -236,12 +236,14 @@ public class MessageScreenSender implements ScreenSender {
         return messageSender.send(send).map(message -> new Shown(MessageRef.of(message), message));
     }
 
+    /** Every new message a screen becomes; a silent one asks for no sound, any other leaves Telegram's default. */
     private static SendMessage.SendMessageBuilder<?, ?> message(String chatId, ScreenRenderer.Rendered rendered) {
         return SendMessage.builder()
             .chatId(chatId)
             .text(rendered.html())
             .parseMode(ParseMode.HTML)
-            .replyMarkup(rendered.keyboard());
+            .replyMarkup(rendered.keyboard())
+            .disableNotification(rendered.silent() ? Boolean.TRUE : null);
     }
 
     /** Where a screen ended up; {@code sent} is the message sent in place of the card, {@code null} after an edit. */

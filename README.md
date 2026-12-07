@@ -305,6 +305,9 @@ public Screen render(List<ShoppingListView> lists, Map<Long, Integer> pending) {
   any other kind. A label is resolved in the viewer's language, so `{code:fallback}` works.
 - **Checks.** Rendering fails with `IllegalArgumentException` when the text is empty or over Telegram's
   4096 visible characters, or when no `@OnCallback` method handles a button's action.
+- **Silent.** `screen.silent()` is the same screen sent without a sound (Telegram's
+  `disable_notification`), say for a notice at night: every send of it asks so, including one sent in
+  place of a card that cannot be edited. An edit never notifies anyway.
 
 A `@CommandMethod` or `@OnCallback` method returns a `Screen`, meaning "show it on the card", or a
 `Response`, or a `Mono`/`Flux` of either, mixed with the Telegram methods it may return as before; all
