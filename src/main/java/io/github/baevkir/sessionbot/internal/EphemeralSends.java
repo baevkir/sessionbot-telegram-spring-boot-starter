@@ -50,6 +50,11 @@ final class EphemeralSends {
             || method instanceof CopyMessage || method instanceof CopyMessages || method instanceof ForwardMessages;
     }
 
+    /** A method addressed to the conversation's own chat; one for another chat goes out as built. */
+    static boolean inChatOf(CommandContext context, PartialBotApiMethod<?> method) {
+        return context.getChatId().equals(TelegramCallClassifier.chatIdOf(method));
+    }
+
     /** A send that can be ephemeral and does not name its receiver already. */
     static boolean deliverable(PartialBotApiMethod<?> method) {
         return method instanceof CallbackReplyMethod reply && reply.getEphemeralMessageParameters() == null;

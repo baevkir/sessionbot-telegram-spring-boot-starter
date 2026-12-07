@@ -13,7 +13,10 @@ import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
@@ -27,6 +30,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -112,6 +116,36 @@ class MessageScreenSenderTest {
             .expectNext(MessageRef.chat(CHAT, 101))
             .verifyComplete();
         assertThat(sendForms).containsExactly("public");
+    }
+
+    @Test
+    void sendEphemeralInAChannelIsNeverAPlainSend() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+
+        StepVerifier.create(screens.sendEphemeral(ConversationState.forCommand(wrap(channelTap())), screen))
+            .expectNextCount(1)
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 via cb-1");
+    }
+
+    @Test
+    void aPrivateScreenTelegramGaveNoAnswerToIsNotSentAgain() {
+        sendsAnswer(send -> Mono.error(unanswered()));
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), screen))
+            .expectError(TelegramCallException.class)
+            .verify();
+        assertThat(sendForms).containsExactly("to 7 replying 7001");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aDroppedPrivateScreenIsOneLineWithTelegramsReason(CapturedOutput output) {
+        sendsAnswer(send -> Mono.error(refusedPrivately()));
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), screen)).verifyComplete();
+
+        assertThat(output).contains("BOT_NOT_ADMIN").doesNotContain("\tat ");
     }
 
     @Test
@@ -443,6 +477,30 @@ class MessageScreenSenderTest {
 
     private static Message ephemeralCard(int ephemeralMessageId) {
         return Fixtures.groupEphemeralMessage(ephemeralMessageId, Fixtures.bot(), alice(), "Card");
+    }
+
+    /** A call that got no answer from Telegram, so it may have been delivered. */
+    private static TelegramCallException unanswered() {
+        return new TelegramCallException(null, String.valueOf(GROUP_ID), null, null, null,
+            new IOException("timeout"));
+    }
+
+    /** alice's tap on a button under a channel post. */
+    private static Update channelTap() {
+        var callback = new CallbackQuery();
+        callback.setId("cb-1");
+        callback.setData("/x");
+        callback.setFrom(alice());
+        callback.setMessage(Message.builder()
+            .messageId(300)
+            .chat(Chat.builder().id(-100777L).type("channel").build())
+            .date(0)
+            .text("post")
+            .build());
+        var update = new Update();
+        update.setUpdateId(1);
+        update.setCallbackQuery(callback);
+        return update;
     }
 
     private static TelegramCallException refusedPrivately() {

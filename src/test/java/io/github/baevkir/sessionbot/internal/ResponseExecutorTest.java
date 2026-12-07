@@ -269,6 +269,27 @@ class ResponseExecutorTest {
         verify(sender, never()).edit(any());
     }
 
+    @Test
+    void anEditOfAGoneMessageInAPrivateConversationIsSentPrivately() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+
+        StepVerifier.create(executor.execute(Response.edit(0, screen), tappedPrivately())).verifyComplete();
+
+        var sent = sent();
+        assertThat(sent.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+        assertThat(sent.getEphemeralMessageParameters().getCallbackQueryId()).isEqualTo("cb-1");
+    }
+
+    @Test
+    void aGoneMessageShownInAPrivateConversationIsSentPrivately() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        var card = MessageRef.chat(String.valueOf(Fixtures.GROUP_ID), 5);
+
+        StepVerifier.create(executor.execute(Response.edit(card, screen), tappedPrivately())).verifyComplete();
+
+        assertThat(sent().getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+    }
+
     private SendMessage sent() {
         var send = ArgumentCaptor.forClass(SendMessage.class);
         verify(sender).send(send.capture());
@@ -277,6 +298,17 @@ class ResponseExecutorTest {
 
     private static MessageUnavailableException refused() {
         return new MessageUnavailableException(null, CHAT, 400, "Bad Request: message can't be deleted", null, null);
+    }
+
+    /** A private conversation alice opened by tapping her ephemeral card 900. */
+    private static ConversationState tappedPrivately() {
+        return ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(1, 900, Fixtures.alice(), "/x")));
+    }
+
+    private static MessageUnavailableException gone() {
+        return new MessageUnavailableException(null, String.valueOf(Fixtures.GROUP_ID), 400,
+            "Bad Request: message to edit not found", null, null);
     }
 
     private static ConversationState tap() {

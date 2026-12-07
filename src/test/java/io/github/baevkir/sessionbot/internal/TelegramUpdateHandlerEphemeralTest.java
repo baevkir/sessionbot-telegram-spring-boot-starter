@@ -10,12 +10,19 @@ import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.fixtures.OrderCommand;
 import io.github.baevkir.sessionbot.handler.TextHandler;
+import io.github.baevkir.sessionbot.handler.TextRouter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.telegram.telegrambots.meta.api.methods.ForwardMessage;
+import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
@@ -23,9 +30,11 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteEphemeralMessage;
 import org.telegram.telegrambots.meta.api.objects.ApiResponse;
 import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
@@ -35,6 +44,7 @@ import reactor.test.StepVerifier;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -63,6 +73,7 @@ class TelegramUpdateHandlerEphemeralTest {
     /** The texts sent with no ephemeral parameters at the moment they were sent. */
     private final List<String> publicTexts = new CopyOnWriteArrayList<>();
     private Predicate<SendMessage> refused = send -> false;
+    private Predicate<SendMessage> unanswered = send -> false;
     private AnnotationConfigApplicationContext springContext;
     private TelegramClient telegramClient;
     private CommandsFactory commandsFactory;
@@ -84,6 +95,9 @@ class TelegramUpdateHandlerEphemeralTest {
         Mockito.when(telegramClient.execute(any(BotApiMethod.class))).thenAnswer(invocation -> {
             if (!(invocation.getArgument(0) instanceof SendMessage sent)) {
                 return Boolean.TRUE;
+            }
+            if (unanswered.test(sent)) {
+                throw new TelegramApiException("Telegram did not answer");
             }
             if (refused.test(sent)) {
                 throw new TelegramApiRequestException("Error executing", ApiResponse.builder()
@@ -286,15 +300,96 @@ class TelegramUpdateHandlerEphemeralTest {
             .verifyComplete();
     }
 
+    @Test
+    void aSendToAnotherChatIsSentAsBuilt() {
+        var details = SendMessage.builder().chatId(7L).text("details").build();
+        TextHandler direct = (context, text) -> Mono.just(details);
+        var updates = Flux.just(wrap(groupEphemeralReplyUpdate(1, 7001, alice(), "hi", 950)));
+
+        StepVerifier.create(sends(handler(ALLOW, List.of(direct)).handleUpdates(updates)))
+            .assertNext(sent -> {
+                assertThat(sent.getEphemeralMessageParameters()).isNull();
+                assertThat(sent.getReplyParameters()).isNull();
+            })
+            .verifyComplete();
+        assertThat(publicTexts).containsExactly("details");
+    }
+
+    @Test
+    void aForwardToAnotherChatIsSent() throws Exception {
+        var forward = ForwardMessage.builder().chatId(-100999L).fromChatId(GROUP_ID).messageId(5).build();
+        TextHandler moderators = (context, text) -> Mono.just(forward);
+        var updates = Flux.just(wrap(groupEphemeralReplyUpdate(1, 7001, alice(), "hi", 950)));
+
+        StepVerifier.create(handler(ALLOW, List.of(moderators)).handleUpdates(updates))
+            .expectNext(forward)
+            .verifyComplete();
+        verify(telegramClient).execute(forward);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aDroppedPrivateMessageIsOneLineWithTelegramsReason(CapturedOutput output) {
+        refused = send -> send.getEphemeralMessageParameters() != null;
+        var updates = Flux.just(wrap(groupEphemeralCommandUpdate(1, 7001, alice(), "/order?buy")));
+
+        StepVerifier.create(handler().handleUpdates(updates)).expectNextCount(1).verifyComplete();
+
+        assertThat(output).contains("BOT_NOT_ADMIN").doesNotContain("\tat ");
+    }
+
+    @Test
+    void aPrivateReplyTelegramGaveNoAnswerToIsNotSentAgain() throws Exception {
+        unanswered = send -> true;
+        var updates = Flux.just(wrap(groupEphemeralCommandUpdate(1, 7001, alice(), "/order?buy")));
+
+        StepVerifier.create(handler().handleUpdates(updates)).expectNextCount(1).verifyComplete();
+
+        assertThat(executed()).filteredOn(SendMessage.class::isInstance).hasSize(1);
+    }
+
+    @Test
+    void aSendTheStarterCannotMakePrivateIsDroppedWithoutFailingTheMember() throws Exception {
+        var own = new OwnSend();
+        TextHandler ownSends = (context, text) -> Mono.just(own);
+        var updates = Flux.just(wrap(groupEphemeralReplyUpdate(1, 7001, alice(), "hi", 950)));
+        var failures = new ArrayList<Throwable>();
+
+        StepVerifier.create(handler(ALLOW, List.of(ownSends)).handleUpdates(updates, error -> {
+                failures.add(error);
+                return Flux.empty();
+            }))
+            .expectNext(own)
+            .verifyComplete();
+        assertThat(failures).isEmpty();
+        verify(telegramClient, never()).execute(any(OwnSend.class));
+    }
+
+    @Test
+    void aRoutedTextInAPrivateConversationShowsNoTyping() throws Exception {
+        TextRouter noCommand = (context, text, options) -> Mono.empty();
+        var updates = Flux.just(wrap(groupEphemeralReplyUpdate(1, 7001, alice(), "hi", 950)));
+
+        StepVerifier.create(handler(ALLOW, List.of(), List.of(noCommand)).handleUpdates(updates))
+            .thenConsumeWhile(method -> true)
+            .verifyComplete();
+        assertThat(executed()).noneMatch(SendChatAction.class::isInstance);
+    }
+
     private TelegramUpdateHandler handler() {
         return handler(ALLOW, List.of());
     }
 
     private TelegramUpdateHandler handler(AuthInterceptor auth, List<TextHandler> textHandlers) {
+        return handler(auth, textHandlers, List.of());
+    }
+
+    private TelegramUpdateHandler handler(AuthInterceptor auth, List<TextHandler> textHandlers,
+                                          List<TextRouter> textRouters) {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         return new TelegramUpdateHandler(commandsFactory, auth, executor,
             List.of(), List.of(), textHandlers, List.of(), List.of(),
-            new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
+            new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), textRouters,
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()),
             List.of(), List.of(), Fixtures.labels(Locale.ENGLISH), Duration.ofMinutes(30), clock);
@@ -308,5 +403,34 @@ class TelegramUpdateHandlerEphemeralTest {
 
     private static Flux<SendMessage> sends(Flux<PartialBotApiMethod<?>> results) {
         return results.filter(SendMessage.class::isInstance).map(SendMessage.class::cast);
+    }
+
+    /** A send of the app's own that telegrambots does not know, so the starter cannot make it private. */
+    private static final class OwnSend extends BotApiMethod<Message> implements CallbackReplyMethod {
+
+        @Override
+        public String getMethod() {
+            return "sendOwn";
+        }
+
+        @Override
+        public Message deserializeResponse(String answer) {
+            return null;
+        }
+
+        @Override
+        public String getChatId() {
+            return String.valueOf(GROUP_ID);
+        }
+
+        @Override
+        public String getBusinessConnectionId() {
+            return null;
+        }
+
+        @Override
+        public EphemeralMessageParameters getEphemeralMessageParameters() {
+            return null;
+        }
     }
 }

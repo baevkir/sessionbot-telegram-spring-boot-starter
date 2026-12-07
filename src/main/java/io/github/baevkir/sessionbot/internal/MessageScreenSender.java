@@ -25,6 +25,8 @@ import java.util.Optional;
 @Slf4j
 public class MessageScreenSender implements ScreenSender {
 
+    private static final String PRIVATE_CHAT = "private";
+
     private final MessageSender messageSender;
     private final ScreenRenderer renderer;
 
@@ -85,6 +87,14 @@ public class MessageScreenSender implements ScreenSender {
         return shown(card, rendered).map(Shown::ref);
     }
 
+    /** As {@code show(card, rendered)}; in a private conversation a chat message that is gone is replaced privately. */
+    public Mono<MessageRef> show(CommandContext context, MessageRef card, ScreenRenderer.Rendered rendered) {
+        if (context.isEphemeral() && card instanceof MessageRef.Chat) {
+            return shownPrivately(card, context, rendered).map(Shown::ref);
+        }
+        return show(card, rendered);
+    }
+
     public Mono<MessageRef> showOnCard(CommandContext context, ScreenRenderer.Rendered rendered) {
         return shownOnCard(context, rendered).map(Shown::ref);
     }
@@ -101,7 +111,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     public Mono<MessageRef> showOnCardEphemeral(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            if (!inGroup(context)) {
+            if (inPrivateChat(context)) {
                 return showOnCard(context, rendered);
             }
             var acting = EphemeralSends.actingUpdate(context);
@@ -151,34 +161,44 @@ public class MessageScreenSender implements ScreenSender {
     private Mono<Shown> sentPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
             var send = message(context.getChatId(), rendered).build();
-            if (!inGroup(context)) {
+            if (inPrivateChat(context)) {
                 return sent(send);
             }
             return privately(send, context, EphemeralSends.asReply(send, context));
         });
     }
 
-    /** Sends {@code send}; a refused reply is retried standalone, and what Telegram still refuses is not sent. */
+    /**
+     * Sends {@code send}; a reply Telegram refuses is retried standalone, and what it still refuses is not sent. A
+     * call Telegram gave no answer to may have landed, so it is not sent again: it fails.
+     */
     private Mono<Shown> privately(SendMessage send, CommandContext context, boolean replies) {
         var attempt = sent(send);
         if (replies) {
             attempt = attempt.onErrorResume(TelegramCallException.class, refused -> {
-                log.debug("A private screen's reply in chat {} was refused; sending it standalone",
-                    context.getChatId(), refused);
+                if (refused.getErrorCode() == null) {
+                    return Mono.error(refused);
+                }
+                log.debug("A private screen's reply in chat {} was refused ({}); sending it standalone",
+                    context.getChatId(), refused.getDescription());
                 EphemeralSends.asStandalone(send, context);
                 return sent(send);
             });
         }
         return attempt.onErrorResume(TelegramCallException.class, refused -> {
-            log.warn("A private screen could not be sent only to its member in chat {} (a private message that "
-                + "answers nothing needs the bot to be an admin), so it is not sent", context.getChatId(), refused);
+            if (refused.getErrorCode() == null) {
+                return Mono.error(refused);
+            }
+            log.warn("A private screen was not sent only to its member in chat {}: Telegram refused it ({})",
+                context.getChatId(), refused.getDescription());
             return Mono.empty();
         });
     }
 
-    private static boolean inGroup(CommandContext context) {
+    /** A chat with one user, where a screen only they see is a plain message. */
+    private static boolean inPrivateChat(CommandContext context) {
         var opening = context.getCommandUpdate();
-        return opening != null && GroupChats.isGroup(opening.getChatType());
+        return opening == null || PRIVATE_CHAT.equals(opening.getChatType());
     }
 
     private Mono<Shown> shown(MessageRef card, ScreenRenderer.Rendered rendered) {

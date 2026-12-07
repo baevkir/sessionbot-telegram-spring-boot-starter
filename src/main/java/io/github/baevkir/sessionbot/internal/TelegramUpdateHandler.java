@@ -36,6 +36,7 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -594,11 +595,11 @@ public class TelegramUpdateHandler {
     }
 
     /**
-     * Executes a method a step of {@code context} returned. In a private conversation a send goes only to its member:
-     * one that cannot be ephemeral is not sent, nor one Telegram refuses to send privately.
+     * Executes a method a step of {@code context} returned. In a private conversation a send to its chat goes only to
+     * its member: one that cannot be ephemeral is not sent, nor one Telegram refuses to send privately.
      */
     private Serializable executeResult(PartialBotApiMethod<?> method, CommandContext context) {
-        if (context != null && context.isEphemeral()) {
+        if (context != null && context.isEphemeral() && EphemeralSends.inChatOf(context, method)) {
             if (EphemeralSends.postsPublicly(method)) {
                 log.warn("{} cannot be sent only to its member in chat {}, so it is not sent", method.getMethod(),
                     context.getChatId());
@@ -611,22 +612,29 @@ public class TelegramUpdateHandler {
         return executeResult(method);
     }
 
-    /** Sends as a reply only the member sees, or standalone when Telegram refuses that; never publicly. */
+    /**
+     * Sends as a reply only the member sees, or standalone when Telegram refuses that; never publicly. A call Telegram
+     * gave no answer to may have landed, so it is not sent again.
+     */
     private Serializable sentPrivately(PartialBotApiMethod<?> send, CommandContext context) {
-        if (EphemeralSends.asReply(send, context)) {
-            try {
-                return messageExecutor.executeOrThrow(send);
-            } catch (TelegramApiException | RuntimeException refused) {
-                log.debug("The private reply {} in chat {} was refused; sending it standalone", send.getMethod(),
-                    context.getChatId(), refused);
-                EphemeralSends.asStandalone(send, context);
-            }
-        }
         try {
+            if (EphemeralSends.asReply(send, context)) {
+                try {
+                    return messageExecutor.executeOrThrow(send);
+                } catch (TelegramApiRequestException refused) {
+                    log.debug("The private reply {} in chat {} was refused ({}); sending it standalone",
+                        send.getMethod(), context.getChatId(), refused.getApiResponse());
+                    EphemeralSends.asStandalone(send, context);
+                }
+            }
             return messageExecutor.executeOrThrow(send);
-        } catch (TelegramApiException | RuntimeException refused) {
-            log.warn("{} could not be sent only to its member in chat {} (a private message that answers nothing "
-                + "needs the bot to be an admin), so it is not sent", send.getMethod(), context.getChatId(), refused);
+        } catch (TelegramApiRequestException refused) {
+            log.warn("{} was not sent only to its member in chat {}: Telegram refused it ({})", send.getMethod(),
+                context.getChatId(), refused.getApiResponse());
+            return null;
+        } catch (TelegramApiException | RuntimeException failed) {
+            log.warn("{} could not be sent only to its member in chat {}", send.getMethod(), context.getChatId(),
+                failed);
             return null;
         }
     }
@@ -732,7 +740,7 @@ public class TelegramUpdateHandler {
     /** Runs the command the first router picks as if the sender had typed it; no valid pick shows /help. */
     private Flux<PartialBotApiMethod<?>> route(ConversationState context, String text,
                                               Consumer<ConversationState> continueIn) {
-        return Mono.fromRunnable(() -> messageExecutor.execute(typing(context)))
+        return Mono.fromRunnable(() -> showTyping(context))
             .then(permittedOptions(context))
             .flatMap(options -> askRouter(context, text, options))
             .map(Optional::of)
@@ -917,6 +925,13 @@ public class TelegramUpdateHandler {
 
     private static boolean inGroup(Message message) {
         return message.getChat() != null && GroupChats.isGroup(message.getChat().getType());
+    }
+
+    /** The "typing" action, which the whole chat sees, so a private conversation shows none. */
+    private void showTyping(ConversationState context) {
+        if (!context.isEphemeral()) {
+            messageExecutor.execute(typing(context));
+        }
     }
 
     private static SendChatAction typing(ConversationState context) {

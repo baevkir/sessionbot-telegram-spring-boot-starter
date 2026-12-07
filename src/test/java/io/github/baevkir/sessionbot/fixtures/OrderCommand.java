@@ -23,78 +23,79 @@ public class OrderCommand {
     public Mono<SendMessage> buy(@Parameter("product") String product, CommandContext context) {
         capturedContextAnswers.clear();
         capturedContextAnswers.addAll(context.getAnswers());
-        return Mono.just(SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("buy:" + product).build());
+        return Mono.just(SendMessage.builder().chatId(context.getChatId()).text("buy:" + product).build());
     }
 
     @CommandMethod(arguments = "qty&{count}")
-    public SendMessage qty(@Parameter("count") Long count) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("qty:" + count).build();
+    public SendMessage qty(@Parameter("count") Long count, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("qty:" + count).build();
     }
 
     @CommandMethod(arguments = "schedule&{date}")
-    public SendMessage schedule(@Parameter("date") LocalDate date) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("date:" + date).build();
+    public SendMessage schedule(@Parameter("date") LocalDate date, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("date:" + date).build();
     }
 
     @CommandMethod(arguments = "note&{required}&{optional}")
     public SendMessage note(
         @Parameter("required") String required,
-        @Parameter(value = "optional", required = false) String optional) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("note:" + required + "/" + optional).build();
+        @Parameter(value = "optional", required = false) String optional, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("note:" + required + "/" + optional).build();
     }
 
     @CommandMethod(arguments = "size&{size}")
     public SendMessage size(@Parameter(value = "size", rendering = @Rendering(options = {
         @RenderingOption(value = "s", displayValue = "Small"),
-        @RenderingOption(value = "m", displayValue = "Medium")}, onlyOptions = true)) String size) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("size:" + size).build();
+        @RenderingOption(value = "m", displayValue = "Medium")}, onlyOptions = true)) String size, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("size:" + size).build();
     }
 
     @CommandMethod(arguments = "color&{color}")
-    public SendMessage color(@Parameter("color") Color color) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("color:" + color).build();
+    public SendMessage color(@Parameter("color") Color color, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("color:" + color).build();
     }
 
     @CommandMethod(arguments = "plan&{plan}")
     public SendMessage plan(@Parameter(value = "plan",
-        rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("plan:" + plan).build();
+        rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("plan:" + plan).build();
     }
 
     @CommandMethod(arguments = "tip&{tip}")
     public SendMessage tip(@Parameter(value = "tip", rendering = @Rendering(options = {
-        @RenderingOption("5"), @RenderingOption("10")})) String tip) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("tip:" + tip).build();
+        @RenderingOption("5"), @RenderingOption("10")})) String tip, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("tip:" + tip).build();
     }
 
     @CommandMethod(arguments = "gift&{wrap}")
     public SendMessage gift(@Parameter(value = "wrap", required = false,
-        rendering = @Rendering(options = {@RenderingOption("yes")}, onlyOptions = true)) String wrap) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("gift:" + wrap).build();
+        rendering = @Rendering(options = {@RenderingOption("yes")}, onlyOptions = true)) String wrap, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("gift:" + wrap).build();
     }
 
     @CommandMethod(arguments = "tone&{tone}")
-    public SendMessage tone(@Parameter("tone") Tone tone) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("tone:" + tone.name()).build();
+    public SendMessage tone(@Parameter("tone") Tone tone, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("tone:" + tone.name()).build();
     }
 
     @CommandMethod(arguments = "broken&{plan}")
     public SendMessage broken(@Parameter(value = "plan",
-        rendering = @Rendering(optionsProvider = FailingOptions.class, onlyOptions = true)) String plan) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("broken:" + plan).build();
+        rendering = @Rendering(optionsProvider = FailingOptions.class, onlyOptions = true)) String plan,
+        String chatId) {
+        return SendMessage.builder().chatId(chatId).text("broken:" + plan).build();
     }
 
     @CommandMethod(arguments = "book&{plan}&{qty}")
     public SendMessage book(@Parameter(value = "plan",
         rendering = @Rendering(optionsProvider = PlanOptions.class, onlyOptions = true)) String plan,
-        @Parameter("qty") Long qty) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("book:" + plan + "/" + qty).build();
+        @Parameter("qty") Long qty, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("book:" + plan + "/" + qty).build();
     }
 
     @CommandMethod(arguments = "empty&{choice}")
     public SendMessage empty(@Parameter(value = "choice",
-        rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice) {
-        return SendMessage.builder().chatId(Fixtures.CHAT_ID + "").text("empty:" + choice).build();
+        rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("empty:" + choice).build();
     }
 
     public List<String> capturedContextAnswers() {

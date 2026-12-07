@@ -88,11 +88,11 @@ public class ResponseExecutor {
             }
             case Response.Edit edit -> {
                 var rendered = renderer.render(edit.screen(), viewer);
-                yield () -> screens.show(MessageRef.chat(chatId, edit.messageId()), rendered);
+                yield () -> screens.show(context, MessageRef.chat(chatId, edit.messageId()), rendered);
             }
             case Response.Show show -> {
                 var rendered = renderer.render(show.screen(), viewer);
-                yield () -> screens.show(show.card(), rendered);
+                yield () -> screens.show(context, show.card(), rendered);
             }
             case Response.DeleteCard ignored -> () -> deleteCard(context);
             case Response.Delete delete -> () -> Flux.fromIterable(delete.messageIds())
