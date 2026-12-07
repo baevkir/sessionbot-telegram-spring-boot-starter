@@ -41,7 +41,8 @@
   it in a group, the command reaches the bot as an ephemeral message and its whole conversation, prompts,
   answers and result, is shown to that member only. Typed by hand, it runs publicly. A private message is a reply
   to the member's tap or ephemeral message within about 15 seconds, else it needs the bot to be an admin; one
-  Telegram refuses, or one that cannot be private (an album, a poll), is logged and not sent.
+  Telegram refuses, or one that cannot be private (an album, a poll), is logged and not sent. A message for
+  another chat goes out as built.
   `CommandContext.isEphemeral()` says whether a conversation is private.
 - **Private screens** (#80). `Response.sendEphemeral`, `Response.onCardEphemeral` and
   `ScreenSender.sendEphemeral` show a screen to the member who acts only; `onCardEphemeral` on a tap of a public

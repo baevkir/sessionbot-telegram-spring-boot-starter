@@ -594,9 +594,14 @@ A private conversation sends what its command returns to the member only, as a r
 their ephemeral message, and its prompts open the member's reply field. Telegram accepts such a reply for
 about 15 seconds after the tap or the message; after that, or when the member acted publicly, a private
 message needs the bot to be an admin of the group. A message Telegram refuses to send privately is logged
-and not sent, and so is one that cannot be private (an album, a poll, a forwarded or copied message): a
-private conversation never posts in the group. Edits, deletes and answers to the tap act on the message
-they name.
+and not sent, and so is one that cannot be private (an album, a poll, a forwarded or copied message): what
+a private conversation returns never posts in the group. A message for another chat, such as the member's
+private chat with the bot, goes out as built. Edits, deletes and answers to the tap act on the message
+they name; when the message to edit is gone, the screen is sent to the member only.
+
+What your own code sends through `MessageSender`, `SelfDeletingMessages` or `ScreenSender.send(chatId, …)`
+goes out as built, during a private conversation too: send from a command with
+`ScreenSender.sendEphemeral(context, …)`, or check `CommandContext.isEphemeral()`.
 
 A command that runs publicly can show a screen to one member only:
 
@@ -607,8 +612,9 @@ A command that runs publicly can show a screen to one member only:
 - `ScreenSender.sendEphemeral(context, screen)` does the same from your own code and emits the `MessageRef`
   of the message sent, or completes empty when Telegram refuses it.
 
-In a private chat they behave as `send` and `onCard`. In a private conversation, `Response.send` and
-`onCard` are private already.
+In a private chat they behave as `send` and `onCard`; anywhere else (a channel too) they never post for
+everyone, and a screen Telegram will not show to the member alone is not sent. In a private conversation,
+`Response.send` and `onCard` are private already.
 
 An ephemeral message has no message id: `getCallbackMessageId()` is 0 for a tap on an ephemeral card. Code
 that edits or deletes the tapped card uses `getCallbackMessageRef()`, which `MessageSender`, `ScreenSender`
