@@ -74,15 +74,25 @@ public class ResponseExecutor {
             }
             case Response.Send send -> {
                 var rendered = renderer.render(send.screen(), viewer);
-                yield () -> screens.send(chatId, rendered);
+                yield context.isEphemeral()
+                    ? () -> screens.sendEphemeral(context, rendered)
+                    : () -> screens.send(chatId, rendered);
+            }
+            case Response.SendEphemeral send -> {
+                var rendered = renderer.render(send.screen(), viewer);
+                yield () -> screens.sendEphemeral(context, rendered);
+            }
+            case Response.OnCardEphemeral onCard -> {
+                var rendered = renderer.render(onCard.screen(), viewer);
+                yield () -> screens.showOnCardEphemeral(context, rendered);
             }
             case Response.Edit edit -> {
                 var rendered = renderer.render(edit.screen(), viewer);
-                yield () -> screens.show(MessageRef.chat(chatId, edit.messageId()), rendered);
+                yield () -> screens.show(context, MessageRef.chat(chatId, edit.messageId()), rendered);
             }
             case Response.Show show -> {
                 var rendered = renderer.render(show.screen(), viewer);
-                yield () -> screens.show(show.card(), rendered);
+                yield () -> screens.show(context, show.card(), rendered);
             }
             case Response.DeleteCard ignored -> () -> deleteCard(context);
             case Response.Delete delete -> () -> Flux.fromIterable(delete.messageIds())

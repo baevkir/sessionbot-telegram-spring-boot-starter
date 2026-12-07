@@ -72,4 +72,12 @@ public interface CommandContext {
     }
 
     DynamicParameters getDynamicParams();
+
+    /**
+     * Whether the conversation is private to its member: a group conversation opened by an ephemeral message, or by
+     * a tap on one.
+     */
+    default boolean isEphemeral() {
+        return false;
+    }
 }

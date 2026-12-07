@@ -26,6 +26,7 @@ public final class CommandMenus {
             .<BotCommand>map(command -> BotCommand.builder()
                 .command(command.getCommandIdentifier())
                 .description(command.getDescription(user))
+                .isEphemeral(command.ephemeral() ? Boolean.TRUE : null)
                 .build())
             .toList();
     }

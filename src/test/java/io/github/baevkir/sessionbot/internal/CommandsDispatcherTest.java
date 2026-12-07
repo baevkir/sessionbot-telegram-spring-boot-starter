@@ -303,6 +303,21 @@ class CommandsDispatcherTest {
             .verifyComplete();
     }
 
+    @Test
+    void aCommandMarkedEphemeralIsEphemeral() {
+        assertThat(new CommandsDispatcher(new SecretCommand(), context).isEphemeral()).isTrue();
+        assertThat(orderDispatcher.isEphemeral()).isFalse();
+    }
+
+    @BotCommand(value = "secret", ephemeral = true)
+    public static class SecretCommand {
+
+        @CommandMethod
+        public SendMessage show() {
+            return SendMessage.builder().chatId("1").text("secret").build();
+        }
+    }
+
     @BotCommand("amount")
     public static class AmountCommand {
 

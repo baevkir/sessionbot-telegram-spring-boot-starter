@@ -35,8 +35,25 @@ public final class Response {
         return of(new OnCard(screen));
     }
 
+    /** Sends a new message; in a private conversation, only to its member. */
     public static Response send(Screen screen) {
         return of(new Send(screen));
+    }
+
+    /**
+     * Sends a new message only the member who acts sees, as a reply to their tap or ephemeral message; nothing when
+     * Telegram refuses it. In a private chat, as {@link #send}.
+     */
+    public static Response sendEphemeral(Screen screen) {
+        return of(new SendEphemeral(screen));
+    }
+
+    /**
+     * Shows the screen in place of the tapped card, for the tapper only, when the update is a tap on the card the
+     * conversation was opened from; otherwise as {@link #sendEphemeral}. In a private chat, as {@link #onCard}.
+     */
+    public static Response onCardEphemeral(Screen screen) {
+        return of(new OnCardEphemeral(screen));
     }
 
     /** Edits the message, else sends a new one. */
@@ -102,7 +119,8 @@ public final class Response {
     }
 
     /** One thing a response does. */
-    public sealed interface Step permits OnCard, Send, Edit, DeleteCard, Delete, Show, Remove {
+    public sealed interface Step permits OnCard, Send, SendEphemeral, OnCardEphemeral, Edit, DeleteCard, Delete, Show,
+        Remove {
     }
 
     public record OnCard(Screen screen) implements Step {
@@ -113,6 +131,18 @@ public final class Response {
 
     public record Send(Screen screen) implements Step {
         public Send {
+            Objects.requireNonNull(screen, "screen");
+        }
+    }
+
+    public record SendEphemeral(Screen screen) implements Step {
+        public SendEphemeral {
+            Objects.requireNonNull(screen, "screen");
+        }
+    }
+
+    public record OnCardEphemeral(Screen screen) implements Step {
+        public OnCardEphemeral {
             Objects.requireNonNull(screen, "screen");
         }
     }

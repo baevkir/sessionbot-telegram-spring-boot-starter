@@ -39,6 +39,15 @@ public interface ScreenSender {
             getClass().getSimpleName() + " cannot show a screen on " + card));
     }
 
+    /**
+     * Sends the screen only to the member who acts in {@code context}, as {@code Response.sendEphemeral} does, and
+     * emits the ref of the message sent; completes empty when Telegram refuses to send it privately.
+     */
+    default Mono<MessageRef> sendEphemeral(CommandContext context, Screen screen) {
+        return Mono.error(new UnsupportedOperationException(
+            getClass().getSimpleName() + " cannot send a private screen; the starter's ScreenSender can"));
+    }
+
     /** As {@link #onCard}, for a card of any kind, emitting the ref of the message the screen ended up in. */
     default Mono<MessageRef> showOnCard(CommandContext context, Screen screen) {
         return onCard(context, screen).map(MessageRef::of);

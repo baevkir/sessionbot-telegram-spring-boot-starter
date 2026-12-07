@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
@@ -234,8 +235,80 @@ class ResponseExecutorTest {
         assertThat(output).contains("inl-1");
     }
 
+    @Test
+    void aSendInAnEphemeralConversationIsPrivate() {
+        var conversation = ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/x")));
+
+        StepVerifier.create(executor.execute(Response.send(screen), conversation)).verifyComplete();
+
+        var sent = sent();
+        assertThat(sent.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+        assertThat(sent.getReplyParameters().getEphemeralMessageId()).isEqualTo(7001);
+    }
+
+    @Test
+    void aSendEphemeralStepIsPrivate() {
+        var tap = ConversationState.forCommand(Fixtures.wrap(Fixtures.groupTapUpdate(1, 500, Fixtures.alice(), "/x")));
+
+        StepVerifier.create(executor.execute(Response.sendEphemeral(screen), tap)).verifyComplete();
+
+        var sent = sent();
+        assertThat(sent.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+        assertThat(sent.getEphemeralMessageParameters().getCallbackQueryId()).isEqualTo("cb-1");
+        assertThat(sent.getEphemeralMessageParameters().getReplaceCallbackQueryMessage()).isNull();
+    }
+
+    @Test
+    void anOnCardEphemeralStepReplacesThePublicCardForTheTapper() {
+        var tap = ConversationState.forCommand(Fixtures.wrap(Fixtures.groupTapUpdate(1, 500, Fixtures.alice(), "/x")));
+
+        StepVerifier.create(executor.execute(Response.onCardEphemeral(screen), tap)).verifyComplete();
+
+        assertThat(sent().getEphemeralMessageParameters().getReplaceCallbackQueryMessage()).isTrue();
+        verify(sender, never()).edit(any());
+    }
+
+    @Test
+    void anEditOfAGoneMessageInAPrivateConversationIsSentPrivately() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+
+        StepVerifier.create(executor.execute(Response.edit(0, screen), tappedPrivately())).verifyComplete();
+
+        var sent = sent();
+        assertThat(sent.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+        assertThat(sent.getEphemeralMessageParameters().getCallbackQueryId()).isEqualTo("cb-1");
+    }
+
+    @Test
+    void aGoneMessageShownInAPrivateConversationIsSentPrivately() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        var card = MessageRef.chat(String.valueOf(Fixtures.GROUP_ID), 5);
+
+        StepVerifier.create(executor.execute(Response.edit(card, screen), tappedPrivately())).verifyComplete();
+
+        assertThat(sent().getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+    }
+
+    private SendMessage sent() {
+        var send = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).send(send.capture());
+        return send.getValue();
+    }
+
     private static MessageUnavailableException refused() {
         return new MessageUnavailableException(null, CHAT, 400, "Bad Request: message can't be deleted", null, null);
+    }
+
+    /** A private conversation alice opened by tapping her ephemeral card 900. */
+    private static ConversationState tappedPrivately() {
+        return ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(1, 900, Fixtures.alice(), "/x")));
+    }
+
+    private static MessageUnavailableException gone() {
+        return new MessageUnavailableException(null, String.valueOf(Fixtures.GROUP_ID), 400,
+            "Bad Request: message to edit not found", null, null);
     }
 
     private static ConversationState tap() {

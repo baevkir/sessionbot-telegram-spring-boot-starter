@@ -55,11 +55,23 @@ public class UpdateWrapper {
         return null;
     }
 
+    /** The message's id; empty for an ephemeral message, which Telegram gives id 0. */
     public Optional<Integer> getMessageId() {
-        if (!update.hasMessage()) {
+        if (!update.hasMessage() || isEphemeral()) {
             return Optional.empty();
         }
         return Optional.ofNullable(update.getMessage()).map(Message::getMessageId);
+    }
+
+    /** A message only one member and the bot see, or a tap on such a message. */
+    public boolean isEphemeral() {
+        if (update.hasMessage()) {
+            return update.getMessage().getEphemeralMessageId() != null;
+        }
+        return getCallbackMessage()
+            .filter(Message.class::isInstance)
+            .map(tapped -> ((Message) tapped).getEphemeralMessageId() != null)
+            .orElse(false);
     }
 
     public boolean isCommand() {

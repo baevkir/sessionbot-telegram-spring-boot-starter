@@ -6,6 +6,7 @@ import io.github.baevkir.sessionbot.CommandContext;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -73,6 +74,22 @@ class TimeParameterRendererTest {
                 assertThat(rows.get(1).getFirst().getText()).isEqualTo("Назад");
                 assertThat(rows).hasSize(2);
             })
+            .verifyComplete();
+    }
+
+    @Test
+    void choosingTheHourOnAnEphemeralClockEditsItAsEphemeral() {
+        var context = ConversationState.forCommand(Fixtures.wrap(
+                Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/order")))
+            .addUpdate(Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(2, 900, Fixtures.alice(),
+                "#time-renderer-hour:19&time-renderer-continue")));
+
+        StepVerifier.create(Mono.from(renderer.render(request(context, true))))
+            .assertNext(method -> assertThat(method)
+                .isInstanceOfSatisfying(EditEphemeralMessageReplyMarkup.class, edit -> {
+                    assertThat(edit.getEphemeralMessageId()).isEqualTo(900);
+                    assertThat(edit.getReceiverUserId()).isEqualTo(7L);
+                }))
             .verifyComplete();
     }
 

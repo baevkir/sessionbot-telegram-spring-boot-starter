@@ -108,6 +108,11 @@ public final class ConversationState implements CommandContext {
         return openingUpdate != null && GroupChats.isGroup(openingUpdate.getChatType());
     }
 
+    @Override
+    public boolean isEphemeral() {
+        return inGroup() && openingUpdate.isEphemeral();
+    }
+
     /** A command conversation that has not closed. */
     public boolean isOpen() {
         return command && state != ContextState.close;
