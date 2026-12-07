@@ -21,6 +21,13 @@ class ResponseTest {
     }
 
     @Test
+    void ephemeralStepsCompareByScreen() {
+        assertThat(Response.sendEphemeral(screen)).isEqualTo(Response.sendEphemeral(screen));
+        assertThat(Response.sendEphemeral(screen).steps()).containsExactly(new Response.SendEphemeral(screen));
+        assertThat(Response.onCardEphemeral(screen).steps()).containsExactly(new Response.OnCardEphemeral(screen));
+    }
+
+    @Test
     void thenKeepsTheFirstAnswer() {
         assertThat(Response.onCard(screen).toast("a").then(Response.empty().alert("b")).answer())
             .contains(new Response.Answer("a", false));

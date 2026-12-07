@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
@@ -232,6 +233,46 @@ class ResponseExecutorTest {
         StepVerifier.create(executor.execute(Response.delete(MessageRef.inline("inl-1")), tap())).verifyComplete();
 
         assertThat(output).contains("inl-1");
+    }
+
+    @Test
+    void aSendInAnEphemeralConversationIsPrivate() {
+        var conversation = ConversationState.forCommand(
+            Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/x")));
+
+        StepVerifier.create(executor.execute(Response.send(screen), conversation)).verifyComplete();
+
+        var sent = sent();
+        assertThat(sent.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+        assertThat(sent.getReplyParameters().getEphemeralMessageId()).isEqualTo(7001);
+    }
+
+    @Test
+    void aSendEphemeralStepIsPrivate() {
+        var tap = ConversationState.forCommand(Fixtures.wrap(Fixtures.groupTapUpdate(1, 500, Fixtures.alice(), "/x")));
+
+        StepVerifier.create(executor.execute(Response.sendEphemeral(screen), tap)).verifyComplete();
+
+        var sent = sent();
+        assertThat(sent.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(7L);
+        assertThat(sent.getEphemeralMessageParameters().getCallbackQueryId()).isEqualTo("cb-1");
+        assertThat(sent.getEphemeralMessageParameters().getReplaceCallbackQueryMessage()).isNull();
+    }
+
+    @Test
+    void anOnCardEphemeralStepReplacesThePublicCardForTheTapper() {
+        var tap = ConversationState.forCommand(Fixtures.wrap(Fixtures.groupTapUpdate(1, 500, Fixtures.alice(), "/x")));
+
+        StepVerifier.create(executor.execute(Response.onCardEphemeral(screen), tap)).verifyComplete();
+
+        assertThat(sent().getEphemeralMessageParameters().getReplaceCallbackQueryMessage()).isTrue();
+        verify(sender, never()).edit(any());
+    }
+
+    private SendMessage sent() {
+        var send = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).send(send.capture());
+        return send.getValue();
     }
 
     private static MessageUnavailableException refused() {

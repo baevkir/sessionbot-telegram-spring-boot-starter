@@ -102,7 +102,8 @@ final class EphemeralSends {
             .build());
     }
 
-    private static UpdateWrapper actingUpdate(CommandContext context) {
+    /** The update being handled: the latest one, else the one that opened the conversation. */
+    static UpdateWrapper actingUpdate(CommandContext context) {
         return context.getCurrentUpdate().orElseGet(context::getCommandUpdate);
     }
 

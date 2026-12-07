@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
+import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.screen.Button;
 import io.github.baevkir.sessionbot.screen.Screen;
@@ -26,9 +27,19 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.GROUP_ID;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.alice;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupEphemeralCommandUpdate;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupEphemeralTapUpdate;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupTapUpdate;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.wrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -42,13 +53,134 @@ class MessageScreenSenderTest {
     private static final String CHAT = String.valueOf(CHAT_ID);
 
     private final Screen screen = Screen.of(Text.of("Card")).row(Button.data("Go", "/go"));
+    private final ScreenRenderer renderer = new ScreenRenderer(Fixtures.labels(Locale.ENGLISH), type -> true);
+    /** Each send's form at the moment it was sent, as {@link #form} writes it. */
+    private final List<String> sendForms = new ArrayList<>();
     private MessageSender sender;
     private MessageScreenSender screens;
 
     @BeforeEach
     void setUp() {
         sender = mock(MessageSender.class);
-        screens = new MessageScreenSender(sender, new ScreenRenderer(Fixtures.labels(Locale.ENGLISH), type -> true));
+        screens = new MessageScreenSender(sender, renderer);
+    }
+
+    @Test
+    void sendEphemeralAnswersThroughTheTap() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+
+        StepVerifier.create(screens.sendEphemeral(tappedInPrivate(), screen))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 901))
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 via cb-2");
+    }
+
+    @Test
+    void sendEphemeralRepliesToTheMembersEphemeralMessage() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), screen)).expectNextCount(1).verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 replying 7001");
+    }
+
+    @Test
+    void sendEphemeralFallsBackToAStandaloneMessage() {
+        var calls = new AtomicInteger();
+        sendsAnswer(send -> calls.getAndIncrement() == 0
+            ? Mono.error(refusedPrivately())
+            : Mono.just(ephemeralCard(901)));
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), screen))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 901))
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 replying 7001", "to 7");
+    }
+
+    @Test
+    void sendEphemeralNobodyCanDeliverSendsNothingPublic() {
+        sendsAnswer(send -> Mono.error(refusedPrivately()));
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), screen)).verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 replying 7001", "to 7");
+    }
+
+    @Test
+    void sendEphemeralInAPrivateChatIsAPlainSend() {
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
+
+        StepVerifier.create(screens.sendEphemeral(ConversationState.forCommand(Fixtures.commandWrapper("/x")), screen))
+            .expectNext(MessageRef.chat(CHAT, 101))
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("public");
+    }
+
+    @Test
+    void onCardEphemeralReplacesAPublicCardForTheTapper() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+        var tap = ConversationState.forCommand(wrap(groupTapUpdate(1, 500, alice(), "/x")));
+
+        StepVerifier.create(screens.showOnCardEphemeral(tap, renderer.render(screen, alice())))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 901))
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 via cb-1 replacing");
+        verify(sender, never()).edit(any());
+    }
+
+    @Test
+    void onCardEphemeralEditsAnEphemeralCard() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+        var tap = ConversationState.forCommand(wrap(groupEphemeralTapUpdate(1, 900, alice(), "/x")));
+
+        StepVerifier.create(screens.showOnCardEphemeral(tap, renderer.render(screen, alice())))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 900))
+            .verifyComplete();
+        var edit = ArgumentCaptor.forClass(EditEphemeralMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getEphemeralMessageId()).isEqualTo(900);
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void onCardEphemeralOnALaterTapSendsPrivately() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+        var later = ConversationState.forCommand(wrap(groupTapUpdate(1, 500, alice(), "/x")))
+            .addUpdate(wrap(groupEphemeralTapUpdate(2, 900, alice(), "go")));
+
+        StepVerifier.create(screens.showOnCardEphemeral(later, renderer.render(screen, alice())))
+            .expectNextCount(1)
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 via cb-2");
+    }
+
+    @Test
+    void onCardEphemeralInAPrivateChatIsOnCard() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+        var tap = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+
+        StepVerifier.create(screens.showOnCardEphemeral(tap, renderer.render(screen, null)))
+            .expectNext(MessageRef.chat(CHAT, 100))
+            .verifyComplete();
+        verify(sender).edit(any(EditMessageText.class));
+    }
+
+    @Test
+    void onCardInAnEphemeralConversationWithoutACardSendsPrivately() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+
+        StepVerifier.create(screens.showOnCard(askedInPrivate(), screen)).expectNextCount(1).verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 replying 7001");
+    }
+
+    @Test
+    void anEphemeralCardThatCannotBeEditedIsSentAnewPrivately() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+        var tap = ConversationState.forCommand(wrap(groupEphemeralTapUpdate(1, 900, alice(), "/x")));
+
+        StepVerifier.create(screens.showOnCard(tap, screen))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 901))
+            .verifyComplete();
+        assertThat(sendForms).containsExactly("to 7 via cb-1");
     }
 
     @Test
@@ -235,9 +367,10 @@ class MessageScreenSenderTest {
         when(sender.edit(any())).thenReturn(Mono.error(gone()));
         var sent = Fixtures.ephemeralMessage(CHAT_ID, 10, member());
         when(sender.send(any())).thenReturn(Mono.just(sent));
-        var tap = Fixtures.wrap(Fixtures.ephemeralTapUpdate(1, CHAT_ID, 9, member(), "/card"));
+        var update = Fixtures.ephemeralTapUpdate(1, CHAT_ID, 9, member(), "/card");
+        update.getCallbackQuery().setFrom(member());
 
-        StepVerifier.create(screens.onCard(ConversationState.forCommand(tap), screen))
+        StepVerifier.create(screens.onCard(ConversationState.forCommand(Fixtures.wrap(update)), screen))
             .expectNext(sent)
             .verifyComplete();
 
@@ -269,6 +402,52 @@ class MessageScreenSenderTest {
         StepVerifier.create(custom.show(MessageRef.inline("inl-1"), screen, null))
             .expectError(UnsupportedOperationException.class)
             .verify();
+    }
+
+    private void sendsAnswer(Function<SendMessage, Mono<Message>> answer) {
+        when(sender.send(any())).thenAnswer(invocation -> {
+            SendMessage send = invocation.getArgument(0);
+            sendForms.add(form(send));
+            return answer.apply(send);
+        });
+    }
+
+    /** "public", or "to" the receiver, "via" the tap, "replacing" the tapped card, "replying" to an ephemeral id. */
+    private static String form(SendMessage send) {
+        var parameters = send.getEphemeralMessageParameters();
+        if (parameters == null) {
+            return "public";
+        }
+        var form = new StringBuilder("to " + parameters.getReceiverUserId());
+        if (parameters.getCallbackQueryId() != null) {
+            form.append(" via ").append(parameters.getCallbackQueryId());
+        }
+        if (Boolean.TRUE.equals(parameters.getReplaceCallbackQueryMessage())) {
+            form.append(" replacing");
+        }
+        if (send.getReplyParameters() != null && send.getReplyParameters().getEphemeralMessageId() != null) {
+            form.append(" replying ").append(send.getReplyParameters().getEphemeralMessageId());
+        }
+        return form.toString();
+    }
+
+    /** A private conversation whose latest update is alice's tap on her prompt 900. */
+    private static ConversationState tappedInPrivate() {
+        return askedInPrivate().addUpdate(wrap(groupEphemeralTapUpdate(2, 900, alice(), "go")));
+    }
+
+    /** A private conversation alice opened with the ephemeral command 7001. */
+    private static ConversationState askedInPrivate() {
+        return ConversationState.forCommand(wrap(groupEphemeralCommandUpdate(1, 7001, alice(), "/x")));
+    }
+
+    private static Message ephemeralCard(int ephemeralMessageId) {
+        return Fixtures.groupEphemeralMessage(ephemeralMessageId, Fixtures.bot(), alice(), "Card");
+    }
+
+    private static TelegramCallException refusedPrivately() {
+        return new TelegramCallException(null, String.valueOf(GROUP_ID), 400, "Bad Request: BOT_NOT_ADMIN", null,
+            null);
     }
 
     private static MessageUnavailableException gone() {
