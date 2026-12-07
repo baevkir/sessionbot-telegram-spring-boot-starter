@@ -144,6 +144,34 @@ class GroupChatsTest {
     }
 
     @Test
+    void aReplyToTheMembersEphemeralPromptContinuesIt() {
+        assertThat(privateRoute(Fixtures.groupEphemeralReplyUpdate(3, 7003, Fixtures.alice(), "book", 900)))
+            .isEqualTo(Route.CONTINUE);
+    }
+
+    @Test
+    void aReplyToAnotherMembersEphemeralPromptIsNoAnswer() {
+        var update = Fixtures.groupEphemeralReplyUpdate(3, 7004, Fixtures.bob(), "pen", 900);
+        update.getMessage().getReplyToMessage().setReceiverUser(Fixtures.alice());
+
+        assertThat(privateRoute(update)).isEqualTo(Route.IGNORE);
+    }
+
+    @Test
+    void aReplyToTheSameEphemeralIdOfAnotherReceiverMatchesNoPrompt() {
+        assertThat(privateRoute(Fixtures.groupEphemeralReplyUpdate(3, 7004, Fixtures.bob(), "pen", 900)))
+            .isEqualTo(Route.BARE);
+    }
+
+    @Test
+    void aReplyToAnEphemeralMessageWithoutReceiverMatchesNoPrompt() {
+        var update = Fixtures.groupEphemeralReplyUpdate(3, 7003, Fixtures.alice(), "book", 900);
+        update.getMessage().getReplyToMessage().setReceiverUser(null);
+
+        assertThat(privateRoute(update)).isEqualTo(Route.BARE);
+    }
+
+    @Test
     void aPromptWithoutMarkupForcesAReplyFromItsMember() {
         var conversation = ConversationState.forCommand(
             Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")));
@@ -274,6 +302,21 @@ class GroupChatsTest {
         conversations.put(Fixtures.alice(), waiting(Fixtures.alice(), 100, 500));
         conversations.put(Fixtures.bob(), waiting(Fixtures.bob(), 101, 501));
         return GroupChats.route(Fixtures.wrap(update), conversations, "TestBot", KNOWN);
+    }
+
+    /** Routes {@code update} while alice waits for an answer to her private prompt 900 and bob to his 901. */
+    private static Route privateRoute(Update update) {
+        var conversations = new ChatConversations(Clock.systemUTC(), Duration.ofMinutes(30));
+        conversations.put(Fixtures.alice(), waitingPrivately(Fixtures.alice(), 7001, 900));
+        conversations.put(Fixtures.bob(), waitingPrivately(Fixtures.bob(), 7002, 901));
+        return GroupChats.route(Fixtures.wrap(update), conversations, "TestBot", KNOWN);
+    }
+
+    private static ConversationState waitingPrivately(User member, int ephemeralMessageId, int promptId) {
+        var command = Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, ephemeralMessageId, member, "/order?buy"));
+        return ConversationState.forCommand(command)
+            .startProgress()
+            .addQuestionMessage(Fixtures.groupEphemeralMessage(promptId, Fixtures.bot(), member, "product?"));
     }
 
     private static ConversationState waiting(User member, int messageId, int promptId) {

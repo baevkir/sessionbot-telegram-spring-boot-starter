@@ -69,8 +69,7 @@ final class GroupChats {
         var message = update.getUpdate().getMessage();
         var repliedTo = message.getReplyToMessage();
         if (repliedTo != null) {
-            var prompt = MessageRef.chat(String.valueOf(message.getChatId()), repliedTo.getMessageId());
-            var owner = conversations.askedBy(prompt);
+            var owner = repliedToRef(repliedTo).flatMap(conversations::askedBy);
             if (owner.isPresent()) {
                 return sameMember(owner.get().getUser(), member) ? Route.CONTINUE : Route.IGNORE;
             }
@@ -112,6 +111,15 @@ final class GroupChats {
         var prompts = prompts(conversation);
         tappedPrompt(replacing).ifPresent(prompts::remove);
         return deletes(prompts);
+    }
+
+    /** The replied-to message's ref; empty for one Telegram's data cannot make, such as an ephemeral id alone. */
+    private static Optional<MessageRef> repliedToRef(Message repliedTo) {
+        try {
+            return Optional.of(MessageRef.of(repliedTo));
+        } catch (IllegalArgumentException unknown) {
+            return Optional.empty();
+        }
     }
 
     /** The tapped message's ref; empty when it has none, or one Telegram's data cannot make. */

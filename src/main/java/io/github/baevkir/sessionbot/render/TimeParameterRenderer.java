@@ -2,12 +2,11 @@ package io.github.baevkir.sessionbot.render;
 
 import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
-import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.internal.TappedMessages;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
@@ -42,13 +41,9 @@ public class TimeParameterRenderer implements ParameterRenderer {
             var keyboard = dynamicParams.hasParam(HOUR_PROPERTY)
                 ? minuteKeyboard(parameterRequest, Integer.parseInt(dynamicParams.getParam(HOUR_PROPERTY)))
                 : hourKeyboard(parameterRequest);
-            var callbackMessage = context.getCurrentUpdate().flatMap(UpdateWrapper::getCallbackMessage);
-            if (dynamicParams.hasParam(CONTINUE_CHOOSE) && callbackMessage.isPresent()) {
-                return EditMessageReplyMarkup.builder()
-                    .chatId(context.getChatId())
-                    .messageId(callbackMessage.get().getMessageId())
-                    .replyMarkup(keyboard)
-                    .build();
+            var clock = context.getCurrentUpdate().flatMap(TappedMessages::refOf);
+            if (dynamicParams.hasParam(CONTINUE_CHOOSE) && clock.isPresent()) {
+                return clock.get().editKeyboard(keyboard);
             }
             return SendMessage.builder()
                 .chatId(context.getChatId())

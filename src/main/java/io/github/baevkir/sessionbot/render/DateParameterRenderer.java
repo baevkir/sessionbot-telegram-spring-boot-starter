@@ -2,12 +2,11 @@ package io.github.baevkir.sessionbot.render;
 
 import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
-import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.internal.TappedMessages;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -38,13 +37,9 @@ public class DateParameterRenderer implements ParameterRenderer {
                 .orElseGet(LocalDate::now)
                 .withDayOfMonth(1);
 
-            var calbackMessage = parameterRequest.getContext().getCurrentUpdate().flatMap(UpdateWrapper::getCallbackMessage).orElse(null);
-            if (parameterRequest.getContext().getDynamicParams().hasParam(CONTINUE_CHOOSE) && calbackMessage != null) {
-                return EditMessageReplyMarkup.builder()
-                    .chatId(parameterRequest.getContext().getChatId())
-                    .messageId(calbackMessage.getMessageId())
-                    .replyMarkup(buildKeyBoard(parameterRequest,date))
-                    .build();
+            var calendar = parameterRequest.getContext().getCurrentUpdate().flatMap(TappedMessages::refOf);
+            if (parameterRequest.getContext().getDynamicParams().hasParam(CONTINUE_CHOOSE) && calendar.isPresent()) {
+                return calendar.get().editKeyboard(buildKeyBoard(parameterRequest, date));
             }
             return SendMessage
                 .builder()

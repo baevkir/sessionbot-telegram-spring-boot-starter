@@ -1,9 +1,11 @@
 package io.github.baevkir.sessionbot.render;
 
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.internal.ConversationState;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -27,6 +29,25 @@ class DateParameterRendererTest {
                 var rows = ((InlineKeyboardMarkup) ((SendMessage) method).getReplyMarkup()).getKeyboard();
                 assertThat(rows.getFirst().getFirst().getText()).isEqualTo("Вересень 2026");
             })
+            .verifyComplete();
+    }
+
+    @Test
+    void turningThePageOfAnEphemeralCalendarEditsItAsEphemeral() {
+        var renderer = new DateParameterRenderer(Fixtures.labels(Locale.ENGLISH));
+        var context = ConversationState.forCommand(Fixtures.wrap(
+                Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/order?schedule")))
+            .addUpdate(Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(2, 900, Fixtures.alice(),
+                "#date-renderer-date:2026-09-01&date-renderer-continue")));
+        var request = ParameterRequest.builder()
+            .context(context).index(0).text("Date").parameterType(LocalDate.class).required(true).build();
+
+        StepVerifier.create(Mono.from(renderer.render(request)))
+            .assertNext(method -> assertThat(method)
+                .isInstanceOfSatisfying(EditEphemeralMessageReplyMarkup.class, edit -> {
+                    assertThat(edit.getEphemeralMessageId()).isEqualTo(900);
+                    assertThat(edit.getReceiverUserId()).isEqualTo(7L);
+                }))
             .verifyComplete();
     }
 
