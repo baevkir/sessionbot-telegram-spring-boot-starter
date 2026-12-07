@@ -574,6 +574,46 @@ conversation; the command menu is per chat, not per member; anyone may tap a sel
 button; a chat's updates are handled one at a time, and an active group holds a `max-concurrent-chats` slot
 until it is quiet for `chat-idle-ttl`, so a bot in many busy groups may need a higher `max-concurrent-chats`.
 
+## Private commands and screens
+
+In a group, a command can run so that only the member who uses it sees it. Mark it in the menu:
+
+```java
+@BotCommand(value = "balance", description = "My balance", ephemeral = true)
+```
+
+Telegram marks the command in the group's menu. Picked from the menu, it reaches the bot as an ephemeral
+message, which only that member and the bot see, and its whole conversation stays private: the prompts, the
+member's answers and the result are shown to that member only, and the others see nothing. The same command
+typed by hand reaches the bot as an ordinary message and runs publicly. A tap on a button of an ephemeral
+message, one the bot sent itself included, opens or continues a private conversation too.
+`CommandContext.isEphemeral()` says whether a conversation is private. Private chats are unchanged:
+`ephemeral` does nothing there.
+
+A private conversation sends what its command returns to the member only, as a reply to their tap or to
+their ephemeral message, and its prompts open the member's reply field. Telegram accepts such a reply for
+about 15 seconds after the tap or the message; after that, or when the member acted publicly, a private
+message needs the bot to be an admin of the group. A message Telegram refuses to send privately is logged
+and not sent, and so is one that cannot be private (an album, a poll, a forwarded or copied message): a
+private conversation never posts in the group. Edits, deletes and answers to the tap act on the message
+they name.
+
+A command that runs publicly can show a screen to one member only:
+
+- `Response.sendEphemeral(screen)` sends it only to the member who acts, as above.
+- `Response.onCardEphemeral(screen)` shows it in place of the card the conversation was opened from, for the
+  tapper only, when the member tapped that card: the others still see the card as it was. An ephemeral card
+  is edited instead. Otherwise it sends the screen as `sendEphemeral` does.
+- `ScreenSender.sendEphemeral(context, screen)` does the same from your own code and emits the `MessageRef`
+  of the message sent, or completes empty when Telegram refuses it.
+
+In a private chat they behave as `send` and `onCard`. In a private conversation, `Response.send` and
+`onCard` are private already.
+
+An ephemeral message has no message id: `getCallbackMessageId()` is 0 for a tap on an ephemeral card. Code
+that edits or deletes the tapped card uses `getCallbackMessageRef()`, which `MessageSender`, `ScreenSender`
+and `Response.edit(ref, …)` / `delete(ref)` take.
+
 ## Sending from your own code
 
 A command's reply is whatever its method returns. Code outside that reply (a scheduler, a notifier, a

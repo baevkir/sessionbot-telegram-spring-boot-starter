@@ -24,6 +24,10 @@
   must handle them.
 - A callback-only reply a command or handler returns is sent (#89) instead of refused.
   `MessageExecutor.executeOrThrow` still refuses one, pointing at `sendOrThrow`.
+- A tap on an ephemeral card the app sent itself (#89) opens a private conversation, so what the command sends
+  back is shown to the tapper only (#80). `UpdateWrapper.getMessageId()` is empty for an ephemeral message, whose
+  message id is always 0.
+- `Response.Step` has two more kinds for #80, `SendEphemeral` and `OnCardEphemeral`.
 - `ScreenSender.onCard` and `Response.onCard` on an ephemeral card edit it, and a gone one is sent anew to its
   receiver only, never to the whole group (#89).
 - Self-deleting messages, the close button and a command's clean-up delete a message of any kind with its own
@@ -33,6 +37,15 @@
 
 ### Added
 
+- **Private commands** (#80). `@BotCommand(ephemeral = true)` marks a command ephemeral in the menu; picked from
+  it in a group, the command reaches the bot as an ephemeral message and its whole conversation, prompts,
+  answers and result, is shown to that member only. Typed by hand, it runs publicly. A private message is a reply
+  to the member's tap or ephemeral message within about 15 seconds, else it needs the bot to be an admin; one
+  Telegram refuses, or one that cannot be private (an album, a poll), is logged and not sent.
+  `CommandContext.isEphemeral()` says whether a conversation is private.
+- **Private screens** (#80). `Response.sendEphemeral`, `Response.onCardEphemeral` and
+  `ScreenSender.sendEphemeral` show a screen to the member who acts only; `onCardEphemeral` on a tap of a public
+  card shows it in place of the card for the tapper alone. In a private chat they are `send` and `onCard`.
 - **`MessageRef` and `SentMessage`** (#89). A `MessageRef` addresses a message for edits and deletes: one in a
   chat (with its business connection, if any), an ephemeral one only one member sees, or an inline-mode one. A
   `SentMessage` is what a send gave: the message and its ref, or a callback-only success without one.
