@@ -65,7 +65,7 @@ mvn install -DskipTests      # needs JDK 25
 <dependency>
     <groupId>io.github.baevkir</groupId>
     <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-    <version>0.6.0</version>
+    <version>0.7.0-SNAPSHOT</version>
 </dependency>
 ```
 
