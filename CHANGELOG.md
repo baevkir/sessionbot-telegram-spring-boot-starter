@@ -12,6 +12,10 @@
 - An `ErrorHandler` may depend on `MessageSender`, `SelfDeletingMessages` or `ScreenSender`, and a `@BotCommand` on
   `CommandMenuService` (#101). Before, a bot with a token failed to start with `BeanCurrentlyInCreationException`,
   though the same app started without one.
+- A callback-only reply (only the tapper sees it: `callback_query_id` and no `receiver_user_id`) no longer fails
+  though Telegram delivered it (#99): `sendWithResult` emits a `SentMessage` whose `callbackOnly()` is true, and a
+  command's callback-only result logs no error. telegrambots 10.4.0 cannot read Telegram's answer
+  (rubenlagus/TelegramBots#1625), so the message it holds is lost: set `receiver_user_id` to get it.
 
 ## 0.6.0 — 2026-12-07
 
