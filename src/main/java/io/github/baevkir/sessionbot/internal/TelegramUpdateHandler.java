@@ -430,7 +430,7 @@ public class TelegramUpdateHandler {
                 if (conversations.of(member) == context) {
                     end(member, conversations);
                 }
-                return executed(memberFailed.apply(error))
+                return executed(memberFailed.apply(error), context)
                     .collectList()
                     .map(answers -> new DispatchOutcome(false, answers));
             });
@@ -579,14 +579,56 @@ public class TelegramUpdateHandler {
                     return;
                 }
                 var asking = ContextState.progress.equals(context.getState());
-                if (asking && context.inGroup() && message instanceof SendMessage prompt) {
-                    GroupChats.asGroupPrompt(prompt, context);
+                if (asking && message instanceof SendMessage prompt) {
+                    if (context.isEphemeral()) {
+                        GroupChats.asEphemeralPrompt(prompt);
+                    } else if (context.inGroup()) {
+                        GroupChats.asGroupPrompt(prompt, context);
+                    }
                 }
-                var result = executeResult(message);
+                var result = executeResult(message, context);
                 if (result instanceof Message resultMessage && asking) {
                     context.addQuestionMessage(resultMessage);
                 }
             });
+    }
+
+    /**
+     * Executes a method a step of {@code context} returned. In a private conversation a send goes only to its member:
+     * one that cannot be ephemeral is not sent, nor one Telegram refuses to send privately.
+     */
+    private Serializable executeResult(PartialBotApiMethod<?> method, CommandContext context) {
+        if (context != null && context.isEphemeral()) {
+            if (EphemeralSends.postsPublicly(method)) {
+                log.warn("{} cannot be sent only to its member in chat {}, so it is not sent", method.getMethod(),
+                    context.getChatId());
+                return null;
+            }
+            if (EphemeralSends.deliverable(method)) {
+                return sentPrivately(method, context);
+            }
+        }
+        return executeResult(method);
+    }
+
+    /** Sends as a reply only the member sees, or standalone when Telegram refuses that; never publicly. */
+    private Serializable sentPrivately(PartialBotApiMethod<?> send, CommandContext context) {
+        if (EphemeralSends.asReply(send, context)) {
+            try {
+                return messageExecutor.executeOrThrow(send);
+            } catch (TelegramApiException | RuntimeException refused) {
+                log.debug("The private reply {} in chat {} was refused; sending it standalone", send.getMethod(),
+                    context.getChatId(), refused);
+                EphemeralSends.asStandalone(send, context);
+            }
+        }
+        try {
+            return messageExecutor.executeOrThrow(send);
+        } catch (TelegramApiException | RuntimeException refused) {
+            log.warn("{} could not be sent only to its member in chat {} (a private message that answers nothing "
+                + "needs the bot to be an admin), so it is not sent", send.getMethod(), context.getChatId(), refused);
+            return null;
+        }
     }
 
     /**
@@ -669,11 +711,11 @@ public class TelegramUpdateHandler {
         Mono<Flux<PartialBotApiMethod<?>>> unclaimed = Mono.fromSupplier(() -> textHandlers.stream()
             .filter(handler -> handler.supports(text))
             .findFirst()
-            .map(handler -> executed(handler.handle(context, text)))
+            .map(handler -> executed(handler.handle(context, text), context))
             .orElseGet(() -> textRouters.isEmpty() ? help(context) : route(context, text, continueIn)));
         return authorizedBare(context, "text",
             () -> claimFrom(0, context, text)
-                .map(reply -> executed(Flux.fromIterable(reply.messages())))
+                .map(reply -> executed(Flux.fromIterable(reply.messages()), context))
                 .switchIfEmpty(unclaimed)
                 .flatMapMany(messages -> messages));
     }
@@ -755,7 +797,7 @@ public class TelegramUpdateHandler {
 
     private Flux<PartialBotApiMethod<?>> dispatchBare(ConversationState context, String description,
                                                      Function<CommandContext, Publisher<? extends PartialBotApiMethod<?>>> handling) {
-        return authorizedBare(context, description, () -> executed(handling.apply(context)));
+        return authorizedBare(context, description, () -> executed(handling.apply(context), context));
     }
 
     /** Runs {@code step} once the {@link AuthInterceptor} admits the sender; its errors become command errors. */
@@ -784,7 +826,7 @@ public class TelegramUpdateHandler {
         if (raw.hasMyChatMember() && !membershipHandlers.isEmpty()) {
             var change = BotMembership.of(raw.getMyChatMember());
             return Flux.fromIterable(membershipHandlers)
-                .concatMap(handler -> executed(Flux.defer(() -> handler.changed(context, change)))
+                .concatMap(handler -> executed(Flux.defer(() -> handler.changed(context, change)), context)
                     .onErrorResume(error -> {
                         log.warn("{} failed on the bot's membership in chat {}", handler.getClass().getName(),
                             context.getChatId(), error);
@@ -822,7 +864,7 @@ public class TelegramUpdateHandler {
 
     /** A handler's results, executed; its errors become command errors, as the other bare handlers' do. */
     private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Publisher<? extends PartialBotApiMethod<?>> handling) {
-        return executed(handling).onErrorMap(error -> error instanceof BotCommandException ? error
+        return executed(handling, context).onErrorMap(error -> error instanceof BotCommandException ? error
             : new BotCommandException(context, error));
     }
 
@@ -842,11 +884,19 @@ public class TelegramUpdateHandler {
     }
 
     private Flux<PartialBotApiMethod<?>> help(ConversationState context) {
-        return executed(commandsFactory.getHelpCommand().render(context));
+        return executed(commandsFactory.getHelpCommand().render(context), context);
     }
 
-    /** Executes each method; an answer to the tap being handled goes out only if it claims the tap (see dispatchCommand). */
     private Flux<PartialBotApiMethod<?>> executed(Publisher<? extends PartialBotApiMethod<?>> messages) {
+        return executed(messages, null);
+    }
+
+    /**
+     * Executes each method a step of {@code context} returned; an answer to the tap being handled goes out only if
+     * it claims the tap (see dispatchCommand).
+     */
+    private Flux<PartialBotApiMethod<?>> executed(Publisher<? extends PartialBotApiMethod<?>> messages,
+                                                 CommandContext context) {
         return Flux.<PartialBotApiMethod<?>>from(messages).doOnEach(signal -> {
             if (!signal.isOnNext()) {
                 return;
@@ -857,7 +907,7 @@ public class TelegramUpdateHandler {
                     + "so the handler's answer is not sent", answer.getCallbackQueryId());
                 return;
             }
-            executeResult(message);
+            executeResult(message, context);
         });
     }
 
