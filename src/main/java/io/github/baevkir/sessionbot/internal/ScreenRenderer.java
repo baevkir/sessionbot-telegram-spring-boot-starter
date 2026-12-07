@@ -38,7 +38,8 @@ public final class ScreenRenderer {
         var rows = screen.keyboard().rows().stream()
             .map(row -> new InlineKeyboardRow(row.stream().map(button -> button(button, viewer)).toList()))
             .toList();
-        return new Rendered(text.html(), rows.isEmpty() ? null : InlineKeyboardMarkup.builder().keyboard(rows).build());
+        return new Rendered(text.html(), rows.isEmpty() ? null : InlineKeyboardMarkup.builder().keyboard(rows).build(),
+            screen.isSilent());
     }
 
     private InlineKeyboardButton button(Button button, User viewer) {
@@ -56,7 +57,7 @@ public final class ScreenRenderer {
         return builder.build();
     }
 
-    /** A screen's HTML and its keyboard, {@code null} when it has no buttons. */
-    public record Rendered(String html, InlineKeyboardMarkup keyboard) {
+    /** A screen's HTML, its keyboard ({@code null} when it has no buttons), and whether it is sent without a sound. */
+    public record Rendered(String html, InlineKeyboardMarkup keyboard, boolean silent) {
     }
 }

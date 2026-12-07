@@ -44,6 +44,36 @@ class ScreenTest {
     }
 
     @Test
+    void aSilentScreenIsACopyMarkedSilent() {
+        var base = Screen.of(Text.of("x")).row(Button.data("a", "/a"));
+
+        var silent = base.silent();
+
+        assertThat(silent.isSilent()).isTrue();
+        assertThat(base.isSilent()).isFalse();
+        assertThat(silent.text()).isEqualTo(base.text());
+        assertThat(silent.keyboard()).isEqualTo(base.keyboard());
+    }
+
+    @Test
+    void theRowMethodsKeepTheScreenSilent() {
+        var screen = Screen.of(Text.of("x")).silent()
+            .row(Button.data("a", "/a"))
+            .grid(1, List.of(Button.data("b", "/b")))
+            .grid(1, List.of(1), number -> Button.data("n" + number, "/n"))
+            .keyboard(Keyboard.of().row(Button.data("Back", "/back")));
+
+        assertThat(screen.isSilent()).isTrue();
+    }
+
+    @Test
+    void silenceIsPartOfEquality() {
+        assertThat(Screen.of(Text.of("x")).silent())
+            .isEqualTo(Screen.of(Text.of("x")).silent())
+            .isNotEqualTo(Screen.of(Text.of("x")));
+    }
+
+    @Test
     void nullButtonsAndEmptyRowsAreDropped() {
         var screen = Screen.of(Text.of("x")).row(null, Button.data("a", "/a")).row((Button) null).row();
         assertThat(screen.keyboard().rows()).containsExactly(List.of(Button.data("a", "/a")));

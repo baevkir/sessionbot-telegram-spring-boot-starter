@@ -37,6 +37,12 @@ class ScreenRendererTest {
     }
 
     @Test
+    void aSilentScreenRendersSilent() {
+        assertThat(renderer.render(Screen.of(Text.of("x")).silent(), null).silent()).isTrue();
+        assertThat(renderer.render(Screen.of(Text.of("x")), null).silent()).isFalse();
+    }
+
+    @Test
     void labelsResolveInTheViewersLocale() {
         var screen = Screen.of(t("consumer.card", "A&B", 3)).row(Button.data("{button.close:Close}", "/x"), Button.close());
 

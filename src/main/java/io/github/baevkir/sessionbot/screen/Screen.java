@@ -19,30 +19,37 @@ public final class Screen {
 
     private final Text text;
     private final Keyboard keyboard;
+    private final boolean silent;
 
-    private Screen(Text text, Keyboard keyboard) {
+    private Screen(Text text, Keyboard keyboard, boolean silent) {
         this.text = Objects.requireNonNull(text, "text");
         this.keyboard = keyboard;
+        this.silent = silent;
     }
 
     public static Screen of(Text text) {
-        return new Screen(text, Keyboard.of());
+        return new Screen(text, Keyboard.of(), false);
     }
 
     public Screen row(Button... buttons) {
-        return new Screen(text, keyboard.row(buttons));
+        return new Screen(text, keyboard.row(buttons), silent);
     }
 
     public Screen grid(int perRow, List<Button> buttons) {
-        return new Screen(text, keyboard.grid(perRow, buttons));
+        return new Screen(text, keyboard.grid(perRow, buttons), silent);
     }
 
     public <T> Screen grid(int perRow, Iterable<T> items, Function<? super T, Button> mapper) {
-        return new Screen(text, keyboard.grid(perRow, items, mapper));
+        return new Screen(text, keyboard.grid(perRow, items, mapper), silent);
     }
 
     public Screen keyboard(Keyboard other) {
-        return new Screen(text, keyboard.keyboard(other));
+        return new Screen(text, keyboard.keyboard(other), silent);
+    }
+
+    /** This screen sent without a sound, as Telegram's {@code disable_notification}; an edit never notifies anyway. */
+    public Screen silent() {
+        return new Screen(text, keyboard, true);
     }
 
     public Text text() {
@@ -51,6 +58,10 @@ public final class Screen {
 
     public Keyboard keyboard() {
         return keyboard;
+    }
+
+    public boolean isSilent() {
+        return silent;
     }
 
     /** Every button, row by row. */

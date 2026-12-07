@@ -274,6 +274,46 @@ class MessageScreenSenderTest {
     }
 
     @Test
+    void aSilentScreenIsSentWithoutSound() {
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
+
+        StepVerifier.create(screens.send(CHAT, screen.silent(), null)).expectNextCount(1).verifyComplete();
+
+        assertThat(sentMessage().getDisableNotification()).isTrue();
+    }
+
+    @Test
+    void aScreenThatIsNotSilentLeavesTheSoundAlone() {
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
+
+        StepVerifier.create(screens.send(CHAT, screen, null)).expectNextCount(1).verifyComplete();
+
+        assertThat(sentMessage().getDisableNotification()).isNull();
+    }
+
+    @Test
+    void aSilentScreenSentInPlaceOfAGoneCardIsSilent() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
+        var tap = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+
+        StepVerifier.create(screens.onCard(tap, screen.silent())).expectNextCount(1).verifyComplete();
+
+        assertThat(sentMessage().getDisableNotification()).isTrue();
+    }
+
+    @Test
+    void aSilentScreenSentOnlyToItsMemberIsSilent() {
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+
+        StepVerifier.create(screens.sendEphemeral(tappedInPrivate(), screen.silent()))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        assertThat(sentMessage().getDisableNotification()).isTrue();
+    }
+
+    @Test
     void aFailureFailsTheMono() {
         when(sender.send(any())).thenReturn(Mono.error(
             new ChatUnavailableException(null, CHAT, 403, "Forbidden: bot was blocked by the user", null, null)));
