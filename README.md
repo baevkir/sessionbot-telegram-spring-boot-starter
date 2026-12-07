@@ -677,7 +677,10 @@ command returns that is not a Telegram method, such as the `Message` that `send`
 and the command completes as usual.
 
 Every `Mono` is cold: nothing is sent until it is subscribed. There is no timeout beyond the HTTP
-client's own; a `.timeout(...)` added by the caller does not cancel a request that may still land.
+client's own unless you set one: `sender.withTimeout(Duration.ofSeconds(10))` is the same sender with
+each call bounded, for code that must not wait long. A call with no answer in time fails with a plain
+`TelegramCallException`, logged once, as one Telegram never answered: the request may still land.
+Cancelling a call (a timeout, a `dispose()`) interrupts it, and a failure after that is not reported.
 
 ### Text in HTML messages
 

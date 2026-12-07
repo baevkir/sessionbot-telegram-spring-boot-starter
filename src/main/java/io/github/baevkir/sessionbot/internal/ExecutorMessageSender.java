@@ -22,6 +22,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 /** The default {@link MessageSender}, over {@link MessageExecutor#executeOrThrow}. */
@@ -104,17 +105,28 @@ public class ExecutorMessageSender implements MessageSender {
         return classified(method, chatId, () -> messageExecutor.executeOrThrow(method));
     }
 
-    /** The call, cold and off the caller's thread; any failure, including no result, is classified. */
+    /**
+     * The call, cold and off the caller's thread; any failure, including no result, is classified. Cancelling it
+     * interrupts the call, so a failure after that only means the caller stopped waiting: no one hears of it.
+     */
     private static <T> Mono<T> classified(PartialBotApiMethod<?> method, String chatId, Callable<T> call) {
-        return Mono.fromCallable(() -> {
-                T result = call.call();
-                if (result == null) {
-                    throw new TelegramApiException("No result for " + method.getMethod());
-                }
-                return result;
-            })
-            .subscribeOn(Schedulers.boundedElastic())
-            .onErrorMap(error -> TelegramCallClassifier.classify(method, chatId, error));
+        return Mono.defer(() -> {
+            var cancelled = new AtomicBoolean();
+            return Mono.fromCallable(() -> {
+                    T result = call.call();
+                    if (result == null) {
+                        throw new TelegramApiException("No result for " + method.getMethod());
+                    }
+                    return result;
+                })
+                .subscribeOn(Schedulers.boundedElastic())
+                .onErrorMap(error -> TelegramCallClassifier.classify(method, chatId, error))
+                .onErrorResume(failure -> cancelled.get(), failure -> {
+                    log.debug("{} after its caller stopped waiting", failure.getMessage());
+                    return Mono.empty();
+                })
+                .doOnCancel(() -> cancelled.set(true));
+        });
     }
 
     /** Completes on success and on a failure that means the work is already done. */
