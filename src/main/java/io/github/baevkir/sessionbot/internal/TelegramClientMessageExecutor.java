@@ -19,6 +19,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMe
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.io.Serializable;
@@ -31,6 +32,8 @@ import java.io.Serializable;
  */
 @Slf4j
 public class TelegramClientMessageExecutor implements MessageExecutor {
+
+    private static final String EXPECTED_TRUE = "Unable to deserialize response: expected true";
 
     private final TelegramClient telegramClient;
     private final ErrorHandlerFactory errorHandler;
@@ -84,9 +87,27 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
     public SentMessage sendOrThrow(PartialBotApiMethod<Message> method) throws TelegramApiException {
         if (method instanceof CallbackReplyMethod reply && reply.isCallbackOnly()) {
             log.debug("Sending callback-only {}", method.getClass().getSimpleName());
-            return SentMessage.of(resultOf(reply, method));
+            return SentMessage.of(callbackOnlyResultOf(reply, method));
         }
         return SentMessage.of(executeOrThrow(method));
+    }
+
+    /**
+     * What a callback-only reply gave. telegrambots 10.4 expects {@code true}, but Telegram answers with the message
+     * it showed, which telegrambots then fails to read (rubenlagus/TelegramBots#1625): the reply was sent all the same.
+     */
+    private SendMessageResult callbackOnlyResultOf(CallbackReplyMethod reply, PartialBotApiMethod<?> method)
+        throws TelegramApiException {
+        try {
+            return resultOf(reply, method);
+        } catch (TelegramApiRequestException ex) {
+            if (ex.getApiResponse() != null || !EXPECTED_TRUE.equals(ex.getMessage())) {
+                throw ex;
+            }
+            log.debug("Sent callback-only {}; telegrambots cannot read Telegram's answer to it",
+                method.getClass().getSimpleName());
+            return SendMessageResult.callbackSuccess();
+        }
     }
 
     /** Sends with {@code executeWithResult} and returns the message sent; one that answers with none fails. */

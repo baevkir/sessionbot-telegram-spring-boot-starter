@@ -37,6 +37,14 @@ import static org.mockito.Mockito.verify;
 
 class MessageExecutorTest {
 
+    /** Telegram's answer to a callback-only reply: the ephemeral message it showed the tapper. */
+    private static final String SHOWN_EPHEMERAL = """
+        {"ok":true,"result":{"message_id":0,"ephemeral_message_id":7001,"date":1765000000,
+        "chat":{"id":-1001,"type":"supergroup"},"receiver_user":{"id":7,"is_bot":false,"first_name":"Alice"},
+        "text":"only you"}}""";
+    private static final String REFUSED = """
+        {"ok":false,"error_code":400,"description":"Bad Request: query is too old"}""";
+
     private TelegramClient telegramClient;
     private ErrorHandlerFactory errorHandlerFactory;
     private MessageExecutor executor;
@@ -239,6 +247,24 @@ class MessageExecutorTest {
         assertThatThrownBy(() -> executor.sendOrThrow(reply)).isInstanceOf(TelegramApiException.class);
     }
 
+    @DisplayName("a callback-only send Telegram answers with the message it showed is sent, though telegrambots cannot read it")
+    @Test
+    void aCallbackOnlySendAnsweredWithItsMessageIsSent() throws Exception {
+        var reply = callbackOnlyText();
+        Mockito.when(telegramClient.executeWithResult(reply)).thenThrow(readingFails(reply, SHOWN_EPHEMERAL));
+
+        assertThat(executor.sendOrThrow(reply).callbackOnly()).isTrue();
+    }
+
+    @DisplayName("a callback-only send Telegram refuses fails")
+    @Test
+    void aRefusedCallbackOnlySendFails() throws Exception {
+        var reply = callbackOnlyText();
+        Mockito.when(telegramClient.executeWithResult(reply)).thenThrow(readingFails(reply, REFUSED));
+
+        assertThatThrownBy(() -> executor.sendOrThrow(reply)).isInstanceOf(TelegramApiRequestException.class);
+    }
+
     @DisplayName("executeOrThrow refuses a callback-only SendMessage before sending it, pointing at sendOrThrow")
     @Test
     void executeOrThrowRefusesACallbackOnlySendMessageBeforeSendingIt() {
@@ -262,6 +288,16 @@ class MessageExecutorTest {
 
         var send = SendMessage.builder().chatId(String.valueOf(Fixtures.CHAT_ID)).text("hi").build();
         assertThat(plain.sendOrThrow(send).message()).contains(sent);
+    }
+
+    /** What telegrambots throws when it reads Telegram's {@code answer} to {@code send}. */
+    private static TelegramApiRequestException readingFails(SendMessage send, String answer) {
+        try {
+            SendMessageResult.deserializeResponse(answer, send);
+        } catch (TelegramApiRequestException ex) {
+            return ex;
+        }
+        throw new AssertionError("telegrambots reads this answer now, so the workaround for #99 can go");
     }
 
     private static SendMessage callbackOnlyText() {
