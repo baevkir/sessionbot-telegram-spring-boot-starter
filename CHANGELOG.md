@@ -7,6 +7,9 @@
 - `Screen.silent()` sends a screen without a sound, as Telegram's `disable_notification` (#98): `Response.send`,
   `ScreenSender.send`, the private sends, and the new message `onCard`, `edit` and `show` send when the card cannot
   be edited. Edits never notify, so they are unchanged. The flag is part of the screen's equality.
+- `MessageSender.withTimeout(Duration)` is the same sender with each call bounded (#100): a call with no answer in
+  time fails with a plain `TelegramCallException`, with no error code, logged once, and may still have landed. The
+  offline sender returns itself, and the `MessageSender` bean keeps no timeout of its own.
 
 ### Changed
 
@@ -22,6 +25,8 @@
   though Telegram delivered it (#99): `sendWithResult` emits a `SentMessage` whose `callbackOnly()` is true, and a
   command's callback-only result logs no error. telegrambots 10.4.0 cannot read Telegram's answer
   (rubenlagus/TelegramBots#1625), so the message it holds is lost: set `receiver_user_id` to get it.
+- A `MessageSender` call that is cancelled, by a `.timeout(...)` or a `dispose()`, and fails afterwards no longer
+  logs a WARN with its trace and Reactor's "Operator called default onErrorDropped" ERROR: it logs at DEBUG.
 
 ## 0.6.0 — 2026-12-07
 

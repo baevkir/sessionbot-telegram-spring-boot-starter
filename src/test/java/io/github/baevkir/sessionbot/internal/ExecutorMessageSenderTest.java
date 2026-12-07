@@ -1,5 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import io.github.baevkir.sessionbot.ChatUnavailableException;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageRef;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -31,13 +34,19 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import reactor.test.StepVerifier;
 
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -49,6 +58,7 @@ class ExecutorMessageSenderTest {
 
     private static final String NOT_MODIFIED =
         "Bad Request: message is not modified: specified new message content and reply markup are exactly the same";
+    private static final String STOPPED_WAITING = "sendmessage failed in chat 42 after its caller stopped waiting";
 
     private final SendMessage card = SendMessage.builder().chatId("42").text("card").build();
     private final EditMessageText edit = EditMessageText.builder().chatId("42").messageId(7).text("x").build();
@@ -223,6 +233,43 @@ class ExecutorMessageSenderTest {
         assertThat(output.getOut()).contains("at io.github.baevkir.sessionbot");
     }
 
+    @DisplayName("a call that fails after its caller stopped waiting is logged at debug only, and nothing is dropped")
+    @Test
+    void aFailureAfterTheCallerStoppedWaitingIsNotReported(CapturedOutput output) throws Exception {
+        var started = new CountDownLatch(1);
+        doAnswer(invocation -> hangUntilInterrupted(started)).when(executor).executeOrThrow(any());
+
+        try (var _ = debugLogs()) {
+            var call = sender.send(card).subscribe();
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            call.dispose();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> output.getOut().contains(STOPPED_WAITING));
+        }
+
+        assertThat(output.getOut()).doesNotContain("got no answer").doesNotContain("onErrorDropped");
+    }
+
+    @DisplayName("a call that times out fails at once and is logged once, without a trace, though it fails again later")
+    @Test
+    void aTimedOutCallIsLoggedOnce(CapturedOutput output) throws Exception {
+        var started = new CountDownLatch(1);
+        doAnswer(invocation -> hangUntilInterrupted(started)).when(executor).executeOrThrow(any());
+
+        try (var _ = debugLogs()) {
+            StepVerifier.create(sender.withTimeout(Duration.ofMillis(100)).send(card))
+                .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class)
+                    .hasCauseInstanceOf(TimeoutException.class))
+                .verify(Duration.ofSeconds(5));
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> output.getOut().contains(STOPPED_WAITING));
+        }
+
+        assertThat(output.getOut().split("sendmessage failed in chat 42: no answer within PT0.1S", -1)).hasSize(2);
+        assertThat(output.getOut()).doesNotContain("got no answer").doesNotContain("onErrorDropped")
+            .doesNotContain("at io.github.baevkir.sessionbot");
+    }
+
     @DisplayName("an executor that does not override executeOrThrow is reported, since the reason of a failure is lost")
     @Test
     void anExecutorWithoutExecuteOrThrowIsReported(CapturedOutput output) {
@@ -330,5 +377,24 @@ class ExecutorMessageSenderTest {
         ArgumentCaptor<PartialBotApiMethod> calls = ArgumentCaptor.forClass(PartialBotApiMethod.class);
         verify(executor).executeOrThrow(calls.capture());
         return calls.getValue();
+    }
+
+    /** A call that waits for an interrupt and then fails, as OkHttp turns the interrupt into an error. */
+    private static Object hangUntilInterrupted(CountDownLatch started) throws TelegramApiException {
+        started.countDown();
+        try {
+            new CountDownLatch(1).await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            throw new TelegramApiException("interrupted", ex);
+        }
+        throw new TelegramApiException("never interrupted");
+    }
+
+    /** Turns on this sender's debug logs until closed. */
+    private static AutoCloseable debugLogs() {
+        var logger = (Logger) LoggerFactory.getLogger(ExecutorMessageSender.class);
+        var level = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        return () -> logger.setLevel(level);
     }
 }

@@ -1,18 +1,20 @@
 package io.github.baevkir.sessionbot;
 
+import io.github.baevkir.sessionbot.internal.TimedMessageSender;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 
 /**
  * Sends, edits and deletes messages and says what happened. Each {@code Mono} is cold (nothing is sent until it is
  * subscribed), runs on {@code boundedElastic}, completes on success and fails with a {@link TelegramCallException}
- * or one of its subtypes. There is no timeout of its own beyond the HTTP client's.
+ * or one of its subtypes. There is no timeout beyond the HTTP client's unless {@link #withTimeout} sets one.
  */
 public interface MessageSender {
 
@@ -49,4 +51,12 @@ public interface MessageSender {
 
     /** Any other method, with the same failure types and no success remapping. */
     <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method);
+
+    /**
+     * This sender with each call bounded by {@code timeout}, which must be positive. A call with no answer by then
+     * fails with a plain {@link TelegramCallException}, as one Telegram never answered, and may still have landed.
+     */
+    default MessageSender withTimeout(Duration timeout) {
+        return new TimedMessageSender(this, timeout);
+    }
 }

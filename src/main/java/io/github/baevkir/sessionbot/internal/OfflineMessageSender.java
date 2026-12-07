@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 
@@ -41,5 +42,12 @@ public class OfflineMessageSender implements MessageSender {
     @Override
     public <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method) {
         return Mono.empty();
+    }
+
+    /** Itself: a call that sends nothing never waits. */
+    @Override
+    public MessageSender withTimeout(Duration timeout) {
+        TimedMessageSender.requirePositive(timeout);
+        return this;
     }
 }
