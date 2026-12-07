@@ -228,6 +228,32 @@ class GroupChatsTest {
     }
 
     @Test
+    void anEphemeralPromptOpensTheReplyField() {
+        var prompt = prompt();
+
+        GroupChats.asEphemeralPrompt(prompt);
+
+        assertThat(prompt.getReplyMarkup()).isInstanceOfSatisfying(ForceReplyKeyboard.class, keyboard -> {
+            assertThat(keyboard.getForceReply()).isTrue();
+            assertThat(keyboard.getSelective()).isTrue();
+        });
+        assertThat(prompt.getReplyParameters()).isNull();
+    }
+
+    @Test
+    void anEphemeralPromptKeepsItsKeyboard() {
+        var keyboard = InlineKeyboardMarkup.builder()
+            .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Small").callbackData("s").build()))
+            .build();
+        var prompt = prompt();
+        prompt.setReplyMarkup(keyboard);
+
+        GroupChats.asEphemeralPrompt(prompt);
+
+        assertThat(prompt.getReplyMarkup()).isSameAs(keyboard);
+    }
+
+    @Test
     void aPromptEditedInPlaceIsDeletedOnce() {
         var conversation = waiting(Fixtures.alice(), 100, 500)
             .addQuestionMessage(Fixtures.groupMessage(500, Fixtures.bot(), "May"))
