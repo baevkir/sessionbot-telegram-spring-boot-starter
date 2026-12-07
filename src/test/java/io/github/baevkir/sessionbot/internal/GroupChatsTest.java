@@ -172,6 +172,18 @@ class GroupChatsTest {
     }
 
     @Test
+    void aGroupPromptNeverRepliesToAnEphemeralMessage() {
+        var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")))
+            .addUpdate(Fixtures.wrap(Fixtures.groupEphemeralReplyUpdate(2, 7002, Fixtures.alice(), "x", 950)));
+        var prompt = prompt();
+
+        GroupChats.asGroupPrompt(prompt, conversation);
+
+        assertThat(prompt.getReplyParameters().getMessageId()).isEqualTo(100);
+    }
+
+    @Test
     void aConversationOpenedByATapHasNoReplyTarget() {
         var conversation = ConversationState.forCommand(
                 Fixtures.wrap(Fixtures.groupTapUpdate(1, 600, Fixtures.alice(), "/order?buy")))

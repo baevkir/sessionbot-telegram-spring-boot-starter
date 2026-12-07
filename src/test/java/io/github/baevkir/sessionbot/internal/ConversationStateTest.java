@@ -90,6 +90,53 @@ class ConversationStateTest {
         }
     }
 
+    @Nested
+    @DisplayName("ephemeral")
+    class Ephemeral {
+
+        @Test
+        void aGroupConversationOpenedByAnEphemeralCommandIsEphemeral() {
+            var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/order?buy")));
+
+            assertThat(conversation.isEphemeral()).isTrue();
+        }
+
+        @Test
+        void aGroupConversationOpenedByATapOnAnEphemeralMessageIsEphemeral() {
+            var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(1, 900, Fixtures.alice(), "/order?buy")));
+
+            assertThat(conversation.isEphemeral()).isTrue();
+        }
+
+        @Test
+        void aConversationOpenedByAPublicCommandIsNot() {
+            var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order?buy")));
+
+            assertThat(conversation.isEphemeral()).isFalse();
+            assertThat(ConversationState.empty().isEphemeral()).isFalse();
+        }
+
+        @Test
+        void aRefreshedEphemeralConversationStaysEphemeral() {
+            var conversation = ConversationState.forCommand(
+                    Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/order?buy")))
+                .refresh(Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(2, 900, Fixtures.alice(), "#refreshContext")));
+
+            assertThat(conversation.isEphemeral()).isTrue();
+        }
+
+        @Test
+        void anEphemeralMessageInAPrivateChatOpensNoEphemeralConversation() {
+            var conversation = ConversationState.forCommand(
+                Fixtures.wrap(Fixtures.privateEphemeralMessageUpdate(1, 7001, "/order?buy")));
+
+            assertThat(conversation.isEphemeral()).isFalse();
+        }
+    }
+
     @Test
     @DisplayName("empty() has no command and no chat; forCommand() is open")
     void emptyAndCommandState() {

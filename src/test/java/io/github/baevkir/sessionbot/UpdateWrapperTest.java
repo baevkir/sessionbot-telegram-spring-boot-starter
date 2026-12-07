@@ -29,6 +29,23 @@ class UpdateWrapperTest {
         assertThat(wrapper.getAnswers()).isEmpty();
     }
 
+    @Test
+    void anEphemeralMessageHasNoMessageId() {
+        var update = Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/order"));
+
+        assertThat(update.isEphemeral()).isTrue();
+        assertThat(update.getMessageId()).isEmpty();
+    }
+
+    @Test
+    void aTapOnAnEphemeralMessageIsEphemeral() {
+        assertThat(Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(1, 900, Fixtures.alice(), "book")).isEphemeral())
+            .isTrue();
+        assertThat(Fixtures.wrap(Fixtures.groupTapUpdate(1, 500, Fixtures.alice(), "book")).isEphemeral()).isFalse();
+        assertThat(Fixtures.wrap(Fixtures.groupMessageUpdate(1, 100, Fixtures.alice(), "/order")).isEphemeral())
+            .isFalse();
+    }
+
     @Nested
     @DisplayName("getChatId")
     class ChatId {

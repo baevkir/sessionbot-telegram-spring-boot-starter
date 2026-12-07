@@ -363,6 +363,21 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @Test
+    void anEphemeralMessageInAPrivateChatIsNeverDeletedAsMessageZero() throws Exception {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy")),
+            Fixtures.wrap(Fixtures.privateEphemeralMessageUpdate(2, 7001, "book")));
+
+        StepVerifier.create(handler(ALLOW).handleUpdates(updates).filter(SendMessage.class::isInstance)
+                .map(sent -> ((SendMessage) sent).getText()))
+            .expectNextMatches(text -> text.contains("product"))
+            .expectNext("buy:book")
+            .verifyComplete();
+
+        assertThat(deletedIds()).contains(999).doesNotContain(0);
+    }
+
     @DisplayName("a command opened from a card sees that card after a prompt, and the card is not deleted")
     @Test
     void aCommandOpenedFromACardSeesItAfterAPrompt() throws Exception {

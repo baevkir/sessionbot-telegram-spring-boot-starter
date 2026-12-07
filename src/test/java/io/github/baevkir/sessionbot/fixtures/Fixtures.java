@@ -104,6 +104,62 @@ public final class Fixtures {
         return update;
     }
 
+    /** A message only {@code receiver} sees in the supergroup {@link #GROUP_ID}; Telegram gives it message id 0. */
+    public static Message groupEphemeralMessage(int ephemeralMessageId, User from, User receiver, String text) {
+        return Message.builder()
+            .messageId(0)
+            .ephemeralMessageId(ephemeralMessageId)
+            .chat(Chat.builder().id(GROUP_ID).type("supergroup").build())
+            .from(from)
+            .receiverUser(receiver)
+            .text(text)
+            .build();
+    }
+
+    /** {@code from}'s command picked from a menu that marks it ephemeral, so only the bot sees it. */
+    public static Update groupEphemeralCommandUpdate(int updateId, int ephemeralMessageId, User from, String text) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setMessage(groupEphemeralMessage(ephemeralMessageId, from, bot(), text));
+        return update;
+    }
+
+    /** {@code from}'s ephemeral reply to the bot's ephemeral prompt {@code promptEphemeralId}. */
+    public static Update groupEphemeralReplyUpdate(int updateId, int ephemeralMessageId, User from, String text,
+                                                   int promptEphemeralId) {
+        var update = groupEphemeralCommandUpdate(updateId, ephemeralMessageId, from, text);
+        update.getMessage().setReplyToMessage(groupEphemeralMessage(promptEphemeralId, bot(), from, "prompt"));
+        return update;
+    }
+
+    /** {@code from}'s tap on a button of the bot's message {@code tappedEphemeralId}, which only they see. */
+    public static Update groupEphemeralTapUpdate(int updateId, int tappedEphemeralId, User from, String data) {
+        var callback = new CallbackQuery();
+        callback.setId("cb-" + updateId);
+        callback.setData(data);
+        callback.setFrom(from);
+        callback.setMessage(groupEphemeralMessage(tappedEphemeralId, bot(), from, "prompt"));
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setCallbackQuery(callback);
+        return update;
+    }
+
+    /** An ephemeral message in the private chat {@link #CHAT_ID}, which Telegram is not known to send. */
+    public static Update privateEphemeralMessageUpdate(int updateId, int ephemeralMessageId, String text) {
+        var update = new Update();
+        update.setUpdateId(updateId);
+        update.setMessage(Message.builder()
+            .messageId(0)
+            .ephemeralMessageId(ephemeralMessageId)
+            .chat(Chat.builder().id(CHAT_ID).type("private").build())
+            .from(user("tester"))
+            .receiverUser(bot())
+            .text(text)
+            .build());
+        return update;
+    }
+
     public static Message message(long chatId, int messageId, String text) {
         return Message.builder()
             .messageId(messageId)
