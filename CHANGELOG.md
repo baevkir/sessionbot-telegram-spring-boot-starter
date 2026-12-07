@@ -2,6 +2,17 @@
 
 ## 0.7.0 — unreleased
 
+### Changed
+
+- `CommandMenuService`'s constructor takes a `Supplier<CommandsFactory>` (#101), so that a command may depend on the
+  service. A subclass that passes `null`, as a test double does, is unchanged.
+
+### Fixed
+
+- An `ErrorHandler` may depend on `MessageSender`, `SelfDeletingMessages` or `ScreenSender`, and a `@BotCommand` on
+  `CommandMenuService` (#101). Before, a bot with a token failed to start with `BeanCurrentlyInCreationException`,
+  though the same app started without one.
+
 ## 0.6.0 — 2026-12-07
 
 ### Changed

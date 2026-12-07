@@ -140,10 +140,12 @@ public class SessionBotAutoConfiguration {
         return new HelpGuardDeniedHandler(helpCommand);
     }
 
+    /** The commands are looked up on first use, so that a command may depend on this service. */
     @Bean
     @ConditionalOnMissingBean
-    public CommandMenuService commandMenuService(CommandsFactory commandsFactory, MessageExecutor messageExecutor) {
-        return new CommandMenuService(commandsFactory, messageExecutor);
+    public CommandMenuService commandMenuService(ObjectProvider<CommandsFactory> commandsFactory,
+                                                 MessageExecutor messageExecutor) {
+        return new CommandMenuService(commandsFactory::getObject, messageExecutor);
     }
 
     @Bean
@@ -284,9 +286,10 @@ public class SessionBotAutoConfiguration {
         return new TimeParameterRenderer(botLabels);
     }
 
+    /** The handlers are looked up on first use, so that a handler may depend on a bean that sends. */
     @Bean
-    public ErrorHandlerFactory errorHandlerFactory(List<ErrorHandler<?>> errorHandlers) {
-        return new ErrorHandlerFactory(errorHandlers);
+    public ErrorHandlerFactory errorHandlerFactory(ObjectProvider<ErrorHandler<?>> errorHandlers) {
+        return new ErrorHandlerFactory(() -> errorHandlers.orderedStream().toList());
     }
 
     @Bean

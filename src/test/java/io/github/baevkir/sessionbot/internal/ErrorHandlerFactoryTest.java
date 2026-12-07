@@ -17,6 +17,7 @@ import reactor.test.StepVerifier;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,6 +86,22 @@ class ErrorHandlerFactoryTest {
         StepVerifier.create(factory.handle(new BotCommandException(context, new OrderNotFoundException())))
             .assertNext(m -> assertThat(((SendMessage) m).getText()).isEqualTo("order-not-found"))
             .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("the handlers are looked up once, on first use, not when the factory is built")
+    void handlersAreLookedUpOnFirstUse() {
+        var lookups = new AtomicInteger();
+        var factory = new ErrorHandlerFactory(() -> {
+            lookups.incrementAndGet();
+            return List.<ErrorHandler<?>>of(new DomainErrorHandler());
+        });
+        assertThat(lookups).hasValue(0);
+
+        StepVerifier.create(factory.handle(new DomainException())).expectNextCount(1).verifyComplete();
+        StepVerifier.create(factory.handle(new DomainException())).expectNextCount(1).verifyComplete();
+
+        assertThat(lookups).hasValue(1);
     }
 
     static class DomainException extends RuntimeException { }

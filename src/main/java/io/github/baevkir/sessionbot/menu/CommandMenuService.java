@@ -16,6 +16,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Per-chat command menus for bots with {@code @Guarded} commands. The library never calls this itself:
@@ -36,10 +37,11 @@ public class CommandMenuService {
 
     private static final String PRIVATE_CHAT = "private";
 
-    private final CommandsFactory commandsFactory;
+    private final Supplier<CommandsFactory> commandsFactory;
     private final MessageExecutor messageExecutor;
 
-    public CommandMenuService(CommandsFactory commandsFactory, MessageExecutor messageExecutor) {
+    /** Takes the commands on first use, so that a command may depend on this service. */
+    public CommandMenuService(Supplier<CommandsFactory> commandsFactory, MessageExecutor messageExecutor) {
         this.commandsFactory = commandsFactory;
         this.messageExecutor = messageExecutor;
     }
@@ -49,7 +51,7 @@ public class CommandMenuService {
      * otherwise {@link #reset}s it. Safe to call for anyone.
      */
     public Mono<Void> refresh(String chatId, User user) {
-        return Flux.fromIterable(commandsFactory.getCommands())
+        return Flux.fromIterable(commandsFactory.get().getCommands())
             .filter(Predicate.not(RegisteredCommand::hidden))
             .concatMap(command -> CommandGuards.permits(command, new GuardContext(user, chatId, PRIVATE_CHAT, command.getCommandIdentifier()))
                 .filter(Boolean::booleanValue)
