@@ -16,6 +16,10 @@ import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.internal.ErrorHandlerFactory;
 import io.github.baevkir.sessionbot.guard.GuardDeniedHandler;
 import io.github.baevkir.sessionbot.menu.CommandMenuService;
+import io.github.baevkir.sessionbot.error.ErrorHandler;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -318,6 +322,18 @@ class SessionBotAutoConfigurationTest {
                         .isEqualTo(Duration.ofSeconds(5)));
     }
 
+    @Test
+    void anErrorHandlerMayDependOnABeanThatSends() {
+        activeRunner.withUserConfiguration(PopupsConfiguration.class)
+                .run(context -> assertThat(context).hasNotFailed().hasSingleBean(PopupErrorHandler.class));
+    }
+
+    @Test
+    void aCommandMayDependOnABeanThatSetsMenus() {
+        activeRunner.withUserConfiguration(MenusConfiguration.class)
+                .run(context -> assertThat(context).hasNotFailed().hasSingleBean(MenuCommand.class));
+    }
+
     @BotCommand("lists")
     public static class ListsCommand {
 
@@ -338,6 +354,65 @@ class SessionBotAutoConfigurationTest {
 
         @CommandMethod(arguments = "buy")
         public Mono<Message> buy(@Parameter("product") String product) {
+            return Mono.empty();
+        }
+    }
+
+    /** An app bean that sends, and an error handler that replies through it. */
+    @Configuration(proxyBeanMethods = false)
+    static class PopupsConfiguration {
+
+        @Bean
+        Popups popups(MessageSender messageSender, SelfDeletingMessages selfDeletingMessages) {
+            return new Popups(messageSender, selfDeletingMessages);
+        }
+
+        @Bean
+        PopupErrorHandler popupErrorHandler(Popups popups) {
+            return new PopupErrorHandler(popups);
+        }
+    }
+
+    record Popups(MessageSender messageSender, SelfDeletingMessages selfDeletingMessages) {
+    }
+
+    record PopupErrorHandler(Popups popups) implements ErrorHandler<IllegalStateException> {
+
+        @Override
+        public Mono<? extends PartialBotApiMethod<?>> handle(IllegalStateException exception) {
+            return Mono.empty();
+        }
+    }
+
+    /** An app bean that sets menus, and a command that uses it. */
+    @Configuration(proxyBeanMethods = false)
+    static class MenusConfiguration {
+
+        @Bean
+        MenuReconciler menuReconciler(CommandMenuService menus) {
+            return new MenuReconciler(menus);
+        }
+
+        @Bean
+        MenuCommand menuCommand(MenuReconciler reconciler) {
+            return new MenuCommand(reconciler);
+        }
+    }
+
+    record MenuReconciler(CommandMenuService menus) {
+    }
+
+    @BotCommand("menu")
+    public static class MenuCommand {
+
+        private final MenuReconciler reconciler;
+
+        public MenuCommand(MenuReconciler reconciler) {
+            this.reconciler = reconciler;
+        }
+
+        @CommandMethod
+        public Mono<Message> show() {
             return Mono.empty();
         }
     }

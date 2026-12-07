@@ -80,8 +80,8 @@ class CommandMenuServiceTest {
             executorThreadName.set(Thread.currentThread().getName());
             return null;
         });
-        var service = new CommandMenuService(new CommandsFactory(
-            new HelpCommand(List.of(), Fixtures.labels(Locale.ENGLISH)), List.of()), capturingExecutor);
+        var factory = new CommandsFactory(new HelpCommand(List.of(), Fixtures.labels(Locale.ENGLISH)), List.of());
+        var service = new CommandMenuService(() -> factory, capturingExecutor);
 
         StepVerifier.create(service.reset(CHAT_ID)).verifyComplete();
 
@@ -103,7 +103,7 @@ class CommandMenuServiceTest {
         var help = new HelpCommand(List.of(commands), Fixtures.labels(Locale.ENGLISH));
         var factory = new CommandsFactory(help, List.of(commands));
         factory.start();
-        return new CommandMenuService(factory, executor);
+        return new CommandMenuService(() -> factory, executor);
     }
 
     private PartialBotApiMethod<?> sentMethod() {
