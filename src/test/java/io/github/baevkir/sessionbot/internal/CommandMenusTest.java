@@ -36,6 +36,24 @@ class CommandMenusTest {
             .extracting(BotCommand::getDescription).containsExactly("bot-wide");
     }
 
+    @Test
+    void anEphemeralCommandIsMarkedInTheMenu() {
+        RegisteredCommand secret = command("secret");
+        when(secret.ephemeral()).thenReturn(true);
+
+        assertThat(CommandMenus.defaultCommands(List.of(secret, command("tasks"))))
+            .extracting(BotCommand::getIsEphemeral).containsExactly(true, null);
+    }
+
+    @Test
+    void aChatMenuMarksAnEphemeralCommandToo() {
+        RegisteredCommand secret = command("secret");
+        when(secret.ephemeral()).thenReturn(true);
+
+        assertThat(CommandMenus.toBotCommands(List.of(secret), null))
+            .extracting(BotCommand::getIsEphemeral).containsExactly(true);
+    }
+
     private static RegisteredCommand command(String identifier, CommandGuard... guards) {
         RegisteredCommand command = mock(RegisteredCommand.class);
         when(command.getCommandIdentifier()).thenReturn(identifier);

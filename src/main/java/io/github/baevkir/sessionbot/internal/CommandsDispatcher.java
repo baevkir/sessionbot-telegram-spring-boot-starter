@@ -43,6 +43,7 @@ public class CommandsDispatcher {
     @Getter private final String commandId;
     @Getter private final String commandDescription;
     @Getter private final boolean hidden;
+    @Getter private final boolean ephemeral;
     private final MethodMatcher methodMatcher;
     /** The action an {@code @OnCallback} method takes; {@code null} for a {@code @BotCommand}. */
     private final ActionType action;
@@ -55,16 +56,18 @@ public class CommandsDispatcher {
     }
 
     private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext) {
-        this(command, botCommand.value(), botCommand.description(), botCommand.hidden(),
+        this(command, botCommand.value(), botCommand.description(), botCommand.hidden(), botCommand.ephemeral(),
             checked(botCommand.value(), MethodMatcher.create(command)), null, applicationContext);
     }
 
     private CommandsDispatcher(Object command, String commandId, String commandDescription, boolean hidden,
-                               MethodMatcher methodMatcher, ActionType action, ApplicationContext applicationContext) {
+                               boolean ephemeral, MethodMatcher methodMatcher, ActionType action,
+                               ApplicationContext applicationContext) {
         this.command = command;
         this.commandId = commandId;
         this.commandDescription = commandDescription;
         this.hidden = hidden;
+        this.ephemeral = ephemeral;
         this.methodMatcher = methodMatcher;
         this.action = action;
         mapper = new ObjectMapper();
@@ -76,7 +79,7 @@ public class CommandsDispatcher {
     /** A hidden command, keyed by the action, for one {@code @OnCallback} method; the action binds from the first answers. */
     public static CommandsDispatcher forAction(Object bean, Method method, ActionType action,
                                                ApplicationContext applicationContext) {
-        return new CommandsDispatcher(bean, action.key(), "", true,
+        return new CommandsDispatcher(bean, action.key(), "", true, false,
             MethodMatcher.forAction(bean, method, action.componentCount()), action, applicationContext);
     }
 

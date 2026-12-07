@@ -15,4 +15,10 @@ public @interface BotCommand {
     String value();
     String description() default "";
     boolean hidden() default false;
+
+    /**
+     * Marked ephemeral in the menu: picked from it in a group, the command reaches the bot as an ephemeral message
+     * and its conversation stays private to its member.
+     */
+    boolean ephemeral() default false;
 }

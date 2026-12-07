@@ -32,6 +32,11 @@ public interface RegisteredCommand {
         return false;
     }
 
+    /** Whether the menu marks the command ephemeral. */
+    default boolean ephemeral() {
+        return false;
+    }
+
     /**
      * @return the guards that must all permit a caller before this command is shown to or run for them;
      *         empty for an unrestricted command

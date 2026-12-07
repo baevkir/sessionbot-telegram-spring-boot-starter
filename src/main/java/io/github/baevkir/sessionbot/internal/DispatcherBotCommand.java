@@ -75,6 +75,11 @@ public class DispatcherBotCommand implements RegisteredCommand {
     }
 
     @Override
+    public boolean ephemeral() {
+        return commandsDispatcher.isEphemeral();
+    }
+
+    @Override
     public List<CommandGuard> guards() {
         return guards;
     }
