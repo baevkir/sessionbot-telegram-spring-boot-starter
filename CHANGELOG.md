@@ -10,6 +10,10 @@
 - `MessageSender.withTimeout(Duration)` is the same sender with each call bounded (#100): a call with no answer in
   time fails with a plain `TelegramCallException`, with no error code, logged once, and may still have landed. The
   offline sender returns itself, and the `MessageSender` bean keeps no timeout of its own.
+- Package `io.github.baevkir.sessionbot.testing`, for an app's tests of its failure handling (#102):
+  `TelegramFailures` gives each failure a `MessageSender` call ends with (`messageGone`, `chatGone`, `noAnswer`,
+  `rateLimited`, `refused`, `notModified`, `alreadyDeleted`), read from Telegram's answer by the sender's own rules,
+  and `TelegramResponses` the same answers as telegrambots throws them.
 
 ### Changed
 

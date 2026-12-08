@@ -682,6 +682,23 @@ each call bounded, for code that must not wait long. A call with no answer in ti
 `TelegramCallException`, logged once, as one Telegram never answered: the request may still land.
 Cancelling a call (a timeout, a `dispose()`) interrupts it, and a failure after that is not reported.
 
+### Testing failure handling
+
+To test what your code does when a call fails, stub the sender with a failure from
+`io.github.baevkir.sessionbot.testing.TelegramFailures`. Each is built from Telegram's real answer and
+typed by the sender's own rules, so the test takes the branch the bot will:
+
+```java
+when(sender.edit(update)).thenReturn(Mono.error(TelegramFailures.messageGone(update)));
+when(sender.send(card)).thenReturn(Mono.error(TelegramFailures.rateLimited(card, Duration.ofSeconds(7))));
+```
+
+It has `messageGone`, `chatGone`, `noAnswer`, `rateLimited`, `refused(method, code, description)`, and
+`notModified` and `alreadyDeleted`, which only `execute` fails with (`edit` and `delete` complete).
+`TelegramResponses` gives the same answers as telegrambots throws them, for a test that stubs a
+`MessageExecutor` or a `TelegramClient`. Don't build those by hand from a message alone: a
+`TelegramApiRequestException` without an error code reads as no answer, whatever its message says.
+
 ### Text in HTML messages
 
 Escape text interpolated into a message sent with `ParseMode.HTML` with `TelegramHtml.escape`. It
