@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
@@ -10,8 +11,10 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.screen.Button;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
+import io.github.baevkir.sessionbot.testing.TelegramResponses;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +49,7 @@ import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupTapUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.wrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -449,6 +453,104 @@ class MessageScreenSenderTest {
             .verifyComplete();
 
         assertThat(sentMessage().getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(8L);
+    }
+
+    @DisplayName("edit puts the screen on the message and completes")
+    @Test
+    void editPutsTheScreenOnTheMessage() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.edit(CHAT, 7, screen, null)).verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getChatId()).isEqualTo(CHAT);
+        assertThat(edit.getValue().getMessageId()).isEqualTo(7);
+        assertThat(edit.getValue().getText()).isEqualTo("Card");
+        assertThat(edit.getValue().getParseMode()).isEqualTo(ParseMode.HTML);
+        assertThat(edit.getValue().getReplyMarkup().getKeyboard().getFirst().getFirst().getCallbackData())
+            .isEqualTo("/go");
+    }
+
+    @DisplayName("edit of a message that is gone fails and sends nothing in its place")
+    @Test
+    void editOfAGoneMessageFailsAndSendsNothing() {
+        when(sender.edit(any())).thenReturn(Mono.error(gone()));
+
+        StepVerifier.create(screens.edit(CHAT, 7, screen, null))
+            .expectError(MessageUnavailableException.class)
+            .verify();
+
+        verify(sender, never()).send(any());
+    }
+
+    @DisplayName("edit of an unchanged message completes, as MessageSender.edit does")
+    @Test
+    void editOfAnUnchangedMessageCompletes() throws Exception {
+        var executor = mock(MessageExecutor.class);
+        doThrow(TelegramResponses.notModified()).when(executor).executeOrThrow(any());
+        var executorScreens = new MessageScreenSender(new ExecutorMessageSender(executor), renderer);
+
+        StepVerifier.create(executorScreens.edit(CHAT, 7, screen, null)).verifyComplete();
+    }
+
+    @DisplayName("edit of an ephemeral message uses its own method")
+    @Test
+    void editOfAnEphemeralMessageUsesItsOwnMethod() {
+        when(sender.edit(any())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.edit(MessageRef.ephemeral(CHAT, 8L, 9), screen, null)).verifyComplete();
+
+        var edit = ArgumentCaptor.forClass(EditEphemeralMessageText.class);
+        verify(sender).edit(edit.capture());
+        assertThat(edit.getValue().getReceiverUserId()).isEqualTo(8L);
+        assertThat(edit.getValue().getEphemeralMessageId()).isEqualTo(9);
+    }
+
+    @DisplayName("edit of a screen that does not render fails before any call")
+    @Test
+    void editOfABadScreenFailsBeforeAnyCall() {
+        StepVerifier.create(screens.edit(CHAT, 7, Screen.of(Text.of()), null))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+
+        verify(sender, never()).edit(any());
+    }
+
+    @DisplayName("edit is cold: nothing is called until it is subscribed")
+    @Test
+    void editIsCold() {
+        screens.edit(CHAT, 7, screen, null);
+
+        verify(sender, never()).edit(any());
+    }
+
+    @DisplayName("a custom ScreenSender that does not edit says so")
+    @Test
+    void aCustomScreenSenderDoesNotEdit() {
+        ScreenSender custom = new ScreenSender() {
+            @Override
+            public Mono<Message> onCard(CommandContext context, Screen shown) {
+                return Mono.empty();
+            }
+
+            @Override
+            public Mono<Message> send(String chatId, Screen shown, User viewer) {
+                return Mono.empty();
+            }
+
+            @Override
+            public Mono<Message> show(String chatId, int messageId, Screen shown, User viewer) {
+                return Mono.empty();
+            }
+        };
+
+        StepVerifier.create(custom.edit(CHAT, 5, screen, null))
+            .expectError(UnsupportedOperationException.class)
+            .verify();
+        StepVerifier.create(custom.edit(MessageRef.chat(CHAT, 5), screen, null))
+            .expectError(UnsupportedOperationException.class)
+            .verify();
     }
 
     @Test

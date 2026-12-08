@@ -336,7 +336,10 @@ viewer)` / `show(chatId, messageId, screen, viewer)` work outside a command (`vi
 language). `showOnCard(context, screen)` and `show(ref, screen, viewer)` do the same on a card of any
 kind (a chat, business, ephemeral or inline-mode message) and emit the `MessageRef` of where the screen
 ended up. A gone ephemeral card is sent anew to its receiver only; a gone inline-mode card fails, since
-it has no chat to send to. It works without a token too, sending nothing.
+it has no chat to send to. `edit(ref, screen, viewer)` and `edit(chatId, messageId, screen, viewer)`
+only edit: they complete empty, an unchanged message too, and never send a message in place of one
+that is gone or cannot be edited, but fail with its `MessageUnavailableException`, say for a scheduler
+that updates copies of a notice where they still are. It works without a token too, sending nothing.
 
 ```java
 return screens.onCard(context, boardScreen.render(view))
@@ -766,12 +769,17 @@ selfDeletingMessages.sendClosable(card, Duration.ofMinutes(5))
 // a card that stays until closed: add the row to its own keyboard and send it normally
 sender.send(SendMessage.builder().chatId(chatId).text(text)
         .replyMarkup(InlineKeyboardMarkup.builder().keyboardRow(selfDeletingMessages.closeRow()).build()).build())
+
+// a screen that disappears after a minute, with a close button in the viewer's language
+selfDeletingMessages.send(chatId, Screen.of(Text.of("Saved")).row(Button.close()), viewer, Duration.ofMinutes(1))
 ```
 
 `send` emits the sent `Message` as soon as Telegram answers and does not wait for the delete; a
 failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds the close row to the
 `SendMessage` it is given, under its inline keyboard (a message with a reply keyboard cannot carry it).
-`closeRow()` works on any inline keyboard, with or without a TTL. The close button's callback data is the
+`closeRow()` works on any inline keyboard, with or without a TTL. A `Screen` is rendered as
+`ScreenSender.send` renders it, in `viewer`'s language and silent if it is; `Button.close()` is its close
+button, labelled in that language too. The close button's callback data is the
 reserved `sessionbot:close`; give your own buttons other data. These are ordinary messages everyone in the chat
 sees, not Telegram's ephemeral messages.
 

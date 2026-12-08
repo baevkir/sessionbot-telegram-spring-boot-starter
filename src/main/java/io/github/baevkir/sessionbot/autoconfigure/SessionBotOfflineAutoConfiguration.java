@@ -70,8 +70,8 @@ public class SessionBotOfflineAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public SelfDeletingMessages selfDeletingMessages(MessageSender messageSender, DeletionTimers deletionTimers,
-                                               BotLabels botLabels) {
-        return new TimedSelfDeletingMessages(messageSender, deletionTimers, botLabels);
+                                                     BotLabels botLabels, ScreenRenderer screenRenderer) {
+        return new TimedSelfDeletingMessages(messageSender, deletionTimers, botLabels, screenRenderer);
     }
 
     @Bean

@@ -1,7 +1,9 @@
 package io.github.baevkir.sessionbot;
 
+import io.github.baevkir.sessionbot.screen.Screen;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import reactor.core.publisher.Mono;
@@ -21,6 +23,15 @@ public interface SelfDeletingMessages {
      * message to delete, so it completes empty.
      */
     Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl);
+
+    /**
+     * Sends the screen, in {@code viewer}'s language ({@code null}: the bot's), as a message that deletes itself after
+     * ttl; a {@code Button.close()} on it deletes it at once. The default cannot send a screen.
+     */
+    default Mono<Message> send(String chatId, Screen screen, User viewer, Duration ttl) {
+        return Mono.error(new UnsupportedOperationException(
+            getClass().getSimpleName() + " cannot send a screen; the starter's SelfDeletingMessages can"));
+    }
 
     /** Sends a text message with a close row under its keyboard; it deletes itself after ttl. */
     Mono<Message> sendClosable(SendMessage message, Duration ttl);
