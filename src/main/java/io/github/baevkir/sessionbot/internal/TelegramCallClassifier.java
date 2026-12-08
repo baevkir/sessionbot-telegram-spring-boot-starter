@@ -14,7 +14,7 @@ import java.util.Locale;
  * Turns a failed Telegram call into the {@link TelegramCallException} type that says what happened. Telegram has no
  * structured reasons beyond the error code, so its description is matched case-insensitively as a substring.
  */
-final class TelegramCallClassifier {
+public final class TelegramCallClassifier {
 
     private static final int FORBIDDEN = 403;
     private static final List<String> MESSAGE_UNAVAILABLE = List.of(
@@ -26,7 +26,7 @@ final class TelegramCallClassifier {
     private TelegramCallClassifier() {
     }
 
-    static TelegramCallException classify(PartialBotApiMethod<?> method, String chatId, Throwable error) {
+    public static TelegramCallException classify(PartialBotApiMethod<?> method, String chatId, Throwable error) {
         if (error instanceof TelegramCallException classified) {
             return classified;
         }
@@ -51,7 +51,7 @@ final class TelegramCallClassifier {
         return new TelegramCallException(method, chatId, errorCode, description, retryAfter, error);
     }
 
-    static String chatIdOf(PartialBotApiMethod<?> method) {
+    public static String chatIdOf(PartialBotApiMethod<?> method) {
         try {
             Object chatId = method.getClass().getMethod("getChatId").invoke(method);
             return chatId == null ? null : String.valueOf(chatId);
