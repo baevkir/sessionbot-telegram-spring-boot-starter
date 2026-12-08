@@ -52,17 +52,23 @@ public class CommandsDispatcher {
     private final ApplicationContext applicationContext;
 
     public CommandsDispatcher(Object command, ApplicationContext applicationContext) {
-        this(command, botCommand(command), applicationContext);
+        this(command, applicationContext, true);
     }
 
-    private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext) {
+    /** Without {@code resolveBeans}, built only for the startup checks: the options providers are not looked up. */
+    public CommandsDispatcher(Object command, ApplicationContext applicationContext, boolean resolveBeans) {
+        this(command, botCommand(command), applicationContext, resolveBeans);
+    }
+
+    private CommandsDispatcher(Object command, BotCommand botCommand, ApplicationContext applicationContext,
+                               boolean resolveBeans) {
         this(command, botCommand.value(), botCommand.description(), botCommand.hidden(), botCommand.ephemeral(),
-            checked(botCommand.value(), MethodMatcher.create(command)), null, applicationContext);
+            checked(botCommand.value(), MethodMatcher.create(command)), null, applicationContext, resolveBeans);
     }
 
     private CommandsDispatcher(Object command, String commandId, String commandDescription, boolean hidden,
                                boolean ephemeral, MethodMatcher methodMatcher, ActionType action,
-                               ApplicationContext applicationContext) {
+                               ApplicationContext applicationContext, boolean resolveBeans) {
         this.command = command;
         this.commandId = commandId;
         this.commandDescription = commandDescription;
@@ -72,15 +78,16 @@ public class CommandsDispatcher {
         this.action = action;
         mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
-        this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper);
+        this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper,
+            resolveBeans);
         this.applicationContext = applicationContext;
     }
 
     /** A hidden command, keyed by the action, for one {@code @OnCallback} method; the action binds from the first answers. */
     public static CommandsDispatcher forAction(Object bean, Method method, ActionType action,
-                                               ApplicationContext applicationContext) {
+                                               ApplicationContext applicationContext, boolean resolveBeans) {
         return new CommandsDispatcher(bean, action.key(), "", true, false,
-            MethodMatcher.forAction(bean, method, action.componentCount()), action, applicationContext);
+            MethodMatcher.forAction(bean, method, action.componentCount()), action, applicationContext, resolveBeans);
     }
 
     public InvocationResult invoke(CommandContext context) {

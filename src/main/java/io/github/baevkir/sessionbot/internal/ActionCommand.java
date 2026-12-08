@@ -30,7 +30,14 @@ public class ActionCommand extends DispatcherBotCommand {
 
     /** {@code method} is the bean class's own method; it is invoked through {@code bean}, so its proxies apply. */
     public ActionCommand(Object bean, Method method, ActionType action, ApplicationContext applicationContext) {
-        super(bean, CommandsDispatcher.forAction(bean, method, action, applicationContext), applicationContext);
+        this(bean, method, action, applicationContext, true);
+    }
+
+    /** Without {@code resolveBeans}, only for the startup checks: guards and options providers are not looked up. */
+    public ActionCommand(Object bean, Method method, ActionType action, ApplicationContext applicationContext,
+                         boolean resolveBeans) {
+        super(bean, CommandsDispatcher.forAction(bean, method, action, applicationContext, resolveBeans),
+            applicationContext, resolveBeans);
         this.action = action;
         this.origin = action.type().getSimpleName() + " (handled by "
             + ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "." + method.getName() + ")";

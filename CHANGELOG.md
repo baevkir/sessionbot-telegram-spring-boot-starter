@@ -17,6 +17,10 @@
 
 ### Changed
 
+- A context without a token runs the startup checks of the commands and `@OnCallback` actions too (#107), so a test
+  context fails where the deploy would: templates, parameter options, `@OnCallback` declarations, command names and
+  action keys. Guards and options providers are not looked up offline, since a test context may lack their beans; a
+  missing one still fails only the start with a token. A context whose bot starts with a token also starts without.
 - `CommandMenuService`'s constructor takes a `Supplier<CommandsFactory>` (#101), so that a command may depend on the
   service. A subclass that passes `null`, as a test double does, is unchanged.
 

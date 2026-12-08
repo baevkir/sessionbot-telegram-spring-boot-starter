@@ -1,0 +1,215 @@
+package io.github.baevkir.sessionbot.autoconfigure;
+
+import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.annotation.BotCommand;
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.CommandMethod;
+import io.github.baevkir.sessionbot.annotation.OnCallback;
+import io.github.baevkir.sessionbot.annotation.Parameter;
+import io.github.baevkir.sessionbot.annotation.Rendering;
+import io.github.baevkir.sessionbot.annotation.RenderingOption;
+import io.github.baevkir.sessionbot.fixtures.BoardActions;
+import io.github.baevkir.sessionbot.guard.CommandGuard;
+import io.github.baevkir.sessionbot.guard.GuardContext;
+import io.github.baevkir.sessionbot.guard.Guarded;
+import io.github.baevkir.sessionbot.internal.CommandsFactory;
+import io.github.baevkir.sessionbot.internal.HelpCommand;
+import io.github.baevkir.sessionbot.render.OptionsProvider;
+import io.github.baevkir.sessionbot.render.ParameterOption;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.reactivestreams.Publisher;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class OfflineCommandChecksTest {
+
+    private final ApplicationContextRunner offline = new ApplicationContextRunner()
+        .withConfiguration(AutoConfigurations.of(SessionBotAutoConfiguration.class,
+            SessionBotOfflineAutoConfiguration.class));
+
+    @DisplayName("a sound bot starts offline, with no command registry of its own")
+    @Test
+    void aSoundBotStarts() {
+        offline.withBean(OrderCommand.class).withBean(BoardActions.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(CommandsFactory.class);
+            assertThat(context).doesNotHaveBean(HelpCommand.class);
+        });
+    }
+
+    @DisplayName("a @Parameter without its placeholder fails offline as online")
+    @Test
+    void aBadTemplateFails() {
+        offline.withBean(UnplacedCommand.class)
+            .run(context -> assertFails(context, "Command 'unplaced', method buy", "product"));
+    }
+
+    @DisplayName("two commands with one identifier fail offline")
+    @Test
+    void aDuplicateIdentifierFails() {
+        offline.withBean("firstOrder", OrderCommand.class).withBean("secondOrder", SecondOrderCommand.class)
+            .run(context -> assertFails(context, "Two commands share the identifier 'order'"));
+    }
+
+    @DisplayName("a command named help fails offline")
+    @Test
+    void aHelpCommandFails() {
+        offline.withBean(HelpClashCommand.class)
+            .run(context -> assertFails(context, "Command 'help' clashes with the built-in /help command"));
+    }
+
+    @DisplayName("a parameter with both options and a provider fails offline")
+    @Test
+    void bothOptionsAndAProviderFail() {
+        offline.withBean(BothSourcesCommand.class)
+            .run(context -> assertFails(context, "Command 'both'", "'choice'", "has both options and a"));
+    }
+
+    @DisplayName("a misdeclared @OnCallback method fails offline")
+    @Test
+    void aMisdeclaredHandlerFails() {
+        offline.withBean(ActionHandlersTest.NoAction.class)
+            .run(context -> assertFails(context, "exactly one", "NoAction.orphan"));
+    }
+
+    @DisplayName("an action key taken by a command fails offline")
+    @Test
+    void anActionKeyTakenByACommandFails() {
+        offline.withBean(BoardActions.class).withBean(ActionHandlersTest.SbCommand.class)
+            .run(context -> assertFails(context, "OpenBoard (handled by BoardActions.open)", "/sb"));
+    }
+
+    @DisplayName("a guard or an options provider with no bean is left to the online start")
+    @Test
+    void missingBeansAreLeftToTheOnlineStart() {
+        offline.withBean(GuardedCommand.class).withBean(ProvidedCommand.class).withBean(GuardedActions.class)
+            .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @DisplayName("a mocked command is checked as the class it mocks")
+    @Test
+    void aMockedCommandIsChecked() {
+        offline.withBean(OrderCommand.class, () -> Mockito.mock(OrderCommand.class))
+            .run(context -> assertThat(context).hasNotFailed());
+        offline.withBean(UnplacedCommand.class, () -> Mockito.mock(UnplacedCommand.class))
+            .run(context -> assertFails(context, "Command 'unplaced', method buy"));
+    }
+
+    /** The startup failure's messages, the wrapping ones and their causes, hold every fragment. */
+    private static void assertFails(AssertableApplicationContext context, String... fragments) {
+        assertThat(context).hasFailed();
+        var messages = new StringBuilder();
+        for (Throwable cause = context.getStartupFailure(); cause != null; cause = cause.getCause()) {
+            messages.append(cause.getMessage()).append('\n');
+        }
+        assertThat(messages.toString()).contains(fragments);
+    }
+
+    private static SendMessage reply(String text) {
+        return SendMessage.builder().chatId("42").text(text).build();
+    }
+
+    @BotCommand("order")
+    public static class OrderCommand {
+
+        @CommandMethod(arguments = "buy&{product}")
+        public SendMessage buy(@Parameter("product") String product) {
+            return reply(product);
+        }
+    }
+
+    @BotCommand("order")
+    public static class SecondOrderCommand {
+
+        @CommandMethod
+        public SendMessage run() {
+            return reply("second");
+        }
+    }
+
+    @BotCommand("help")
+    public static class HelpClashCommand {
+
+        @CommandMethod
+        public SendMessage run() {
+            return reply("help");
+        }
+    }
+
+    @BotCommand("unplaced")
+    public static class UnplacedCommand {
+
+        @CommandMethod(arguments = "buy")
+        public SendMessage buy(@Parameter("product") String product) {
+            return reply(product);
+        }
+    }
+
+    @BotCommand("both")
+    public static class BothSourcesCommand {
+
+        @CommandMethod(arguments = "pick&{choice}")
+        public SendMessage pick(@Parameter(value = "choice", rendering = @Rendering(options = {@RenderingOption("a")},
+            optionsProvider = AbsentOptions.class)) String choice) {
+            return reply(choice);
+        }
+    }
+
+    @Guarded(AbsentGuard.class)
+    @BotCommand("guarded")
+    public static class GuardedCommand {
+
+        @CommandMethod
+        public SendMessage run() {
+            return reply("guarded");
+        }
+    }
+
+    @BotCommand("provided")
+    public static class ProvidedCommand {
+
+        @CommandMethod(arguments = "pick&{choice}")
+        public SendMessage pick(
+            @Parameter(value = "choice", rendering = @Rendering(optionsProvider = AbsentOptions.class)) String choice) {
+            return reply(choice);
+        }
+    }
+
+    @CallbackAction("pk")
+    record PickAction(long id) {
+    }
+
+    @Guarded(AbsentGuard.class)
+    public static class GuardedActions {
+
+        @OnCallback
+        public SendMessage pick(PickAction action, @Parameter(value = "plan",
+            rendering = @Rendering(optionsProvider = AbsentOptions.class)) String plan) {
+            return reply(plan);
+        }
+    }
+
+    public static class AbsentGuard implements CommandGuard {
+
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(true);
+        }
+    }
+
+    public static class AbsentOptions implements OptionsProvider {
+
+        @Override
+        public Publisher<ParameterOption> options(CommandContext context) {
+            return Flux.empty();
+        }
+    }
+}
