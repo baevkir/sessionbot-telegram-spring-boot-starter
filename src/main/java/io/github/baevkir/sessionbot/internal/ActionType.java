@@ -113,14 +113,18 @@ public final class ActionType {
 
     /** The callback data of the action; fails naming the record when it is over Telegram's 64 bytes. */
     public String callbackData(Object action) {
-        var answers = encode(action).stream().map(WireFormat::encodeAnswer).collect(Collectors.joining(PARAMETER_SEPARATOR));
-        var data = COMMAND_START + key + (answers.isEmpty() ? "" : COMMAND_PARAMETERS_SEPARATOR + answers);
-        var bytes = data.getBytes(StandardCharsets.UTF_8).length;
+        var data = data(action);
+        var bytes = byteLength(data);
         if (bytes > MAX_CALLBACK_BYTES) {
             throw new IllegalArgumentException("The action " + type.getSimpleName() + " is " + bytes
                 + " bytes as callback data, over Telegram's " + MAX_CALLBACK_BYTES + "-byte limit: " + data);
         }
         return data;
+    }
+
+    /** Whether the action's callback data is within Telegram's 64 bytes. */
+    public boolean fits(Object action) {
+        return byteLength(data(action)) <= MAX_CALLBACK_BYTES;
     }
 
     /** Fails unless the key can travel as a hidden command; whether it is taken is checked when it is registered. */
@@ -131,6 +135,16 @@ public final class ActionType {
             throw new IllegalArgumentException("The @CallbackAction key '" + key + "' of " + type.getSimpleName()
                 + " is empty or holds whitespace or one of " + RESERVED_KEY_CHARACTERS);
         }
+    }
+
+    private String data(Object action) {
+        var answers = encode(action).stream().map(WireFormat::encodeAnswer)
+            .collect(Collectors.joining(PARAMETER_SEPARATOR));
+        return COMMAND_START + key + (answers.isEmpty() ? "" : COMMAND_PARAMETERS_SEPARATOR + answers);
+    }
+
+    private static int byteLength(String data) {
+        return data.getBytes(StandardCharsets.UTF_8).length;
     }
 
     private static Component component(Class<?> type, RecordComponent component) {

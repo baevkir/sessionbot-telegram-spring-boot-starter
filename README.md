@@ -266,12 +266,22 @@ its proxy, and the bot starts polling after they are registered.
 - **Components** are `String`, `boolean`, `int`, `long`, `BigDecimal`, `UUID`, `LocalDate`, their boxes
   and enums, written with fixed rules (ISO dates, enum `name()`, plain decimals), not through your
   `ObjectMapper`. A component that is not a primitive may be `null`.
-- **64 bytes.** Telegram caps callback data at 64 bytes and `build()` warns over it: keep keys and
-  components short.
+- **64 bytes.** Telegram caps callback data at 64 bytes; `Button.of` fails over it and `build()` warns, so
+  keep keys and components short. For a free-text component, such as a name or a note,
+  `CallbackActions.fit` builds the action with the longest start of the text that fits. It measures the
+  text as it travels, escapes and UTF-8 included, and cuts between characters, so a flag or an emoji
+  stays whole:
+
+  ```java
+  Button.of("Invite", CallbackActions.fit(name -> new InviteMember(userId, name), displayName))
+  ```
+
+  The handler gets the cut text, so look the whole one up by id where it matters. An action over 64
+  bytes even without the text fails.
 - **Startup checks.** A key that is empty, holds whitespace or one of `/ @ ? & # : %`, or equals `help`
   or another command's or action's key; a component of another type; two handlers for one record; a
   handler without exactly one action: each fails startup, naming the record and the method. Without a
-  token nothing is registered or checked.
+  token they are checked too, but nothing is registered.
 - **Stale buttons.** Buttons stay in chats after the record changes. A component appended at the end is
   `null` on older buttons, unless they also carry answers for the handler's `@Parameter`s: those would
   be read as the new component, so such buttons need a new key. A missing primitive component, a value that no longer decodes (a renamed enum

@@ -11,6 +11,9 @@
   rendered as `ScreenSender.send` renders it; `Button.close()` gives it a close button in the viewer's language.
   Both are default methods that fail with `UnsupportedOperationException`, so an app's own `ScreenSender` or
   `SelfDeletingMessages` still compiles.
+- `CallbackActions.fit(action, text)` fits free text into a `@CallbackAction` record (#113). It builds the action
+  with the longest start of the text whose callback data stays within 64 bytes, measured as `Button.of` encodes
+  it, and cuts between characters, so a flag or a joined emoji stays whole. It logs nothing while it searches.
 
 ## 0.7.0 — 2026-12-08
 
