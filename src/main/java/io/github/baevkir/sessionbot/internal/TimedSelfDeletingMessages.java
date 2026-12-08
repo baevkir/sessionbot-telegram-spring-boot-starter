@@ -4,9 +4,11 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.SelfDeletingMessages;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.screen.Screen;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -26,11 +28,14 @@ public class TimedSelfDeletingMessages implements SelfDeletingMessages {
     private final MessageSender messageSender;
     private final DeletionTimers timers;
     private final BotLabels labels;
+    private final ScreenRenderer renderer;
 
-    public TimedSelfDeletingMessages(MessageSender messageSender, DeletionTimers timers, BotLabels labels) {
+    public TimedSelfDeletingMessages(MessageSender messageSender, DeletionTimers timers, BotLabels labels,
+                                     ScreenRenderer renderer) {
         this.messageSender = messageSender;
         this.timers = timers;
         this.labels = labels;
+        this.renderer = renderer;
     }
 
     @Override
@@ -41,6 +46,13 @@ public class TimedSelfDeletingMessages implements SelfDeletingMessages {
             return messageSender.sendWithResult(method).flatMap(sent -> Mono.justOrEmpty(sent.message()));
         }
         return messageSender.send(method).doOnNext(message -> timers.schedule(MessageRef.of(message), ttl));
+    }
+
+    @Override
+    public Mono<Message> send(String chatId, Screen screen, User viewer, Duration ttl) {
+        requirePositive(ttl);
+        return Mono.defer(() -> send(MessageScreenSender.message(chatId, renderer.render(screen, viewer)).build(),
+            ttl));
     }
 
     @Override

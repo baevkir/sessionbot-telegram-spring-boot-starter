@@ -76,6 +76,10 @@ class SessionBotOfflineAutoConfigurationTest {
             var screens = context.getBean(ScreenSender.class);
             StepVerifier.create(screens.send("1", Screen.of(Text.of("x")).row(Button.of("Go", new OpenBoard(1))), null))
                 .verifyComplete();
+            StepVerifier.create(screens.edit("1", 7, Screen.of(Text.of("x")), null)).verifyComplete();
+            StepVerifier.create(context.getBean(SelfDeletingMessages.class)
+                    .send("1", Screen.of(Text.of("x")), null, Duration.ofSeconds(5)))
+                .verifyComplete();
         });
     }
 

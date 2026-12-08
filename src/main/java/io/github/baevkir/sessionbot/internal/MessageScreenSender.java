@@ -56,6 +56,11 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     @Override
+    public Mono<Void> edit(MessageRef card, Screen screen, User viewer) {
+        return Mono.defer(() -> edited(card, renderer.render(screen, viewer)));
+    }
+
+    @Override
     public Mono<MessageRef> showOnCard(CommandContext context, Screen screen) {
         return Mono.defer(() -> showOnCard(context, renderer.render(screen, context.getUser())));
     }
@@ -149,7 +154,7 @@ public class MessageScreenSender implements ScreenSender {
 
     /** Edits the card; when it is gone or cannot be edited, sends the screen only to the member who acts. */
     private Mono<Shown> shownPrivately(MessageRef card, CommandContext context, ScreenRenderer.Rendered rendered) {
-        return messageSender.edit(card.editText(rendered.html(), ParseMode.HTML, rendered.keyboard()))
+        return edited(card, rendered)
             .thenReturn(new Shown(card, null))
             .onErrorResume(MessageUnavailableException.class, gone -> {
                 log.debug("Card {} cannot be edited, sending the screen anew to its member only", card);
@@ -202,9 +207,13 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     private Mono<Shown> shown(MessageRef card, ScreenRenderer.Rendered rendered) {
-        return messageSender.edit(card.editText(rendered.html(), ParseMode.HTML, rendered.keyboard()))
+        return edited(card, rendered)
             .thenReturn(new Shown(card, null))
             .onErrorResume(MessageUnavailableException.class, gone -> sentInPlaceOf(card, rendered, gone));
+    }
+
+    private Mono<Void> edited(MessageRef card, ScreenRenderer.Rendered rendered) {
+        return messageSender.edit(card.editText(rendered.html(), ParseMode.HTML, rendered.keyboard()));
     }
 
     private Mono<Shown> sentInPlaceOf(MessageRef card, ScreenRenderer.Rendered rendered,
@@ -237,7 +246,7 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     /** Every new message a screen becomes; a silent one asks for no sound, any other leaves Telegram's default. */
-    private static SendMessage.SendMessageBuilder<?, ?> message(String chatId, ScreenRenderer.Rendered rendered) {
+    static SendMessage.SendMessageBuilder<?, ?> message(String chatId, ScreenRenderer.Rendered rendered) {
         return SendMessage.builder()
             .chatId(chatId)
             .text(rendered.html())

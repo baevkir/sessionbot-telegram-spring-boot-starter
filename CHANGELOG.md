@@ -2,6 +2,16 @@
 
 ## 0.8.0 — unreleased
 
+### Added
+
+- `ScreenSender.edit(ref, screen, viewer)` and `edit(chatId, messageId, screen, viewer)` only edit (#111): they
+  complete empty, an unchanged message too, and fail with the `MessageUnavailableException` of a message that is
+  gone or cannot be edited instead of sending a new one, as `show` does.
+- `SelfDeletingMessages.send(chatId, screen, viewer, ttl)` sends a screen that deletes itself after the TTL (#111),
+  rendered as `ScreenSender.send` renders it; `Button.close()` gives it a close button in the viewer's language.
+  Both are default methods that fail with `UnsupportedOperationException`, so an app's own `ScreenSender` or
+  `SelfDeletingMessages` still compiles.
+
 ## 0.7.0 — 2026-12-08
 
 ### Added

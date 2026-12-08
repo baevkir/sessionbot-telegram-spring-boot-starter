@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.fixtures;
 import io.github.baevkir.sessionbot.internal.ConversationState;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.i18n.ConfiguredLocaleProvider;
+import io.github.baevkir.sessionbot.i18n.LocaleProvider;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.mockito.Mockito;
@@ -399,10 +400,15 @@ public final class Fixtures {
 
     /** Real library bundles resolved in {@code locale}, the way a bot configured with that language sees them. */
     public static BotLabels labels(Locale locale) {
+        return labels(new ConfiguredLocaleProvider(locale));
+    }
+
+    /** The starter's labels in the locale {@code localeProvider} gives each user. */
+    public static BotLabels labels(LocaleProvider localeProvider) {
         var messages = new ResourceBundleMessageSource();
         messages.setBasenames("sessionbot-labels");
         messages.setDefaultEncoding("UTF-8");
         messages.setFallbackToSystemLocale(false);
-        return new BotLabels(messages, new ConfiguredLocaleProvider(locale));
+        return new BotLabels(messages, localeProvider);
     }
 }

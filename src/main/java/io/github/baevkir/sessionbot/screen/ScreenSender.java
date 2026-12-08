@@ -40,6 +40,21 @@ public interface ScreenSender {
     }
 
     /**
+     * Edits the message, of any kind, and completes empty, an unchanged one too. It never sends one in its place: a
+     * message that is gone or cannot be edited fails with a {@code MessageUnavailableException}. The default cannot
+     * edit.
+     */
+    default Mono<Void> edit(MessageRef card, Screen screen, User viewer) {
+        return Mono.error(new UnsupportedOperationException(
+            getClass().getSimpleName() + " cannot edit a screen; the starter's ScreenSender can"));
+    }
+
+    /** As {@link #edit(MessageRef, Screen, User)}, for a chat message. */
+    default Mono<Void> edit(String chatId, int messageId, Screen screen, User viewer) {
+        return edit(MessageRef.chat(chatId, messageId), screen, viewer);
+    }
+
+    /**
      * Sends the screen only to the member who acts in {@code context}, as {@code Response.sendEphemeral} does, and
      * emits the ref of the message sent; completes empty when Telegram refuses to send it privately.
      */

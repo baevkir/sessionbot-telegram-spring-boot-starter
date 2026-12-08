@@ -6,14 +6,19 @@ import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
@@ -51,6 +56,9 @@ class TimedSelfDeletingMessagesTest {
 
     private final Message sent = Fixtures.message(42, 500, "sent");
     private final InlineKeyboardButton buttonA = InlineKeyboardButton.builder().text("A").callbackData("a").build();
+    /** Renders in the viewer's language, and in Ukrainian, the bot's, for no viewer. */
+    private final ScreenRenderer renderer = new ScreenRenderer(Fixtures.labels(viewer -> viewer == null
+        ? Locale.forLanguageTag("uk") : Locale.forLanguageTag(viewer.getLanguageCode())), type -> true);
 
     private MessageSender sender;
     private VirtualTimeScheduler scheduler;
@@ -65,7 +73,7 @@ class TimedSelfDeletingMessagesTest {
         scheduler = VirtualTimeScheduler.create();
         timers = new DeletionTimers(sender, scheduler);
         selfDeletingMessages =
-            new TimedSelfDeletingMessages(sender, timers, Fixtures.labels(Locale.forLanguageTag("uk")));
+            new TimedSelfDeletingMessages(sender, timers, Fixtures.labels(Locale.forLanguageTag("uk")), renderer);
     }
 
     @DisplayName("send emits the message and deletes it after the TTL, not before")
@@ -108,6 +116,8 @@ class TimedSelfDeletingMessagesTest {
             assertThatThrownBy(() -> selfDeletingMessages.send(text(), ttl))
                 .isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> selfDeletingMessages.sendClosable(text(), ttl))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> selfDeletingMessages.send("42", Screen.of(Text.of("x")), null, ttl))
                 .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -204,12 +214,96 @@ class TimedSelfDeletingMessagesTest {
         verify(sender, never()).delete(any(MessageRef.class));
     }
 
+    @DisplayName("a screen is sent rendered and deletes itself after the TTL")
+    @Test
+    void aScreenIsSentRenderedAndDeletesItself() {
+        var screen = Screen.of(Text.of("Card")).row(Button.data("Go", "/go"));
+
+        StepVerifier.create(selfDeletingMessages.send("42", screen, null, TTL)).expectNext(sent).verifyComplete();
+
+        var send = sentMessage();
+        assertThat(send.getChatId()).isEqualTo("42");
+        assertThat(send.getText()).isEqualTo("Card");
+        assertThat(send.getParseMode()).isEqualTo(ParseMode.HTML);
+        assertThat(send.getDisableNotification()).isNull();
+        assertThat(keyboardSent().getKeyboard().getFirst().getFirst().getCallbackData()).isEqualTo("/go");
+        scheduler.advanceTimeBy(TTL);
+        verify(sender).delete("42", 500);
+    }
+
+    @DisplayName("a silent screen is sent without a sound")
+    @Test
+    void aSilentScreenIsSentWithoutASound() {
+        StepVerifier.create(selfDeletingMessages.send("42", Screen.of(Text.of("Card")).silent(), null, TTL))
+            .expectNext(sent)
+            .verifyComplete();
+
+        assertThat(sentMessage().getDisableNotification()).isTrue();
+    }
+
+    @DisplayName("a screen is rendered in its viewer's language, its close button too")
+    @Test
+    void aScreenIsRenderedInItsViewersLanguage() {
+        var viewer = User.builder().id(7L).firstName("Ann").isBot(false).languageCode("en").build();
+        var screen = Screen.of(Text.of("Card")).row(Button.close());
+
+        StepVerifier.create(selfDeletingMessages.send("42", screen, viewer, TTL)).expectNext(sent).verifyComplete();
+
+        assertThat(keyboardSent().getKeyboard().getFirst()).singleElement().satisfies(close -> {
+            assertThat(close.getText()).isEqualTo("Close");
+            assertThat(close.getCallbackData()).isEqualTo("sessionbot:close");
+        });
+    }
+
+    @DisplayName("a screen that does not render fails the Mono and sends nothing")
+    @Test
+    void aBadScreenFailsTheMono() {
+        StepVerifier.create(selfDeletingMessages.send("42", Screen.of(Text.of()), null, TTL))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+
+        verify(sender, never()).send(any());
+    }
+
+    @DisplayName("a screen's send is cold: nothing is sent until it is subscribed")
+    @Test
+    void aScreensSendIsCold() {
+        selfDeletingMessages.send("42", Screen.of(Text.of("Card")), null, TTL);
+
+        verify(sender, never()).send(any());
+    }
+
+    @DisplayName("a custom SelfDeletingMessages that does not send screens says so")
+    @Test
+    void aCustomSelfDeletingMessagesDoesNotSendScreens() {
+        SelfDeletingMessages custom = new SelfDeletingMessages() {
+            @Override
+            public Mono<Message> send(PartialBotApiMethod<Message> method, Duration ttl) {
+                return Mono.empty();
+            }
+
+            @Override
+            public Mono<Message> sendClosable(SendMessage message, Duration ttl) {
+                return Mono.empty();
+            }
+
+            @Override
+            public InlineKeyboardRow closeRow() {
+                return new InlineKeyboardRow();
+            }
+        };
+
+        StepVerifier.create(custom.send("42", Screen.of(Text.of("Card")), null, TTL))
+            .expectError(UnsupportedOperationException.class)
+            .verify();
+    }
+
     @DisplayName("a MessageSender with only the old methods still deletes a chat message")
     @Test
     void aSenderWithOnlyTheOldMethodsStillDeletesAChatMessage() {
         var oldSender = new OldSender(Fixtures.message(Fixtures.CHAT_ID, 5, "sent"));
         var oldTimers = new DeletionTimers(oldSender, scheduler);
-        var messages = new TimedSelfDeletingMessages(oldSender, oldTimers, Fixtures.labels(Locale.ENGLISH));
+        var messages = new TimedSelfDeletingMessages(oldSender, oldTimers, Fixtures.labels(Locale.ENGLISH), renderer);
 
         StepVerifier.create(messages.send(text(), TTL)).expectNextCount(1).verifyComplete();
         scheduler.advanceTimeBy(TTL);
@@ -222,6 +316,12 @@ class TimedSelfDeletingMessagesTest {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
+    private SendMessage sentMessage() {
+        var sends = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).send(sends.capture());
+        return sends.getValue();
+    }
+
     private InlineKeyboardMarkup keyboardSent() {
         ArgumentCaptor<PartialBotApiMethod> sends = ArgumentCaptor.forClass(PartialBotApiMethod.class);
         verify(sender, Mockito.atLeastOnce()).send(sends.capture());
