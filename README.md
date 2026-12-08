@@ -806,6 +806,12 @@ Commands are not dispatched. To check what a test sends, declare or mock your ow
 wins, as it does with a token. A `MessageExecutor` of your own sees only the calls your code makes on it
 directly, since the offline `MessageSender` does not go through it.
 
+The commands are still checked as the bot checks them at startup, so a test context fails on a mistake that
+would fail the deploy: a `@Parameter` without its placeholder in the template, two methods that tie, two
+commands with one name or one named `help`, a misdeclared `@OnCallback` method or a taken action key, and
+options declared both ways. Guards and options providers are not looked up, since a test context may lack
+beans the bot has: a guard or a provider with no bean still fails only the start with a token.
+
 Since these beans exist with or without a token, a missing `MessageExecutor` or `CommandMenuService` no
 longer means the bot is off. Annotate code that runs only with the bot with `@ConditionalOnSessionBot`, the
 condition the starter itself uses.

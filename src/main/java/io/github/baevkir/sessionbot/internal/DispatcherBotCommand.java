@@ -34,17 +34,22 @@ public class DispatcherBotCommand implements RegisteredCommand {
     private final List<CommandGuard> guards;
 
     public DispatcherBotCommand(Object handler, ApplicationContext applicationContext) {
-        this(handler, new CommandsDispatcher(handler, applicationContext), applicationContext);
+        this(handler, applicationContext, true);
+    }
+
+    /** Without {@code resolveBeans}, only for the startup checks: guards and options providers are not looked up. */
+    public DispatcherBotCommand(Object handler, ApplicationContext applicationContext, boolean resolveBeans) {
+        this(handler, new CommandsDispatcher(handler, applicationContext, resolveBeans), applicationContext,
+            resolveBeans);
     }
 
     /** Over a dispatcher built for the handler; {@code @Guarded} on the handler's class applies. */
     protected DispatcherBotCommand(Object handler, CommandsDispatcher commandsDispatcher,
-                                   ApplicationContext applicationContext) {
+                                   ApplicationContext applicationContext, boolean resolveBeans) {
         this.commandsDispatcher = commandsDispatcher;
         this.applicationContext = applicationContext;
-        this.guards = GuardResolver.guardTypes(AopUtils.getTargetClass(handler)).stream()
-            .map(this::resolveGuard)
-            .toList();
+        var guardTypes = GuardResolver.guardTypes(AopUtils.getTargetClass(handler));
+        this.guards = resolveBeans ? guardTypes.stream().map(this::resolveGuard).toList() : List.of();
     }
 
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState commandContext) {

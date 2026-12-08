@@ -27,10 +27,18 @@ public class ActionHandlers implements SmartInitializingSingleton {
 
     private final ApplicationContext applicationContext;
     private final CommandsFactory commandsFactory;
+    private final boolean resolveBeans;
 
     public ActionHandlers(ApplicationContext applicationContext, CommandsFactory commandsFactory) {
+        this(applicationContext, commandsFactory, true);
+    }
+
+    /** Without {@code resolveBeans}, for the startup checks only: guards and options providers are not looked up. */
+    public ActionHandlers(ApplicationContext applicationContext, CommandsFactory commandsFactory,
+                          boolean resolveBeans) {
         this.applicationContext = applicationContext;
         this.commandsFactory = commandsFactory;
+        this.resolveBeans = resolveBeans;
     }
 
     @Override
@@ -79,6 +87,6 @@ public class ActionHandlers implements SmartInitializingSingleton {
             throw new IllegalStateException(action.type().getSimpleName() + " is handled by two @OnCallback methods, "
                 + other + " and " + handler);
         }
-        return new ActionCommand(bean, method, action, applicationContext);
+        return new ActionCommand(bean, method, action, applicationContext, resolveBeans);
     }
 }

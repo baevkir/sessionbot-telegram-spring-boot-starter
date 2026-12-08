@@ -27,11 +27,17 @@ public final class ParameterOptions {
 
     public ParameterOptions(String commandId, Collection<MethodDescriptor> methods, ApplicationContext applicationContext,
                             ObjectMapper mapper) {
+        this(commandId, methods, applicationContext, mapper, true);
+    }
+
+    /** Without {@code resolveBeans} the providers are not looked up, so only what the code declares is checked. */
+    public ParameterOptions(String commandId, Collection<MethodDescriptor> methods,
+                            ApplicationContext applicationContext, ObjectMapper mapper, boolean resolveBeans) {
         this.mapper = mapper;
         for (MethodDescriptor method : methods) {
             for (ParameterDescriptor parameter : method.getParameters()) {
                 if (parameter.isAnnotated()) {
-                    check(commandId, method, parameter, applicationContext);
+                    check(commandId, method, parameter, applicationContext, resolveBeans);
                 }
             }
         }
@@ -69,7 +75,7 @@ public final class ParameterOptions {
     }
 
     private void check(String commandId, MethodDescriptor method, ParameterDescriptor parameter,
-                       ApplicationContext applicationContext) {
+                       ApplicationContext applicationContext, boolean resolveBeans) {
         var provider = parameter.getOptionsProvider();
         if (provider != null && !parameter.getOptions().isEmpty()) {
             throw misconfigured(commandId, method, parameter, "has both options and an options provider");
@@ -78,7 +84,7 @@ public final class ParameterOptions {
             && !parameter.getParameterType().isEnum()) {
             throw misconfigured(commandId, method, parameter, "accepts only options but has none");
         }
-        if (provider != null && !providers.containsKey(provider)) {
+        if (resolveBeans && provider != null && !providers.containsKey(provider)) {
             try {
                 providers.put(provider, applicationContext.getBean(provider));
             } catch (BeansException ex) {

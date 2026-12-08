@@ -8,6 +8,7 @@ import io.github.baevkir.sessionbot.OutboundMessageBus;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.i18n.ConfiguredLocaleProvider;
 import io.github.baevkir.sessionbot.i18n.LocaleProvider;
+import io.github.baevkir.sessionbot.internal.CommandChecks;
 import io.github.baevkir.sessionbot.internal.DeletionTimers;
 import io.github.baevkir.sessionbot.internal.MessageScreenSender;
 import io.github.baevkir.sessionbot.internal.OfflineCommandMenuService;
@@ -26,6 +27,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.NoneNestedConditions;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -109,6 +111,12 @@ public class SessionBotOfflineAutoConfiguration {
             @Qualifier("sessionbotLabelsMessageSource") MessageSource sessionbotLabelsMessageSource,
             LocaleProvider localeProvider) {
         return new BotLabels(sessionbotLabelsMessageSource, localeProvider);
+    }
+
+    /** The checks the bot runs on its commands at startup, but for the guards and options providers. */
+    @Bean
+    public CommandChecks sessionbotCommandChecks(ApplicationContext applicationContext, BotLabels botLabels) {
+        return new CommandChecks(applicationContext, botLabels);
     }
 
     /** Without a command registry there is no action to check a button against. */
