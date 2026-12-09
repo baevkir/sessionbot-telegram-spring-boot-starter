@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -105,17 +106,28 @@ class ResponseExecutorTest {
     }
 
     @Test
-    void anAlbumIsSentPublicOrPrivately() {
+    void anAlbumIsSentToThePrivateChat() {
         var album = Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b")));
         var messages = List.of(Fixtures.message(CHAT_ID, 11, ""), Fixtures.message(CHAT_ID, 12, ""));
         when(sender.sendMediaGroup(any())).thenReturn(Mono.just(messages));
 
         StepVerifier.create(executor.execute(Response.send(album), tap())).verifyComplete();
         StepVerifier.create(executor.execute(Response.sendEphemeral(album), tap())).verifyComplete();
+
+        verify(sender, times(2)).sendMediaGroup(argThat(group -> CHAT.equals(group.getChatId())));
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aPrivateConversationsAlbumIsDroppedWithAWarning(CapturedOutput output) {
+        var album = Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b")));
+
         StepVerifier.create(executor.execute(Response.send(album), tappedPrivately())).verifyComplete();
 
-        verify(sender, times(2)).sendMediaGroup(any());
+        verify(sender, never()).sendMediaGroup(any());
         verify(sender, never()).send(any());
+        assertThat(output).contains("WARN").contains("Telegram sends no album privately")
+            .contains(String.valueOf(Fixtures.GROUP_ID));
     }
 
     @Test

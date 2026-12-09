@@ -402,17 +402,20 @@ An album is several messages, so it is only sent, never shown on a card: `Respon
 `ScreenSender.send(chatId, album, viewer)`, which emits the first message, and
 `ScreenSender.sendAlbum(chatId, album, viewer)`, which emits them all, so you can keep their ids.
 `onCard`, `edit`, `show` and `onCardEphemeral` fail with `IllegalArgumentException` for one. Each item is
-a photo, video, document or audio screen with its own caption and no keyboard; photos mix with videos,
-documents and audio only with their own kind, and each `Media.bytes` upload needs its own name, since
-Telegram attaches files by name.
+a photo, video, document or audio screen with its own caption and no keyboard, and the album is silent
+when it or any item is. Photos mix with videos, documents and audio only with their own kind, and each
+`Media.bytes` upload needs its own name, since Telegram attaches files by name.
 
 ```java
-var charts = screens.sendAlbum(chatId, Screen.album(
-    Screen.photo(Media.bytes("weight.png", weight), t("digest.weight")),
-    Screen.photo(Media.bytes("steps.png", steps))), viewer);
-// later, one chart replaced in place, or only its caption
-screens.show(MessageRef.of(chartMessage), Screen.photo(Media.bytes("weight.png", newWeight)), viewer);
-screens.show(MessageRef.of(chartMessage), Screen.caption(t("digest.stale")), viewer);
+// the digest's charts, each message's ref kept
+return screens.sendAlbum(chatId, Screen.album(
+        Screen.photo(Media.bytes("weight.png", weight), t("digest.weight")),
+        Screen.photo(Media.bytes("steps.png", steps))), viewer)
+    .flatMap(charts -> digests.remember(chatId, charts.stream().map(MessageRef::of).toList()));
+
+// later, with a kept ref: one chart replaced in place, or only its caption changed
+return screens.show(weightChart, Screen.photo(Media.bytes("weight.png", newWeight)), viewer);
+return screens.show(weightChart, Screen.caption(t("digest.stale")), viewer);
 ```
 
 An item shown a file of another type (a document on a photo) is replaced by a message of its own. Telegram

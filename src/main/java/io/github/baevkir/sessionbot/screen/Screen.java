@@ -89,7 +89,7 @@ public final class Screen {
 
     /**
      * Photos and videos, documents, or audio files sent together, 2 to 10, each item a screen of its own with its
-     * caption and no keyboard. It is only sent; the album's own {@link #silent()} counts for every item.
+     * caption and no keyboard. It is only sent, without a sound when it or any item is {@link #silent()}.
      */
     public static Screen album(Screen... items) {
         return album(List.of(items));

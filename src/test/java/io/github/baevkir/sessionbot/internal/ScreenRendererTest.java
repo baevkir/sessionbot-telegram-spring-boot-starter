@@ -157,6 +157,15 @@ class ScreenRendererTest {
     }
 
     @Test
+    void anAlbumIsSilentWhenItOrAnyItemIs() {
+        var quiet = photo("a").silent();
+
+        assertThat(renderer.render(Screen.album(photo("a"), photo("b")), null).silent()).isFalse();
+        assertThat(renderer.render(Screen.album(photo("a"), quiet), null).silent()).isTrue();
+        assertThat(renderer.render(Screen.album(photo("a"), photo("b")).silent(), null).silent()).isTrue();
+    }
+
+    @Test
     void anAlbumOfOneOrElevenFails() {
         var eleven = IntStream.range(0, 11).mapToObj(index -> photo("file" + index)).toList();
 
@@ -183,7 +192,10 @@ class ScreenRendererTest {
             .hasMessageContaining("document");
         assertThatThrownBy(() -> renderer.render(Screen.album(audio, document), null))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("audio");
+            .hasMessageContaining("An album of audio cannot hold a document screen");
+        assertThatThrownBy(() -> renderer.render(Screen.album(document, audio), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("cannot hold an audio screen");
     }
 
     @Test
@@ -211,6 +223,8 @@ class ScreenRendererTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("photos, videos, documents or audio");
         }
+        assertThatThrownBy(() -> renderer.render(Screen.album(Screen.animation(media), photo("a")), null))
+            .hasMessageContaining("not an animation screen");
     }
 
     @Test

@@ -68,7 +68,8 @@ public class MessageScreenSender implements ScreenSender {
             var rendered = renderer.render(album, viewer);
             if (!rendered.isAlbum()) {
                 return Mono.error(new IllegalArgumentException(
-                    "A " + ScreenRenderer.kindOf(rendered.body()) + " screen is not an album: send it with send"));
+                    capitalized(ScreenRenderer.aKindOf(rendered.body())) + " screen is not an album"
+                        + (rendered.sendable() ? ": send it with send" : "")));
             }
             return album(chatId, rendered);
         });
@@ -293,10 +294,9 @@ public class MessageScreenSender implements ScreenSender {
     /** Edits the card into the screen, never sending; a screen no edit makes fails before any call. */
     private Mono<Void> edited(MessageRef card, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> messageSender.edit(ScreenMethods.edit(rendered.single(), card)
-            .orElseThrow(() -> new IllegalArgumentException("A " + ScreenRenderer.kindOf(rendered.body())
-                + " screen cannot be "
-                + "edited onto a message: show it, which replaces the message, or change only the keyboard with "
-                + "Screen.unchanged()"))));
+            .orElseThrow(() -> new IllegalArgumentException(capitalized(ScreenRenderer.aKindOf(rendered.body()))
+                + " screen cannot be edited onto a message: show it, which replaces the message, or change only the "
+                + "keyboard with Screen.unchanged()"))));
     }
 
     /**
@@ -307,7 +307,7 @@ public class MessageScreenSender implements ScreenSender {
                                  MessageUnavailableException mismatch) {
         if (card instanceof MessageRef.Inline inline) {
             return Mono.error(mismatch != null ? mismatch : new IllegalArgumentException("Inline message "
-                + inline.inlineMessageId() + " cannot show a " + ScreenRenderer.kindOf(rendered.body()) + " screen"));
+                + inline.inlineMessageId() + " cannot show " + ScreenRenderer.aKindOf(rendered.body()) + " screen"));
         }
         log.debug("Card {} cannot show the screen, replacing it", card);
         return sent(ScreenMethods.sendInPlaceOf(rendered, card)).flatMap(shown -> removed(card).thenReturn(shown));
@@ -358,6 +358,10 @@ public class MessageScreenSender implements ScreenSender {
     /** The album's messages, its media group built anew for each call, as an upload is read once. */
     private Mono<List<Message>> album(String chatId, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> messageSender.sendMediaGroup(ScreenMethods.sendAlbum(rendered, chatId)));
+    }
+
+    private static String capitalized(String phrase) {
+        return Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1);
     }
 
     private static Message first(List<Message> messages) {

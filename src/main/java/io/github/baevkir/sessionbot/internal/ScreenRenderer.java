@@ -54,7 +54,8 @@ public final class ScreenRenderer {
             .map(row -> new InlineKeyboardRow(row.stream().map(button -> button(button, viewer)).toList()))
             .toList();
         return new Rendered(screen.body(), html,
-            rows.isEmpty() ? null : InlineKeyboardMarkup.builder().keyboard(rows).build(), screen.isSilent(), items);
+            rows.isEmpty() ? null : InlineKeyboardMarkup.builder().keyboard(rows).build(),
+            screen.isSilent() || items.stream().anyMatch(Rendered::silent), items);
     }
 
     /** A body's kind as a person names it: "photo", "video note", "text", ... */
@@ -62,10 +63,16 @@ public final class ScreenRenderer {
         return switch (body) {
             case Body.TextBody ignored -> "text";
             case Body.MediaBody media -> media.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ');
-            case Body.CaptionBody ignored -> "caption";
+            case Body.CaptionBody ignored -> "caption-only";
             case Body.UnchangedBody ignored -> "keyboard-only";
             case Body.AlbumBody ignored -> "album";
         };
+    }
+
+    /** {@link #kindOf} with its article: "a photo", "an audio", ... */
+    static String aKindOf(Body body) {
+        var kind = kindOf(body);
+        return ("aeiou".indexOf(kind.charAt(0)) >= 0 ? "an " : "a ") + kind;
     }
 
     private String text(Text text, User viewer) {
@@ -107,8 +114,8 @@ public final class ScreenRenderer {
         var uploads = new HashSet<String>();
         for (var item : items) {
             if (!albumGroup(item).equals(group)) {
-                throw new IllegalArgumentException("An album of " + group + " cannot hold a "
-                    + kindOf(item.body()) + ": Telegram mixes only photos with videos");
+                throw new IllegalArgumentException("An album of " + group + " cannot hold "
+                    + aKindOf(item.body()) + " screen: Telegram mixes only photos with videos");
             }
             if (((Body.MediaBody) item.body()).media() instanceof Media.Bytes bytes && !uploads.add(bytes.name())) {
                 throw new IllegalArgumentException("Two album items upload a file named " + bytes.name()
@@ -126,7 +133,7 @@ public final class ScreenRenderer {
             case DOCUMENT -> "documents";
             case AUDIO -> "audio";
             case null, default -> throw new IllegalArgumentException(
-                "An album holds photos, videos, documents or audio, not a " + kindOf(item.body()) + " screen");
+                "An album holds photos, videos, documents or audio, not " + aKindOf(item.body()) + " screen");
         };
     }
 

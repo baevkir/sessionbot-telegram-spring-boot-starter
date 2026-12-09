@@ -638,9 +638,13 @@ class MessageScreenSenderTest {
 
     @Test
     void sendAlbumOfASingleScreenFails() {
-        StepVerifier.create(screens.sendAlbum(CHAT, photo, null))
+        StepVerifier.create(screens.sendAlbum(CHAT, Screen.audio(Media.id("a")), null))
             .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("not an album"))
+                .hasMessage("An audio screen is not an album: send it with send"))
+            .verify();
+        StepVerifier.create(screens.sendAlbum(CHAT, Screen.caption(Text.of("c")), null))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A caption-only screen is not an album"))
             .verify();
 
         verify(sender, never()).sendMediaGroup(any());
