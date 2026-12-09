@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Media;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,52 @@ class ScreenRendererTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("4097")
             .hasMessageContaining("4096");
+    }
+
+    @Test
+    void aCaptionOver1024VisibleCharactersFails() {
+        assertThatThrownBy(() -> renderer.render(Screen.photo(Media.id("f"), Text.of("x".repeat(1025))), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("1025")
+            .hasMessageContaining("1024");
+        assertThatThrownBy(() -> renderer.render(Screen.caption(Text.of("x".repeat(1025))), null))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aCaptionLimitCountsVisibleText() {
+        assertThat(renderer.render(Screen.photo(Media.id("f"), bold("x".repeat(1024))), null).html())
+            .hasSize(1024 + 7);
+    }
+
+    @Test
+    void aCaptionIsRenderedInTheViewersLanguage() {
+        var screen = Screen.photo(Media.id("f"), t("consumer.card", "A&B", 3));
+
+        var rendered = renderer(Locale.forLanguageTag("uk")).render(screen, null);
+
+        assertThat(rendered.html()).isEqualTo("<b>A&amp;B</b> · учасників: 3");
+    }
+
+    @Test
+    void aMediaScreenWithoutCaptionHasNoHtml() {
+        assertThat(renderer.render(Screen.sticker(Media.id("f")), null).html()).isNull();
+        assertThat(renderer.render(Screen.unchanged(), null).html()).isNull();
+    }
+
+    @Test
+    void theRenderedScreenKeepsItsBody() {
+        var screen = Screen.photo(Media.id("f"), Text.of("c"));
+
+        assertThat(renderer.render(screen, null).body()).isEqualTo(screen.body());
+    }
+
+    @Test
+    void onlyAScreenThatIsAMessageCanBeSent() {
+        assertThat(renderer.render(Screen.of(Text.of("x")), null).sendable()).isTrue();
+        assertThat(renderer.render(Screen.photo(Media.id("f")), null).sendable()).isTrue();
+        assertThat(renderer.render(Screen.caption(Text.of("c")), null).sendable()).isFalse();
+        assertThat(renderer.render(Screen.unchanged(), null).sendable()).isFalse();
     }
 
     @Test

@@ -15,6 +15,7 @@ import org.telegram.telegrambots.meta.api.methods.stickers.AddStickerToSet;
 import org.telegram.telegrambots.meta.api.methods.stickers.CreateNewStickerSet;
 import org.telegram.telegrambots.meta.api.methods.stickers.ReplaceStickerInSet;
 import org.telegram.telegrambots.meta.api.methods.stickers.UploadStickerFile;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.message.SendMessageResult;
@@ -71,6 +72,7 @@ public class TelegramClientMessageExecutor implements MessageExecutor {
             case SendMediaGroup sendMediaGroup -> (T) telegramClient.execute(sendMediaGroup);
             case SendPaidMedia sendPaidMedia -> (T) telegramClient.execute(sendPaidMedia);
             case EditMessageMedia editMessageMedia -> (T) telegramClient.execute(editMessageMedia);
+            case EditEphemeralMessageMedia editEphemeralMedia -> (T) telegramClient.execute(editEphemeralMedia);
             case SetChatPhoto setChatPhoto -> (T) telegramClient.execute(setChatPhoto);
             case SetMyProfilePhoto setMyProfilePhoto -> (T) telegramClient.execute(setMyProfilePhoto);
             case SetBusinessAccountProfilePhoto setProfilePhoto -> (T) telegramClient.execute(setProfilePhoto);

@@ -51,8 +51,7 @@ public class TimedSelfDeletingMessages implements SelfDeletingMessages {
     @Override
     public Mono<Message> send(String chatId, Screen screen, User viewer, Duration ttl) {
         requirePositive(ttl);
-        return Mono.defer(() -> send(MessageScreenSender.message(chatId, renderer.render(screen, viewer)).build(),
-            ttl));
+        return Mono.defer(() -> send(ScreenMethods.send(renderer.render(screen, viewer), chatId), ttl));
     }
 
     @Override

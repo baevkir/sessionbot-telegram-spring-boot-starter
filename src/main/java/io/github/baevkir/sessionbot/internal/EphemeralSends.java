@@ -98,6 +98,11 @@ final class EphemeralSends {
         }
     }
 
+    /** Makes {@code send} a standalone ephemeral message for {@code receiverUserId}. */
+    static void forReceiver(PartialBotApiMethod<?> send, long receiverUserId) {
+        fields(send).parameters().accept(EphemeralMessageParameters.builder().receiverUserId(receiverUserId).build());
+    }
+
     /** Makes {@code send} show in place of the tapped card, for the tapper only. */
     static void asReplacement(PartialBotApiMethod<?> send, UpdateWrapper tap) {
         fields(send).parameters().accept(EphemeralMessageParameters.builder()

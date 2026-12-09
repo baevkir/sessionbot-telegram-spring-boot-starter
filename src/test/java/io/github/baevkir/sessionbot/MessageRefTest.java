@@ -7,11 +7,16 @@ import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.business.DeleteBusinessMessages;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteEphemeralMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
 import org.telegram.telegrambots.meta.api.objects.message.InaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -134,6 +139,29 @@ class MessageRefTest {
         assertThat(ref.editKeyboard(null)).usingRecursiveComparison().isEqualTo(
             EditMessageReplyMarkup.builder().inlineMessageId("inl-1").build());
         assertThat(ref.delete()).isEmpty();
+    }
+
+    @DisplayName("each ref edits media and captions with its own methods, a business one through its connection")
+    @Test
+    void eachRefEditsMediaAndCaptions() {
+        var photo = new InputMediaPhoto("file");
+
+        assertThat(new MessageRef.Chat(CHAT, 5, "bc-1").editMedia(photo, keyboard)).usingRecursiveComparison()
+            .isEqualTo(EditMessageMedia.builder().chatId(CHAT).messageId(5).businessConnectionId("bc-1").media(photo)
+                .replyMarkup(keyboard).build());
+        assertThat(MessageRef.ephemeral(CHAT, 8L, 9).editMedia(photo, keyboard)).usingRecursiveComparison()
+            .isEqualTo(EditEphemeralMessageMedia.builder().chatId(CHAT).receiverUserId(8L).ephemeralMessageId(9)
+                .media(photo).replyMarkup(keyboard).build());
+        assertThat(MessageRef.inline("inl-1").editMedia(photo, null)).usingRecursiveComparison()
+            .isEqualTo(EditMessageMedia.builder().inlineMessageId("inl-1").media(photo).build());
+        assertThat(new MessageRef.Chat(CHAT, 5, "bc-1").editCaption("c", ParseMode.HTML, keyboard))
+            .usingRecursiveComparison().isEqualTo(EditMessageCaption.builder().chatId(CHAT).messageId(5)
+                .businessConnectionId("bc-1").caption("c").parseMode(ParseMode.HTML).replyMarkup(keyboard).build());
+        assertThat(MessageRef.ephemeral(CHAT, 8L, 9).editCaption("c", ParseMode.HTML, null))
+            .usingRecursiveComparison().isEqualTo(EditEphemeralMessageCaption.builder().chatId(CHAT)
+                .receiverUserId(8L).ephemeralMessageId(9).caption("c").parseMode(ParseMode.HTML).build());
+        assertThat(MessageRef.inline("inl-1").editCaption(null, null, keyboard)).usingRecursiveComparison()
+            .isEqualTo(EditMessageCaption.builder().inlineMessageId("inl-1").replyMarkup(keyboard).build());
     }
 
     @DisplayName("a ref needs what identifies its message")

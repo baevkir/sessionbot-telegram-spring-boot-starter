@@ -9,9 +9,8 @@ import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
-import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.User;
-import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
@@ -81,7 +80,7 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     public Mono<Message> send(String chatId, ScreenRenderer.Rendered rendered) {
-        return messageSender.send(message(chatId, rendered).build());
+        return messageSender.send(ScreenMethods.send(rendered, chatId));
     }
 
     public Mono<Message> show(String chatId, int messageId, ScreenRenderer.Rendered rendered) {
@@ -127,7 +126,7 @@ public class MessageScreenSender implements ScreenSender {
             if (card.get() instanceof MessageRef.Ephemeral) {
                 return shownPrivately(card.get(), context, rendered).map(Shown::ref);
             }
-            var replacement = message(context.getChatId(), rendered).build();
+            var replacement = ScreenMethods.send(rendered, context.getChatId());
             EphemeralSends.asReplacement(replacement, acting);
             return privately(replacement, context, true).map(Shown::ref);
         });
@@ -149,7 +148,7 @@ public class MessageScreenSender implements ScreenSender {
     private Mono<Shown> sentAnew(CommandContext context, ScreenRenderer.Rendered rendered) {
         return context.isEphemeral()
             ? sentPrivately(context, rendered)
-            : sent(message(context.getChatId(), rendered).build());
+            : sent(ScreenMethods.send(rendered, context.getChatId()));
     }
 
     /** Edits the card; when it is gone or cannot be edited, sends the screen only to the member who acts. */
@@ -165,7 +164,7 @@ public class MessageScreenSender implements ScreenSender {
     /** The screen sent only to the member who acts, or sent plainly in a private chat; empty when refused. */
     private Mono<Shown> sentPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            var send = message(context.getChatId(), rendered).build();
+            var send = ScreenMethods.send(rendered, context.getChatId());
             if (inPrivateChat(context)) {
                 return sent(send);
             }
@@ -177,7 +176,7 @@ public class MessageScreenSender implements ScreenSender {
      * Sends {@code send}; a reply Telegram refuses is retried standalone, and what it still refuses is not sent. A
      * call Telegram gave no answer to may have landed, so it is not sent again: it fails.
      */
-    private Mono<Shown> privately(SendMessage send, CommandContext context, boolean replies) {
+    private Mono<Shown> privately(PartialBotApiMethod<Message> send, CommandContext context, boolean replies) {
         var attempt = sent(send);
         if (replies) {
             attempt = attempt.onErrorResume(TelegramCallException.class, refused -> {
@@ -222,16 +221,12 @@ public class MessageScreenSender implements ScreenSender {
             case MessageRef.Chat chat -> {
                 log.debug("Message {} in chat {} cannot be edited, sending the screen anew", chat.messageId(),
                     chat.chatId());
-                yield sent(message(chat.chatId(), rendered).businessConnectionId(chat.businessConnectionId()).build());
+                yield sent(ScreenMethods.sendInPlaceOf(rendered, chat));
             }
             case MessageRef.Ephemeral ephemeral -> {
                 log.debug("Ephemeral message {} in chat {} cannot be edited, sending the screen anew to user {}",
                     ephemeral.ephemeralMessageId(), ephemeral.chatId(), ephemeral.receiverUserId());
-                yield sent(message(ephemeral.chatId(), rendered)
-                    .ephemeralMessageParameters(EphemeralMessageParameters.builder()
-                        .receiverUserId(ephemeral.receiverUserId())
-                        .build())
-                    .build());
+                yield sent(ScreenMethods.sendInPlaceOf(rendered, ephemeral));
             }
             case MessageRef.Inline inline -> {
                 log.debug("Inline message {} cannot be edited and has no chat to send the screen to",
@@ -241,18 +236,8 @@ public class MessageScreenSender implements ScreenSender {
         };
     }
 
-    private Mono<Shown> sent(SendMessage send) {
+    private Mono<Shown> sent(PartialBotApiMethod<Message> send) {
         return messageSender.send(send).map(message -> new Shown(MessageRef.of(message), message));
-    }
-
-    /** Every new message a screen becomes; a silent one asks for no sound, any other leaves Telegram's default. */
-    static SendMessage.SendMessageBuilder<?, ?> message(String chatId, ScreenRenderer.Rendered rendered) {
-        return SendMessage.builder()
-            .chatId(chatId)
-            .text(rendered.html())
-            .parseMode(ParseMode.HTML)
-            .replyMarkup(rendered.keyboard())
-            .disableNotification(rendered.silent() ? Boolean.TRUE : null);
     }
 
     /** Where a screen ended up; {@code sent} is the message sent in place of the card, {@code null} after an edit. */
