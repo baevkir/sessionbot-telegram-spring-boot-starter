@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.testing;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
@@ -113,6 +114,14 @@ class TelegramResponsesTest {
         doThrow(TelegramResponses.messageGone()).when(executor).executeOrThrow(any());
 
         StepVerifier.create(sender.edit(edit)).expectError(MessageUnavailableException.class).verify();
+    }
+
+    @DisplayName("the sender fails an edit answered kindMismatch with MessageKindMismatchException")
+    @Test
+    void theSenderFailsAnEditOfAMessageOfAnotherKind() throws Exception {
+        doThrow(TelegramResponses.kindMismatch()).when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.edit(edit)).expectError(MessageKindMismatchException.class).verify();
     }
 
     @DisplayName("the sender fails a send answered chatGone with ChatUnavailableException")

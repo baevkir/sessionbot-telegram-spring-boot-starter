@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.testing;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +37,19 @@ class TelegramFailuresTest {
         assertThat(failure.getErrorCode()).isEqualTo(400);
         assertThat(failure.getDescription()).isEqualTo("Bad Request: message to edit not found");
         assertThat(failure.getRetryAfter()).isNull();
+    }
+
+    @DisplayName("a message of another kind is a MessageKindMismatchException, a MessageUnavailableException")
+    @Test
+    void aMessageOfAnotherKind() {
+        MessageKindMismatchException failure = TelegramFailures.kindMismatch(edit);
+
+        assertThat(failure).isInstanceOf(MessageUnavailableException.class)
+            .hasCauseInstanceOf(TelegramApiRequestException.class);
+        assertThat(failure.getMethod()).isSameAs(edit);
+        assertThat(failure.getChatId()).isEqualTo("42");
+        assertThat(failure.getErrorCode()).isEqualTo(400);
+        assertThat(failure.getDescription()).isEqualTo("Bad Request: there is no text in the message to edit");
     }
 
     @DisplayName("a gone chat is a ChatUnavailableException: the user blocked the bot")

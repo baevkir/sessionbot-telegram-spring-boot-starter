@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.testing;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
@@ -23,6 +24,11 @@ public final class TelegramFailures {
     /** The message is gone, so sending a fresh one is safe. */
     public static MessageUnavailableException messageGone(PartialBotApiMethod<?> method) {
         return (MessageUnavailableException) failure(method, TelegramResponses.messageGone());
+    }
+
+    /** An edit of a message of another kind, which stays as it was, so sending a fresh one is safe. */
+    public static MessageKindMismatchException kindMismatch(PartialBotApiMethod<?> method) {
+        return (MessageKindMismatchException) failure(method, TelegramResponses.kindMismatch());
     }
 
     /** The user blocked the bot. */

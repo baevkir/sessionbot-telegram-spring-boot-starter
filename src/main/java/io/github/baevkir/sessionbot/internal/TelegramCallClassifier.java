@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -17,6 +18,10 @@ import java.util.Locale;
 public final class TelegramCallClassifier {
 
     private static final int FORBIDDEN = 403;
+    private static final List<String> KIND_MISMATCH = List.of(
+        "there is no text in the message to edit", "there is no caption in the message to edit",
+        "there is no live location in the message to edit", "message media can't be edited",
+        "can't change media type in the album");
     private static final List<String> MESSAGE_UNAVAILABLE = List.of(
         "message to edit not found", "message can't be edited", "message can't be deleted", "message_id_invalid");
     private static final String CHAT_NOT_FOUND = "chat not found";
@@ -42,6 +47,9 @@ public final class TelegramCallClassifier {
             }
         }
         String text = lowerCase(description);
+        if (KIND_MISMATCH.stream().anyMatch(text::contains)) {
+            return new MessageKindMismatchException(method, chatId, errorCode, description, retryAfter, error);
+        }
         if (MESSAGE_UNAVAILABLE.stream().anyMatch(text::contains)) {
             return new MessageUnavailableException(method, chatId, errorCode, description, retryAfter, error);
         }
