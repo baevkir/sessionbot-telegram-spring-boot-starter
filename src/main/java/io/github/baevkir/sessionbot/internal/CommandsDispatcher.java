@@ -211,6 +211,7 @@ public class CommandsDispatcher {
 
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
         TemplateChecks.check(commandId, methodMatcher.getMethods());
+        methodMatcher.getFallback().ifPresent(fallback -> TemplateChecks.checkFallback(commandId, fallback));
         return methodMatcher;
     }
 

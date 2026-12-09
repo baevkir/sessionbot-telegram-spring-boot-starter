@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.autoconfigure;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.Parameter;
@@ -71,6 +72,13 @@ class OfflineCommandChecksTest {
     void bothOptionsAndAProviderFail() {
         offline.withBean(BothSourcesCommand.class)
             .run(context -> assertFails(context, "Command 'both'", "'choice'", "has both options and a"));
+    }
+
+    @DisplayName("a @CommandFallback with a @Parameter fails offline")
+    @Test
+    void aFallbackWithAParameterFails() {
+        offline.withBean(AskingFallbackCommand.class)
+            .run(context -> assertFails(context, "Command 'asking', method stale", "note"));
     }
 
     @DisplayName("a misdeclared @OnCallback method fails offline")
@@ -150,6 +158,15 @@ class OfflineCommandChecksTest {
         @CommandMethod(arguments = "buy")
         public SendMessage buy(@Parameter("product") String product) {
             return reply(product);
+        }
+    }
+
+    @BotCommand("asking")
+    public static class AskingFallbackCommand {
+
+        @CommandFallback
+        public SendMessage stale(@Parameter("note") String note) {
+            return reply(note);
         }
     }
 

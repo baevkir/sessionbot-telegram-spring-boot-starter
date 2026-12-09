@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.CommandContext;
 import lombok.AccessLevel;
@@ -22,6 +23,8 @@ public class MethodMatcher {
     private static final String PLACEHOLDER_START = "{";
     private static final String PLACEHOLDER_FINISH = "}";
     private Map<String, MethodDescriptor> invokerMethods;
+    /** The {@code @CommandFallback} method; {@code null} when the command has none. */
+    private MethodDescriptor fallback;
 
     public static MethodMatcher create(Object command) {
         // Read metadata from the user class: an AOP proxy (CGLIB or JDK) does not carry the annotations.
@@ -30,34 +33,7 @@ public class MethodMatcher {
         var methods = Arrays.stream(commandType.getMethods())
             .filter(method -> method.isAnnotationPresent(CommandMethod.class))
             .peek(method -> log.debug("Find OperationMethod {} for class {}.", method, commandType))
-            .map(method -> {
-                var arguments = method.getAnnotation(CommandMethod.class).arguments();
-                var builder = MethodDescriptor.builder()
-                    .method(AopUtils.selectInvocableMethod(method, command.getClass()))
-                    .arguments(arguments);
-
-                if (StringUtils.hasText(arguments)) {
-                    var template = MessageDescriptor.parse(arguments).getAnswers();
-                    var placeholders = new HashMap<String, Integer>();
-                    for (int index = 0; index < template.size(); index++) {
-                        var value = template.get(index);
-                        if (isPlaceHolder(value)) {
-                            value = value.substring(PLACEHOLDER_START.length(), value.length() - PLACEHOLDER_FINISH.length());
-                            placeholders.put(value, index);
-                        }
-                    }
-                    builder.template(template).placeholderIndexes(placeholders);
-                } else {
-                    builder.template(Collections.emptyList()).placeholderIndexes(Collections.emptyMap());
-                }
-
-                var parameters = Arrays.stream(method.getParameters())
-                    .map(ParameterDescriptor::handleParameter)
-                    .map(ParameterDescriptor.ParameterDescriptorBuilder::build)
-                    .collect(Collectors.toList());
-
-                return builder.parameters(parameters).build();
-            })
+            .map(method -> describe(command, method, method.getAnnotation(CommandMethod.class).arguments()))
             .collect(Collectors.toMap(
                 MethodDescriptor::getArguments,
                 Function.identity(),
@@ -68,7 +44,7 @@ public class MethodMatcher {
                 },
                 LinkedHashMap::new));
 
-        return new MethodMatcher(methods);
+        return new MethodMatcher(methods, fallback(command, commandType));
     }
 
     /**
@@ -95,13 +71,19 @@ public class MethodMatcher {
             .build();
         var methods = new LinkedHashMap<String, MethodDescriptor>();
         methods.put(descriptor.getArguments(), descriptor);
-        return new MethodMatcher(methods);
+        return new MethodMatcher(methods, null);
     }
 
+    /** The {@code @CommandMethod}s, the fallback not among them. */
     public Collection<MethodDescriptor> getMethods() {
         return Collections.unmodifiableCollection(invokerMethods.values());
     }
 
+    public Optional<MethodDescriptor> getFallback() {
+        return Optional.ofNullable(fallback);
+    }
+
+    /** The method whose template matches the answers best, else the fallback. */
     public Optional<MethodDescriptor> getMatchingMethod(CommandContext commandContext) {
         var defaultMethod = invokerMethods.get("");
         var arguments = commandContext.getAnswers();
@@ -115,7 +97,57 @@ public class MethodMatcher {
             .map(methodDescriptor -> Tuples.of(getMatchingScore(methodDescriptor.getTemplate(), arguments), methodDescriptor))
             .filter(tuple -> tuple.getT1() != Integer.MIN_VALUE)
             .max(Comparator.comparingInt(Tuple2::getT1))
-            .map(Tuple2::getT2);
+            .map(Tuple2::getT2)
+            .or(this::getFallback);
+    }
+
+    private static MethodDescriptor describe(Object command, Method method, String arguments) {
+        var builder = MethodDescriptor.builder()
+            .method(AopUtils.selectInvocableMethod(method, command.getClass()))
+            .arguments(arguments);
+
+        if (StringUtils.hasText(arguments)) {
+            var template = MessageDescriptor.parse(arguments).getAnswers();
+            var placeholders = new HashMap<String, Integer>();
+            for (int index = 0; index < template.size(); index++) {
+                var value = template.get(index);
+                if (isPlaceHolder(value)) {
+                    value = value.substring(PLACEHOLDER_START.length(), value.length() - PLACEHOLDER_FINISH.length());
+                    placeholders.put(value, index);
+                }
+            }
+            builder.template(template).placeholderIndexes(placeholders);
+        } else {
+            builder.template(Collections.emptyList()).placeholderIndexes(Collections.emptyMap());
+        }
+
+        var parameters = Arrays.stream(method.getParameters())
+            .map(ParameterDescriptor::handleParameter)
+            .map(ParameterDescriptor.ParameterDescriptorBuilder::build)
+            .collect(Collectors.toList());
+
+        return builder.parameters(parameters).build();
+    }
+
+    /** The command's one {@code @CommandFallback} method, without a template; fails on two, or on a command method. */
+    private static MethodDescriptor fallback(Object command, Class<?> commandType) {
+        var fallbacks = Arrays.stream(commandType.getMethods())
+            .filter(method -> method.isAnnotationPresent(CommandFallback.class))
+            .toList();
+        if (fallbacks.size() > 1) {
+            throw new IllegalStateException(commandType.getSimpleName() + " has more than one @CommandFallback method: "
+                + fallbacks.stream().map(Method::getName).sorted().collect(Collectors.joining(", "))
+                + "; a command has at most one");
+        }
+        if (fallbacks.isEmpty()) {
+            return null;
+        }
+        var method = fallbacks.getFirst();
+        if (method.isAnnotationPresent(CommandMethod.class)) {
+            throw new IllegalStateException("The method " + commandType.getSimpleName() + "." + method.getName()
+                + " is both a @CommandMethod and the @CommandFallback; the fallback has no template");
+        }
+        return describe(command, method, "");
     }
 
     private int getMatchingScore(List<String> template, List<String> args) {

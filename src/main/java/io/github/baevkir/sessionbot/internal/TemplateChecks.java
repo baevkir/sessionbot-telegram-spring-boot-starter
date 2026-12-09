@@ -29,6 +29,18 @@ final class TemplateChecks {
         }
     }
 
+    /** Fails when the fallback has a {@code @Parameter}, which no template could bind. */
+    static void checkFallback(String commandId, MethodDescriptor fallback) {
+        fallback.getParameters().stream()
+            .filter(ParameterDescriptor::isAnnotated)
+            .map(ParameterDescriptor::getName)
+            .findFirst()
+            .ifPresent(name -> {
+                throw misconfigured(commandId, fallback, "the @CommandFallback takes no @Parameter, since it has no "
+                    + "template to bind one, but " + name + " is one");
+            });
+    }
+
     private static void checkParameters(String commandId, MethodDescriptor method) {
         var placeholders = method.getPlaceholderIndexes().keySet();
         method.getParameters().stream()
