@@ -10,50 +10,121 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /**
- * A message as a value: text and a keyboard, immutable, so a screen built from the same data is equal and can be
- * sent or edited in place alike. The row methods are {@link Keyboard}'s.
+ * A message as a value: its {@link Body} (text, a file, ...) and a keyboard, immutable, so a screen built from the
+ * same data is equal and can be sent or edited in place alike. The row methods are {@link Keyboard}'s.
  */
 @EqualsAndHashCode
 @ToString
 public final class Screen {
 
-    private final Text text;
+    private final Body body;
     private final Keyboard keyboard;
     private final boolean silent;
 
-    private Screen(Text text, Keyboard keyboard, boolean silent) {
-        this.text = Objects.requireNonNull(text, "text");
+    private Screen(Body body, Keyboard keyboard, boolean silent) {
+        this.body = Objects.requireNonNull(body, "body");
         this.keyboard = keyboard;
         this.silent = silent;
     }
 
     public static Screen of(Text text) {
-        return new Screen(text, Keyboard.of(), false);
+        return withBody(new Body.TextBody(text));
+    }
+
+    public static Screen photo(Media media) {
+        return media(MediaKind.PHOTO, media, Text.of());
+    }
+
+    public static Screen photo(Media media, Text caption) {
+        return media(MediaKind.PHOTO, media, caption);
+    }
+
+    public static Screen document(Media media) {
+        return media(MediaKind.DOCUMENT, media, Text.of());
+    }
+
+    public static Screen document(Media media, Text caption) {
+        return media(MediaKind.DOCUMENT, media, caption);
+    }
+
+    public static Screen video(Media media) {
+        return media(MediaKind.VIDEO, media, Text.of());
+    }
+
+    public static Screen video(Media media, Text caption) {
+        return media(MediaKind.VIDEO, media, caption);
+    }
+
+    public static Screen animation(Media media) {
+        return media(MediaKind.ANIMATION, media, Text.of());
+    }
+
+    public static Screen animation(Media media, Text caption) {
+        return media(MediaKind.ANIMATION, media, caption);
+    }
+
+    public static Screen audio(Media media) {
+        return media(MediaKind.AUDIO, media, Text.of());
+    }
+
+    public static Screen audio(Media media, Text caption) {
+        return media(MediaKind.AUDIO, media, caption);
+    }
+
+    public static Screen voice(Media media) {
+        return media(MediaKind.VOICE, media, Text.of());
+    }
+
+    public static Screen voice(Media media, Text caption) {
+        return media(MediaKind.VOICE, media, caption);
+    }
+
+    public static Screen videoNote(Media media) {
+        return media(MediaKind.VIDEO_NOTE, media, Text.of());
+    }
+
+    public static Screen sticker(Media media) {
+        return media(MediaKind.STICKER, media, Text.of());
+    }
+
+    /** A new caption, and keyboard, for the media a card shows, so the file is not sent again; it only edits. */
+    public static Screen caption(Text caption) {
+        return withBody(new Body.CaptionBody(caption));
+    }
+
+    /** The card's content kept, for a new keyboard only; it only edits. */
+    public static Screen unchanged() {
+        return withBody(new Body.UnchangedBody());
     }
 
     public Screen row(Button... buttons) {
-        return new Screen(text, keyboard.row(buttons), silent);
+        return new Screen(body, keyboard.row(buttons), silent);
     }
 
     public Screen grid(int perRow, List<Button> buttons) {
-        return new Screen(text, keyboard.grid(perRow, buttons), silent);
+        return new Screen(body, keyboard.grid(perRow, buttons), silent);
     }
 
     public <T> Screen grid(int perRow, Iterable<T> items, Function<? super T, Button> mapper) {
-        return new Screen(text, keyboard.grid(perRow, items, mapper), silent);
+        return new Screen(body, keyboard.grid(perRow, items, mapper), silent);
     }
 
     public Screen keyboard(Keyboard other) {
-        return new Screen(text, keyboard.keyboard(other), silent);
+        return new Screen(body, keyboard.keyboard(other), silent);
     }
 
     /** This screen sent without a sound, as Telegram's {@code disable_notification}; an edit never notifies anyway. */
     public Screen silent() {
-        return new Screen(text, keyboard, true);
+        return new Screen(body, keyboard, true);
     }
 
+    public Body body() {
+        return body;
+    }
+
+    /** The text of a text screen; empty for any other. */
     public Text text() {
-        return text;
+        return body instanceof Body.TextBody textBody ? textBody.text() : Text.of();
     }
 
     public Keyboard keyboard() {
@@ -72,5 +143,13 @@ public final class Screen {
     /** The first button with this label, as written before it is resolved. */
     public Optional<Button> button(String label) {
         return buttons().stream().filter(button -> button.label().equals(label)).findFirst();
+    }
+
+    private static Screen withBody(Body body) {
+        return new Screen(body, Keyboard.of(), false);
+    }
+
+    private static Screen media(MediaKind kind, Media media, Text caption) {
+        return withBody(new Body.MediaBody(kind, media, caption));
     }
 }
