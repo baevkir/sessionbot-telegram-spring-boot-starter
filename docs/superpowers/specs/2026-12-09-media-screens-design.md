@@ -177,8 +177,10 @@ card's kind.
 dropped (`editMessageReplyMarkup` with none, which the spike showed works on every kind of the bot's own
 messages, and which Telegram refuses for a message the bot did not send), then it is deleted. A refused drop
 leaves the card alone; a refused delete (a dice message) leaves it without its keyboard. So a wrong or stale
-message id given to `show(chatId, messageId, Screen.sticker(...))` never deletes a member's message. A failure
-while removing is logged and the new message is still emitted.
+message id given to `show(chatId, messageId, Screen.sticker(...))` never deletes a member's message. A channel is
+the exception, found in the final review: a bot admin allowed to edit other admins' posts can drop their keyboard,
+so a wrong id there can delete one; accepted, since ids never repeat in a chat and only an id the app got wrong
+reaches another admin's post. A failure while removing is logged and the new message is still emitted.
 
 `ScreenSender.edit` never replaces: on a card of another kind it fails with the `MessageKindMismatchException`
 Telegram's answer became. A screen that has no edit method at all (a sticker, a dice, ...) fails it with

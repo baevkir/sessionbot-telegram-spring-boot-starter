@@ -513,9 +513,9 @@ class MessageScreenSenderTest {
         sendsAnswer(send -> Mono.just(sent));
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
 
-        StepVerifier.create(screens.onCard(ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card")), screen))
-            .expectNext(sent)
-            .verifyComplete();
+        var context = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+
+        StepVerifier.create(screens.onCard(context, screen)).expectNext(sent).verifyComplete();
 
         verify(sender).delete(CHAT, 100);
     }
@@ -553,6 +553,25 @@ class MessageScreenSenderTest {
         StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
 
         assertThat(edits).singleElement().isInstanceOf(EditMessageReplyMarkup.class);
+    }
+
+    @Test
+    void anAppSendersFailedKeyboardDropStillEmitsTheNewMessage() {
+        editsAnswer(edit -> Mono.error(new IllegalStateException("The app's sender is down")));
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void anAppSendersFailedDeleteStillEmitsTheNewMessage() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.error(new IllegalStateException("Down")));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
     }
 
     @Test

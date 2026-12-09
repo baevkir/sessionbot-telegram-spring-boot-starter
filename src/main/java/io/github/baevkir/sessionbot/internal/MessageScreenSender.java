@@ -290,16 +290,18 @@ public class MessageScreenSender implements ScreenSender {
     private Mono<Void> removed(MessageRef card) {
         return messageSender.edit(card.editKeyboard(null))
             .then(Mono.defer(() -> MessageDeletes.delete(messageSender, card))
-                .onErrorResume(TelegramCallException.class, refused -> {
-                    log.debug("Replaced card {} was not deleted ({}); its keyboard is gone", card,
-                        refused.getDescription());
-                    return Mono.empty();
-                }))
-            .onErrorResume(TelegramCallException.class, refused -> {
-                log.debug("Replaced card {} is left as it is: its keyboard could not be dropped ({})", card,
-                    refused.getDescription());
-                return Mono.empty();
-            });
+                .onErrorResume(error -> notRemoved(card, "was not deleted; its keyboard is gone", error)))
+            .onErrorResume(error -> notRemoved(card, "is left as it is: its keyboard could not be dropped", error));
+    }
+
+    /** Telegram's refusal is logged by the default {@link MessageSender} already; anything else is a warning here. */
+    private static Mono<Void> notRemoved(MessageRef card, String outcome, Throwable error) {
+        if (error instanceof TelegramCallException refused) {
+            log.debug("Replaced card {} {} ({})", card, outcome, refused.getDescription());
+        } else {
+            log.warn("Replaced card {} {}", card, outcome, error);
+        }
+        return Mono.empty();
     }
 
     private static String kindOf(Body body) {

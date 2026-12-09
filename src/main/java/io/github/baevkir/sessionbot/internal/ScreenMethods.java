@@ -80,8 +80,9 @@ final class ScreenMethods {
         var keyboard = rendered.keyboard();
         var silent = rendered.silent() ? Boolean.TRUE : null;
         return switch (rendered.body()) {
-            case Body.TextBody ignored -> SendMessage.builder().chatId(chatId).businessConnectionId(businessConnectionId)
-                .text(html).parseMode(ParseMode.HTML).replyMarkup(keyboard).disableNotification(silent).build();
+            case Body.TextBody ignored -> SendMessage.builder().chatId(chatId)
+                .businessConnectionId(businessConnectionId).text(html).parseMode(ParseMode.HTML).replyMarkup(keyboard)
+                .disableNotification(silent).build();
             case Body.MediaBody media -> {
                 var file = inputFile(media.media());
                 var parseMode = parseMode(html);

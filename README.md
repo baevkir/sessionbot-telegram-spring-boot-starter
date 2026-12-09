@@ -366,15 +366,18 @@ card becomes a photo in place. When Telegram refuses because the card is of anot
 shown text), or no edit makes the screen (a sticker, a voice message, a video note), the card is
 replaced: the screen is sent as a new message, then the card is deleted, or loses its keyboard where
 Telegram keeps it. The keyboard goes first, which Telegram allows only on the bot's own messages, so a
-wrong message id never deletes someone else's message. A card Telegram says "can't be edited", as it
+wrong message id never deletes a member's message. A channel is the exception: a bot allowed to edit
+other admins' posts can drop their keyboard too, so a wrong id there can delete one. A card Telegram says "can't be edited", as it
 says of a sticker shown text, keeps its old message next to the new one.
 
 Two screens change a card without being a message of their own, so they only edit, and fail with the
-card's `MessageUnavailableException` when it is gone instead of sending anything:
+card's `MessageUnavailableException` when it is gone instead of sending anything. Like any screen, each
+holds the card's whole keyboard, so one without rows removes its buttons:
 
 ```java
-return Response.onCard(Screen.caption(t("digest.stale")));   // same chart, new caption, no upload
-return Response.onCard(Screen.unchanged().row(Button.of("Refresh", new Refresh())));   // keyboard only
+var refresh = Button.of("Refresh", new Refresh());
+return Response.onCard(Screen.caption(t("digest.stale")).row(refresh));   // same chart, new caption, no upload
+return Response.onCard(Screen.unchanged().row(refresh));   // keyboard only
 ```
 
 `ScreenSender` does the same from your own code, or when you need the message a screen ended up in:

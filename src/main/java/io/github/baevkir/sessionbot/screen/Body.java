@@ -4,7 +4,10 @@ import io.github.baevkir.sessionbot.text.Text;
 
 import java.util.Objects;
 
-/** What a {@link Screen} shows besides its keyboard; the library picks the Telegram method from it. */
+/**
+ * What a {@link Screen} shows besides its keyboard; the library picks the Telegram method from it. Later versions
+ * may add kinds and components, so a switch over it needs a {@code default} branch.
+ */
 public sealed interface Body permits Body.TextBody, Body.MediaBody, Body.CaptionBody, Body.UnchangedBody {
 
     record TextBody(Text text) implements Body {

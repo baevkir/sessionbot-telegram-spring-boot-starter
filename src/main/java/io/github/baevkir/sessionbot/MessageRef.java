@@ -232,7 +232,8 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
 
         @Override
         public PartialBotApiMethod<? extends Serializable> editMedia(InputMedia media, InlineKeyboardMarkup keyboard) {
-            return EditMessageMedia.builder().inlineMessageId(inlineMessageId).media(media).replyMarkup(keyboard).build();
+            return EditMessageMedia.builder().inlineMessageId(inlineMessageId).media(media).replyMarkup(keyboard)
+                .build();
         }
 
         @Override

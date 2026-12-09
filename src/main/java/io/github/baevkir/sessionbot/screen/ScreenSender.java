@@ -17,19 +17,24 @@ public interface ScreenSender {
     /**
      * Edits the card the context was opened from, else sends a new message, as {@code Response.onCard} does;
      * emits the card as the context holds it (its id is right, its text and keyboard are the earlier ones), or
-     * the message sent in its place.
+     * the message sent in its place. A card of another kind, such as a photo for a text screen, is deleted once
+     * the new message is sent.
      */
     Mono<Message> onCard(CommandContext context, Screen screen);
 
     Mono<Message> send(String chatId, Screen screen, User viewer);
 
-    /** Edits the message, completing empty; when it is gone or cannot be edited, sends a new one and emits it. */
+    /**
+     * Edits the message, completing empty; when it is gone or cannot be edited, sends a new one and emits it, and
+     * when it is of another kind, deletes it after that.
+     */
     Mono<Message> show(String chatId, int messageId, Screen screen, User viewer);
 
     /**
      * Edits the message, of any kind, and emits its ref; when it is gone or cannot be edited, sends a new one where
-     * it was (an ephemeral one to its receiver only) and emits that one's ref. An inline-mode message has nowhere to
-     * send to, so it fails. The default handles only a chat message without a business connection.
+     * it was (an ephemeral one to its receiver only) and emits that one's ref. A message of another kind, such as a
+     * photo for a text screen, is deleted once the new one is sent. An inline-mode message has nowhere to send to,
+     * so it fails. The default handles only a chat message without a business connection.
      */
     default Mono<MessageRef> show(MessageRef card, Screen screen, User viewer) {
         if (card instanceof MessageRef.Chat chat && chat.businessConnectionId() == null) {
