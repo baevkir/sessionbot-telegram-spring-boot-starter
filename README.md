@@ -131,6 +131,21 @@ command that match the same answers equally (`{a}&{b}` and `{c}&{d}`, or `x&{a}`
 `x&y`), fails startup, naming the command and the method. A placeholder with no `@Parameter` is a slot the method
 reads from `getAnswers()` itself.
 
+When no template matches the answers, the bot asks for them again: "Options … are not supported for command …".
+A `@CommandFallback` method takes those calls instead, such as a tap on a button that was in a chat before its
+command's templates changed:
+
+```java
+@CommandFallback                               // e.g. an old /admin?member&5 button
+public Mono<Screen> stale(User from, CommandContext context) {
+    return roster(from);                       // context.getAnswers() holds what was sent
+}
+```
+
+It takes what a `@CommandMethod` takes, except `@Parameter`s, since it has no template to bind them. It runs as
+the command's other methods do, after the guards, and the conversation ends with it. A command has at most one.
+Two of them, a method that is also a `@CommandMethod`, or a `@Parameter` on it fails startup.
+
 Inline-keyboard buttons carry their target command as a wire-format string built with
 `CommandBuilder`:
 
