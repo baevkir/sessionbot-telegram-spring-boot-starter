@@ -23,6 +23,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCa
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.media.InputMedia;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaAnimation;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaAudio;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaDocument;
@@ -96,6 +97,36 @@ class ScreenMethodsTest {
         assertThat(first.getPhoto().getNewMediaStream().readAllBytes()).containsExactly(1, 2, 3);
         assertThat(second.getPhoto().getNewMediaStream().readAllBytes()).containsExactly(1, 2, 3);
         assertThat(second.getPhoto().getMediaName()).isEqualTo("chart.png");
+    }
+
+    @Test
+    void anAlbumIsOneSendMediaGroupWithEachItemsCaption() throws IOException {
+        var rendered = render(Screen.album(Screen.photo(Media.bytes("a.png", new byte[] {1}), bold("first")),
+            Screen.video(Media.id("clip")), Screen.photo(Media.url("https://e.com/c.png"))).silent());
+
+        var group = ScreenMethods.sendAlbum(rendered, "42");
+        var again = ScreenMethods.sendAlbum(rendered, "42");
+
+        assertThat(group.getChatId()).isEqualTo("42");
+        assertThat(group.getDisableNotification()).isTrue();
+        assertThat(group.getMedias()).<Class<?>>map(Object::getClass)
+            .containsExactly(InputMediaPhoto.class, InputMediaVideo.class, InputMediaPhoto.class);
+        assertThat(group.getMedias()).extracting(InputMedia::getCaption).containsExactly("<b>first</b>", null, null);
+        assertThat(group.getMedias()).extracting(InputMedia::getParseMode).containsExactly(ParseMode.HTML, null, null);
+        assertThat(group.getMedias()).extracting(InputMedia::getMedia)
+            .containsExactly("attach://a.png", "clip", "https://e.com/c.png");
+        assertThat(group.getMedias().getFirst().getNewMediaStream().readAllBytes()).containsExactly(1);
+        assertThat(again.getMedias().getFirst().getNewMediaStream().readAllBytes()).containsExactly(1);
+        assertThat(ScreenMethods.sendAlbum(render(Screen.album(Screen.document(Media.id("a")),
+            Screen.document(Media.id("b")))), "42").getDisableNotification()).isNull();
+    }
+
+    @Test
+    void anAlbumIsNoSingleMessageOrEdit() {
+        var album = render(Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b"))));
+
+        assertThatThrownBy(() -> ScreenMethods.send(album, "42")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ScreenMethods.edit(album, chatCard)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

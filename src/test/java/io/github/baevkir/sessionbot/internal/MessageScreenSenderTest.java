@@ -63,6 +63,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -83,6 +84,7 @@ class MessageScreenSenderTest {
     private final List<PartialBotApiMethod<?>> edits = new ArrayList<>();
     private final Screen photo = Screen.photo(Media.id("chart"), Text.of("Chart")).row(Button.data("Go", "/go"));
     private final Screen sticker = Screen.sticker(Media.id("sticker")).row(Button.data("Go", "/go"));
+    private final Screen album = Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b")));
     private final MessageRef card = MessageRef.chat(CHAT, 5);
     private MessageSender sender;
     private MessageScreenSender screens;
@@ -624,6 +626,84 @@ class MessageScreenSenderTest {
     }
 
     @Test
+    void sendAlbumEmitsEveryMessage() {
+        var messages = List.of(Fixtures.message(CHAT_ID, 11, ""), Fixtures.message(CHAT_ID, 12, ""));
+        when(sender.sendMediaGroup(any())).thenReturn(Mono.just(messages));
+
+        StepVerifier.create(screens.sendAlbum(CHAT, album, null)).expectNext(messages).verifyComplete();
+
+        verify(sender).sendMediaGroup(
+            argThat(group -> group.getChatId().equals(CHAT) && group.getMedias().size() == 2));
+    }
+
+    @Test
+    void sendAlbumOfASingleScreenFails() {
+        StepVerifier.create(screens.sendAlbum(CHAT, Screen.audio(Media.id("a")), null))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("An audio screen is not an album: send it with send"))
+            .verify();
+        StepVerifier.create(screens.sendAlbum(CHAT, Screen.caption(Text.of("c")), null))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A caption-only screen is not an album"))
+            .verify();
+
+        verify(sender, never()).sendMediaGroup(any());
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void sendOfAnAlbumEmitsTheFirstMessage() {
+        var messages = List.of(Fixtures.message(CHAT_ID, 11, ""), Fixtures.message(CHAT_ID, 12, ""));
+        when(sender.sendMediaGroup(any())).thenReturn(Mono.just(messages));
+
+        StepVerifier.create(screens.send(CHAT, album, null)).expectNext(messages.getFirst()).verifyComplete();
+
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void anAlbumOnACardFails() {
+        var tapped = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+        var typed = ConversationState.forCommand(Fixtures.commandWrapper("/x"));
+        List<Mono<?>> calls = List.of(screens.onCard(tapped, album), screens.onCard(typed, album),
+            screens.show(CHAT, 5, album, null), screens.show(card, album, null), screens.edit(card, album, null),
+            screens.showOnCard(tapped, album), screens.showOnCardEphemeral(tappedInPrivate(), render(album)),
+            screens.show(askedInPrivate(), card, render(album)));
+
+        for (var call : calls) {
+            StepVerifier.create(call)
+                .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("album"))
+                .verify();
+        }
+
+        verify(sender, never()).send(any());
+        verify(sender, never()).edit(any());
+        verify(sender, never()).sendMediaGroup(any());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aPrivateAlbumInAGroupIsDroppedWithAWarning(CapturedOutput output) {
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), album)).verifyComplete();
+        StepVerifier.create(screens.sendEphemeral(tappedInPrivate(), render(album))).verifyComplete();
+
+        verify(sender, never()).sendMediaGroup(any());
+        verify(sender, never()).send(any());
+        assertThat(output).contains("WARN").contains("Telegram sends no album privately");
+    }
+
+    @Test
+    void aPrivateAlbumInAPrivateChatIsSent() {
+        var messages = List.of(Fixtures.message(CHAT_ID, 11, ""), Fixtures.message(CHAT_ID, 12, ""));
+        when(sender.sendMediaGroup(any())).thenReturn(Mono.just(messages));
+
+        StepVerifier.create(screens.sendEphemeral(ConversationState.forCommand(Fixtures.commandWrapper("/x")), album))
+            .expectNext(MessageRef.chat(CHAT, 11))
+            .verifyComplete();
+    }
+
+    @Test
     void editOfAStickerScreenFailsBeforeAnyCall() {
         StepVerifier.create(screens.edit(card, sticker, null))
             .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
@@ -844,6 +924,10 @@ class MessageScreenSenderTest {
         editsAnswer(edit -> edit instanceof EditMessageReplyMarkup || edit instanceof EditEphemeralMessageReplyMarkup
             ? Mono.empty()
             : Mono.error(TelegramFailures.kindMismatch(edit)));
+    }
+
+    private ScreenRenderer.Rendered render(Screen shown) {
+        return renderer.render(shown, null);
     }
 
     /** "public", or "to" the receiver, "via" the tap, "replacing" the tapped card, "replying" to an ephemeral id. */
