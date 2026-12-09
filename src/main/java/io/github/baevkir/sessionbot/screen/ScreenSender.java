@@ -6,6 +6,8 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
+import java.util.List;
+
 /**
  * Shows a screen from app code, when the caller needs the message it ended up in or is outside a command. Each
  * {@code Mono} is cold. It fails with a {@code TelegramCallException} left after the fallbacks, or with an
@@ -22,6 +24,7 @@ public interface ScreenSender {
      */
     Mono<Message> onCard(CommandContext context, Screen screen);
 
+    /** Sends the screen as a new message and emits it; an album emits its first message. */
     Mono<Message> send(String chatId, Screen screen, User viewer);
 
     /**
@@ -66,6 +69,15 @@ public interface ScreenSender {
     default Mono<MessageRef> sendEphemeral(CommandContext context, Screen screen) {
         return Mono.error(new UnsupportedOperationException(
             getClass().getSimpleName() + " cannot send a private screen; the starter's ScreenSender can"));
+    }
+
+    /**
+     * Sends an album and emits its messages, one per item, so each can be shown a screen of its own later. The
+     * default cannot.
+     */
+    default Mono<List<Message>> sendAlbum(String chatId, Screen album, User viewer) {
+        return Mono.error(new UnsupportedOperationException(
+            getClass().getSimpleName() + " cannot send an album; the starter's ScreenSender can"));
     }
 
     /** As {@link #onCard}, for a card of any kind, emitting the ref of the message the screen ended up in. */

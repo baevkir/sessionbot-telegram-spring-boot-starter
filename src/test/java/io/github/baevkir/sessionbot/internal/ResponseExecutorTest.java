@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -86,6 +87,35 @@ class ResponseExecutorTest {
             .verify();
 
         verifyNoInteractions(sender);
+    }
+
+    @Test
+    void anAlbumOnACardFailsTheResponseBeforeAnyStep() {
+        var album = Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b")));
+        var responses = List.of(Response.send(screen).then(Response.onCard(album)), Response.onCardEphemeral(album),
+            Response.edit(5, album), Response.edit(MessageRef.chat(CHAT, 5), album));
+
+        for (var response : responses) {
+            StepVerifier.create(executor.execute(response.toast("x"), tap()))
+                .expectError(IllegalArgumentException.class)
+                .verify();
+        }
+
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void anAlbumIsSentPublicOrPrivately() {
+        var album = Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b")));
+        var messages = List.of(Fixtures.message(CHAT_ID, 11, ""), Fixtures.message(CHAT_ID, 12, ""));
+        when(sender.sendMediaGroup(any())).thenReturn(Mono.just(messages));
+
+        StepVerifier.create(executor.execute(Response.send(album), tap())).verifyComplete();
+        StepVerifier.create(executor.execute(Response.sendEphemeral(album), tap())).verifyComplete();
+        StepVerifier.create(executor.execute(Response.send(album), tappedPrivately())).verifyComplete();
+
+        verify(sender, times(2)).sendMediaGroup(any());
+        verify(sender, never()).send(any());
     }
 
     @Test

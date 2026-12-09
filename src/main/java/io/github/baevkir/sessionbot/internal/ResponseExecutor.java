@@ -69,7 +69,7 @@ public class ResponseExecutor {
         var chatId = context.getChatId();
         return switch (step) {
             case Response.OnCard onCard -> {
-                var rendered = renderer.render(onCard.screen(), viewer);
+                var rendered = renderer.render(onCard.screen(), viewer).single();
                 yield () -> screens.showOnCard(context, rendered);
             }
             case Response.Send send -> {
@@ -83,15 +83,15 @@ public class ResponseExecutor {
                 yield () -> screens.sendEphemeral(context, rendered);
             }
             case Response.OnCardEphemeral onCard -> {
-                var rendered = renderer.render(onCard.screen(), viewer);
+                var rendered = renderer.render(onCard.screen(), viewer).single();
                 yield () -> screens.showOnCardEphemeral(context, rendered);
             }
             case Response.Edit edit -> {
-                var rendered = renderer.render(edit.screen(), viewer);
+                var rendered = renderer.render(edit.screen(), viewer).single();
                 yield () -> screens.show(context, MessageRef.chat(chatId, edit.messageId()), rendered);
             }
             case Response.Show show -> {
-                var rendered = renderer.render(show.screen(), viewer);
+                var rendered = renderer.render(show.screen(), viewer).single();
                 yield () -> screens.show(context, show.card(), rendered);
             }
             case Response.DeleteCard ignored -> () -> deleteCard(context);

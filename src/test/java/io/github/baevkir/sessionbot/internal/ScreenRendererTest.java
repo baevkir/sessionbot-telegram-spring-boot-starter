@@ -11,7 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 
 import static io.github.baevkir.sessionbot.text.Text.bold;
 import static io.github.baevkir.sessionbot.text.Text.t;
@@ -136,6 +138,105 @@ class ScreenRendererTest {
         var rendered = renderer.render(Screen.of(Text.of("x")).row(Button.raw(raw)), null);
 
         assertThat(rendered.keyboard().getKeyboard().getFirst().getFirst()).isSameAs(raw);
+    }
+
+    @Test
+    void anAlbumRendersEachItemsCaption() {
+        var album = Screen.album(Screen.photo(Media.id("a"), t("consumer.card", "A&B", 3)), Screen.video(Media.id("b")))
+            .silent();
+
+        var rendered = renderer(Locale.forLanguageTag("uk")).render(album, null);
+
+        assertThat(rendered.items()).extracting(ScreenRenderer.Rendered::html)
+            .containsExactly("<b>A&amp;B</b> · учасників: 3", null);
+        assertThat(rendered.html()).isNull();
+        assertThat(rendered.keyboard()).isNull();
+        assertThat(rendered.silent()).isTrue();
+        assertThat(rendered.sendable()).isTrue();
+        assertThat(renderer.render(photo("a"), null).items()).isEmpty();
+    }
+
+    @Test
+    void anAlbumOfOneOrElevenFails() {
+        var eleven = IntStream.range(0, 11).mapToObj(index -> photo("file" + index)).toList();
+
+        assertThat(renderer.render(Screen.album(eleven.subList(0, 2)), null).items()).hasSize(2);
+        assertThat(renderer.render(Screen.album(eleven.subList(0, 10)), null).items()).hasSize(10);
+        assertThatThrownBy(() -> renderer.render(Screen.album(photo("a")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("2 to 10");
+        assertThatThrownBy(() -> renderer.render(Screen.album(eleven), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("2 to 10");
+    }
+
+    @Test
+    void anAlbumMixesOnlyWhatTelegramAllows() {
+        var document = Screen.document(Media.id("d"));
+        var audio = Screen.audio(Media.id("m"));
+
+        assertThat(renderer.render(Screen.album(photo("a"), Screen.video(Media.id("v"))), null).items()).hasSize(2);
+        assertThat(renderer.render(Screen.album(document, document), null).items()).hasSize(2);
+        assertThat(renderer.render(Screen.album(audio, audio), null).items()).hasSize(2);
+        assertThatThrownBy(() -> renderer.render(Screen.album(document, photo("a")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("document");
+        assertThatThrownBy(() -> renderer.render(Screen.album(audio, document), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("audio");
+    }
+
+    @Test
+    void anAlbumOrItsItemWithAKeyboardFails() {
+        var button = Button.data("Go", "/go");
+
+        assertThatThrownBy(() -> renderer.render(Screen.album(photo("a"), photo("b")).row(button), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("keyboard");
+        assertThatThrownBy(() -> renderer.render(Screen.album(photo("a"), photo("b").row(button)), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("keyboard");
+    }
+
+    @Test
+    void anAlbumOfStickersFails() {
+        var media = Media.id("x");
+        var notItems = List.of(Screen.sticker(media), Screen.animation(media), Screen.voice(media),
+            Screen.videoNote(media), Screen.of(Text.of("x")), Screen.caption(Text.of("x")), Screen.unchanged(),
+            Screen.album(photo("a"), photo("b")));
+
+        for (var item : notItems) {
+            assertThatThrownBy(() -> renderer.render(Screen.album(item, item), null))
+                .as(item.toString())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("photos, videos, documents or audio");
+        }
+    }
+
+    @Test
+    void anAlbumUploadingTwoFilesOfOneNameFails() {
+        var album = Screen.album(Screen.photo(Media.bytes("chart.png", new byte[] {1})),
+            Screen.photo(Media.bytes("chart.png", new byte[] {2})));
+
+        assertThatThrownBy(() -> renderer.render(album, null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("chart.png");
+        assertThat(renderer.render(Screen.album(Screen.photo(Media.bytes("a.png", new byte[] {1})),
+            Screen.photo(Media.bytes("b.png", new byte[] {2}))), null).items()).hasSize(2);
+    }
+
+    @Test
+    void anAlbumIsNoSingleMessage() {
+        var single = renderer.render(photo("a"), null);
+
+        assertThat(single.single()).isSameAs(single);
+        assertThatThrownBy(() -> renderer.render(Screen.album(photo("a"), photo("b")), null).single())
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("album");
+    }
+
+    private static Screen photo(String fileId) {
+        return Screen.photo(Media.id(fileId));
     }
 
     private static ScreenRenderer renderer(Locale locale) {

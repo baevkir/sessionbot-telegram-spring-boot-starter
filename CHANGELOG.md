@@ -24,6 +24,11 @@
   card becomes a photo in place; a card of another kind, or a screen no edit makes, is replaced by a new message and
   then deleted, once dropping its keyboard proves it is the bot's own. `Screen.caption(text)` changes only a card's
   caption and `Screen.unchanged()` only its keyboard; both only edit.
+- Album screens (#68): `Screen.album(items...)` of 2 to 10 photo and video, document, or audio screens, each with its
+  own caption and no keyboard. It is only sent: `Response.send`, `ScreenSender.send` (emitting the first message)
+  and `ScreenSender.sendAlbum(chatId, album, viewer)`, a default method emitting every message, so each can be shown
+  a screen of its own later. On a card it fails with `IllegalArgumentException`; a private send of one is dropped
+  with a WARN outside a private chat, as Telegram sends no album privately.
 - `MessageKindMismatchException`, a `MessageUnavailableException`, for an edit Telegram refuses because the message
   is of another kind (#68), and `TelegramFailures.kindMismatch` / `TelegramResponses.kindMismatch` for tests.
 - `MessageRef.editMedia` and `editCaption` build the edit of a message's file and of its caption (#68), for a chat,

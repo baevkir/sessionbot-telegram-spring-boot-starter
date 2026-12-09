@@ -25,6 +25,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Media;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.text.Text;
@@ -77,6 +78,8 @@ class SessionBotOfflineAutoConfigurationTest {
             StepVerifier.create(screens.send("1", Screen.of(Text.of("x")).row(Button.of("Go", new OpenBoard(1))), null))
                 .verifyComplete();
             StepVerifier.create(screens.edit("1", 7, Screen.of(Text.of("x")), null)).verifyComplete();
+            StepVerifier.create(screens.sendAlbum("1", Screen.album(Screen.photo(Media.id("a")),
+                Screen.photo(Media.id("b"))), null)).verifyComplete();
             StepVerifier.create(context.getBean(SelfDeletingMessages.class)
                     .send("1", Screen.of(Text.of("x")), null, Duration.ofSeconds(5)))
                 .verifyComplete();

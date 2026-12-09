@@ -8,6 +8,7 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendAudio;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
+import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
@@ -41,6 +42,15 @@ final class ScreenMethods {
         return message(rendered, chatId, null);
     }
 
+    /** The album as one media group in {@code chatId}, each item with its own caption. */
+    static SendMediaGroup sendAlbum(ScreenRenderer.Rendered rendered, String chatId) {
+        var medias = rendered.items().stream()
+            .map(item -> inputMedia((Body.MediaBody) item.body(), item.html()))
+            .toList();
+        return SendMediaGroup.builder().chatId(chatId).medias(medias)
+            .disableNotification(rendered.silent() ? Boolean.TRUE : null).build();
+    }
+
     /** A new message with the screen where {@code card} is: in its chat and business account, or to its receiver. */
     static PartialBotApiMethod<Message> sendInPlaceOf(ScreenRenderer.Rendered rendered, MessageRef card) {
         return switch (card) {
@@ -65,11 +75,16 @@ final class ScreenMethods {
         PartialBotApiMethod<? extends Serializable> edit = switch (rendered.body()) {
             case Body.TextBody ignored -> card.editText(rendered.html(), ParseMode.HTML, keyboard);
             case Body.MediaBody media -> {
-                var input = inputMedia(media, rendered.html(), card);
+                var input = inputMedia(media, rendered.html());
+                if (input != null && card instanceof MessageRef.Inline && media.media() instanceof Media.Bytes bytes) {
+                    throw new IllegalArgumentException("An inline message takes no upload: edit it with Media.id or "
+                        + "Media.url, not " + bytes);
+                }
                 yield input == null ? null : card.editMedia(input, keyboard);
             }
             case Body.CaptionBody ignored -> card.editCaption(rendered.html(), parseMode(rendered.html()), keyboard);
             case Body.UnchangedBody ignored -> card.editKeyboard(keyboard);
+            case Body.AlbumBody ignored -> throw severalMessages();
         };
         return Optional.ofNullable(edit);
     }
@@ -113,11 +128,12 @@ final class ScreenMethods {
             }
             case Body.CaptionBody ignored -> throw notAMessage();
             case Body.UnchangedBody ignored -> throw notAMessage();
+            case Body.AlbumBody ignored -> throw severalMessages();
         };
     }
 
     /** The file as Telegram's {@code InputMedia}; {@code null} for a kind no edit turns a message into. */
-    private static InputMedia inputMedia(Body.MediaBody media, String caption, MessageRef card) {
+    private static InputMedia inputMedia(Body.MediaBody media, String caption) {
         InputMedia.InputMediaBuilder<?, ?> builder = switch (media.kind()) {
             case PHOTO -> InputMediaPhoto.builder();
             case DOCUMENT -> InputMediaDocument.builder();
@@ -132,13 +148,7 @@ final class ScreenMethods {
         switch (media.media()) {
             case Media.Id id -> builder.media(id.fileId());
             case Media.Url url -> builder.media(url.url());
-            case Media.Bytes bytes -> {
-                if (card instanceof MessageRef.Inline) {
-                    throw new IllegalArgumentException("An inline message takes no upload: edit it with Media.id or "
-                        + "Media.url, not " + bytes);
-                }
-                builder.media(new ByteArrayInputStream(bytes.bytes()), bytes.name());
-            }
+            case Media.Bytes bytes -> builder.media(new ByteArrayInputStream(bytes.bytes()), bytes.name());
         }
         return builder.caption(caption).parseMode(parseMode(caption)).build();
     }
@@ -153,6 +163,10 @@ final class ScreenMethods {
 
     private static String parseMode(String html) {
         return html == null ? null : ParseMode.HTML;
+    }
+
+    private static IllegalArgumentException severalMessages() {
+        return new IllegalArgumentException("An album is several messages: it is sent as one media group");
     }
 
     private static IllegalArgumentException notAMessage() {

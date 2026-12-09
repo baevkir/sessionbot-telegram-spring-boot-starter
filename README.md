@@ -331,10 +331,11 @@ public Screen render(List<ShoppingListView> lists, Map<Long, Integer> pending) {
 - **Files.** `Screen.photo(media)`, `document`, `video`, `animation`, `audio` and `voice` take an optional
   caption, a `Text` as above; `videoNote(media)` and `sticker(media)` have none. `Media.id(fileId)` is a
   file Telegram already has, `Media.url(url)` one it fetches, and `Media.bytes(name, bytes)` an upload,
-  read anew for every call, so a retried send uploads it again.
+  read anew for every call, so a retried send uploads it again. `Screen.album(items...)` sends 2 to 10
+  photos and videos, documents, or audio files together (see below).
 - **Checks.** Rendering fails with `IllegalArgumentException` when the text is empty or over Telegram's
-  4096 visible characters, a caption is over 1024, or no `@OnCallback` method handles a button's
-  action.
+  4096 visible characters, a caption is over 1024, an album is not one Telegram sends, or no
+  `@OnCallback` method handles a button's action.
 - **Silent.** `screen.silent()` is the same screen sent without a sound (Telegram's
   `disable_notification`), say for a notice at night: every send of it asks so, including one sent in
   place of a card that cannot be edited. An edit never notifies anyway.
@@ -367,8 +368,8 @@ shown text), or no edit makes the screen (a sticker, a voice message, a video no
 replaced: the screen is sent as a new message, then the card is deleted, or loses its keyboard where
 Telegram keeps it. The keyboard goes first, which Telegram allows only on the bot's own messages, so a
 wrong message id never deletes a member's message. A channel is the exception: a bot allowed to edit
-other admins' posts can drop their keyboard too, so a wrong id there can delete one. A card Telegram says "can't be edited", as it
-says of a sticker shown text, keeps its old message next to the new one.
+other admins' posts can drop their keyboard too, so a wrong id there can delete one. A card Telegram
+says "can't be edited", as it says of a sticker shown text, keeps its old message next to the new one.
 
 Two screens change a card without being a message of their own, so they only edit, and fail with the
 card's `MessageUnavailableException` when it is gone instead of sending anything. Like any screen, each
@@ -396,6 +397,27 @@ before any call. It works without a token too, sending nothing.
 return screens.onCard(context, boardScreen.render(view))
     .flatMap(card -> boards.remember(chatId, card.getMessageId(), caller, listId));
 ```
+
+An album is several messages, so it is only sent, never shown on a card: `Response.send(album)`,
+`ScreenSender.send(chatId, album, viewer)`, which emits the first message, and
+`ScreenSender.sendAlbum(chatId, album, viewer)`, which emits them all, so you can keep their ids.
+`onCard`, `edit`, `show` and `onCardEphemeral` fail with `IllegalArgumentException` for one. Each item is
+a photo, video, document or audio screen with its own caption and no keyboard; photos mix with videos,
+documents and audio only with their own kind, and each `Media.bytes` upload needs its own name, since
+Telegram attaches files by name.
+
+```java
+var charts = screens.sendAlbum(chatId, Screen.album(
+    Screen.photo(Media.bytes("weight.png", weight), t("digest.weight")),
+    Screen.photo(Media.bytes("steps.png", steps))), viewer);
+// later, one chart replaced in place, or only its caption
+screens.show(MessageRef.of(chartMessage), Screen.photo(Media.bytes("weight.png", newWeight)), viewer);
+screens.show(MessageRef.of(chartMessage), Screen.caption(t("digest.stale")), viewer);
+```
+
+An item shown a file of another type (a document on a photo) is replaced by a message of its own. Telegram
+sends no album to one member only, so a private send of one is dropped with a WARN, except in a private
+chat, where it is sent.
 
 Screens and responses compare with `equals`, so a presenter is tested without Telegram:
 `assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`.
@@ -831,8 +853,8 @@ selfDeletingMessages.send(chatId, Screen.of(Text.of("Saved")).row(Button.close()
 failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds the close row to the
 `SendMessage` it is given, under its inline keyboard (a message with a reply keyboard cannot carry it).
 `closeRow()` works on any inline keyboard, with or without a TTL. A `Screen` is rendered as
-`ScreenSender.send` renders it, in `viewer`'s language and silent if it is; `Button.close()` is its close
-button, labelled in that language too. The close button's callback data is the
+`ScreenSender.send` renders it, in `viewer`'s language and silent if it is (an album, several messages,
+fails); `Button.close()` is its close button, labelled in that language too. The close button's callback data is the
 reserved `sessionbot:close`; give your own buttons other data. These are ordinary messages everyone in the chat
 sees, not Telegram's ephemeral messages.
 

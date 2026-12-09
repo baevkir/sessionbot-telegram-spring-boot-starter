@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,6 +84,28 @@ class ScreenTest {
         assertThatThrownBy(() -> Screen.photo(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> Screen.photo(Media.id("file"), null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> Screen.caption(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void anAlbumKeepsItsItemsInOrder() {
+        var first = Screen.photo(Media.id("a"), Text.of("first"));
+        var second = Screen.video(Media.id("b"));
+        var items = new ArrayList<>(List.of(first, second));
+
+        var album = Screen.album(items);
+        items.clear();
+
+        assertThat(album.items()).containsExactly(first, second);
+        assertThat(album.body()).isEqualTo(new Body.AlbumBody(List.of(first, second)));
+        assertThat(Screen.album(first, second)).isEqualTo(album);
+        assertThat(first.items()).isEmpty();
+    }
+
+    @Test
+    void anAlbumNeedsItsItems() {
+        assertThatThrownBy(() -> Screen.album((List<Screen>) null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.album(Screen.photo(Media.id("a")), null))
+            .isInstanceOf(NullPointerException.class);
     }
 
     @Test

@@ -87,6 +87,18 @@ public final class Screen {
         return media(MediaKind.STICKER, media, Text.of());
     }
 
+    /**
+     * Photos and videos, documents, or audio files sent together, 2 to 10, each item a screen of its own with its
+     * caption and no keyboard. It is only sent; the album's own {@link #silent()} counts for every item.
+     */
+    public static Screen album(Screen... items) {
+        return album(List.of(items));
+    }
+
+    public static Screen album(List<Screen> items) {
+        return withBody(new Body.AlbumBody(items));
+    }
+
     /** A new caption, and keyboard, for the media a card shows, so the file is not sent again; it only edits. */
     public static Screen caption(Text caption) {
         return withBody(new Body.CaptionBody(caption));
@@ -125,6 +137,11 @@ public final class Screen {
     /** The text of a text screen; empty for any other. */
     public Text text() {
         return body instanceof Body.TextBody textBody ? textBody.text() : Text.of();
+    }
+
+    /** The items of an album; empty for any other screen. */
+    public List<Screen> items() {
+        return body instanceof Body.AlbumBody album ? album.items() : List.of();
     }
 
     public Keyboard keyboard() {

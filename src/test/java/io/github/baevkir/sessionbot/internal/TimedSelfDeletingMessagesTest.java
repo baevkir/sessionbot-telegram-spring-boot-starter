@@ -257,6 +257,20 @@ class TimedSelfDeletingMessagesTest {
         verify(sender, never()).send(any());
     }
 
+    @DisplayName("an album is several messages, so it cannot be sent to delete itself")
+    @Test
+    void anAlbumCannotBeSent() {
+        var album = Screen.album(Screen.photo(Media.id("a")), Screen.photo(Media.id("b")));
+
+        StepVerifier.create(selfDeletingMessages.send("42", album, null, TTL))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("album"))
+            .verify();
+
+        verify(sender, never()).send(any());
+        verify(sender, never()).sendMediaGroup(any());
+    }
+
     @DisplayName("a silent screen is sent without a sound")
     @Test
     void aSilentScreenIsSentWithoutASound() {

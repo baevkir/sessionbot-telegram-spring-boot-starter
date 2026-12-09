@@ -6,7 +6,6 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
-import io.github.baevkir.sessionbot.screen.Body;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +14,7 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
-import java.util.Locale;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -64,6 +63,18 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     @Override
+    public Mono<List<Message>> sendAlbum(String chatId, Screen album, User viewer) {
+        return Mono.defer(() -> {
+            var rendered = renderer.render(album, viewer);
+            if (!rendered.isAlbum()) {
+                return Mono.error(new IllegalArgumentException(
+                    "A " + ScreenRenderer.kindOf(rendered.body()) + " screen is not an album: send it with send"));
+            }
+            return album(chatId, rendered);
+        });
+    }
+
+    @Override
     public Mono<MessageRef> showOnCard(CommandContext context, Screen screen) {
         return Mono.defer(() -> showOnCard(context, renderer.render(screen, context.getUser())));
     }
@@ -83,8 +94,11 @@ public class MessageScreenSender implements ScreenSender {
             shown.sent() != null ? Optional.of(shown.sent()) : card));
     }
 
+    /** Sends the screen as a new message; an album emits its first message. */
     public Mono<Message> send(String chatId, ScreenRenderer.Rendered rendered) {
-        return Mono.defer(() -> messageSender.send(ScreenMethods.send(rendered, chatId)));
+        return rendered.isAlbum()
+            ? album(chatId, rendered).mapNotNull(MessageScreenSender::first)
+            : Mono.defer(() -> messageSender.send(ScreenMethods.send(rendered, chatId)));
     }
 
     public Mono<Message> show(String chatId, int messageId, ScreenRenderer.Rendered rendered) {
@@ -122,6 +136,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     public Mono<MessageRef> showOnCardEphemeral(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
+            rendered.single();
             if (inPrivateChat(context)) {
                 return showOnCard(context, rendered);
             }
@@ -142,6 +157,7 @@ public class MessageScreenSender implements ScreenSender {
 
     private Mono<Shown> shownOnCard(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
+            rendered.single();
             var inaccessible = context.getOpeningCallbackMessage().filter(card -> !(card instanceof Message));
             if (inaccessible.isPresent()) {
                 return sentAnew(context, rendered);
@@ -165,7 +181,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     private Mono<Shown> shownPrivately(MessageRef card, CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            var edit = ScreenMethods.edit(rendered, card);
+            var edit = ScreenMethods.edit(rendered.single(), card);
             if (edit.isEmpty()) {
                 return replacedPrivately(card, context, rendered);
             }
@@ -193,6 +209,9 @@ public class MessageScreenSender implements ScreenSender {
     /** The screen sent only to the member who acts, or sent plainly in a private chat; empty when refused. */
     private Mono<Shown> sentPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
+            if (rendered.isAlbum()) {
+                return albumPrivately(context, rendered);
+            }
             Supplier<PartialBotApiMethod<Message>> fresh = () -> ScreenMethods.send(rendered, context.getChatId());
             var send = fresh.get();
             if (inPrivateChat(context)) {
@@ -200,6 +219,16 @@ public class MessageScreenSender implements ScreenSender {
             }
             return privately(send, EphemeralSends.asReply(send, context), fresh, context);
         });
+    }
+
+    /** An album sent plainly in a private chat; anywhere else dropped, since Telegram sends none to one member. */
+    private Mono<Shown> albumPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
+        if (inPrivateChat(context)) {
+            return album(context.getChatId(), rendered).mapNotNull(MessageScreenSender::first)
+                .map(message -> new Shown(MessageRef.of(message), message));
+        }
+        log.warn("Telegram sends no album privately, so one was dropped in chat {}", context.getChatId());
+        return Mono.empty();
     }
 
     /**
@@ -244,7 +273,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     private Mono<Shown> shown(MessageRef card, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            var edit = ScreenMethods.edit(rendered, card);
+            var edit = ScreenMethods.edit(rendered.single(), card);
             if (edit.isEmpty()) {
                 return replaced(card, rendered, null);
             }
@@ -263,8 +292,9 @@ public class MessageScreenSender implements ScreenSender {
 
     /** Edits the card into the screen, never sending; a screen no edit makes fails before any call. */
     private Mono<Void> edited(MessageRef card, ScreenRenderer.Rendered rendered) {
-        return Mono.defer(() -> messageSender.edit(ScreenMethods.edit(rendered, card)
-            .orElseThrow(() -> new IllegalArgumentException("A " + kindOf(rendered.body()) + " screen cannot be "
+        return Mono.defer(() -> messageSender.edit(ScreenMethods.edit(rendered.single(), card)
+            .orElseThrow(() -> new IllegalArgumentException("A " + ScreenRenderer.kindOf(rendered.body())
+                + " screen cannot be "
                 + "edited onto a message: show it, which replaces the message, or change only the keyboard with "
                 + "Screen.unchanged()"))));
     }
@@ -277,7 +307,7 @@ public class MessageScreenSender implements ScreenSender {
                                  MessageUnavailableException mismatch) {
         if (card instanceof MessageRef.Inline inline) {
             return Mono.error(mismatch != null ? mismatch : new IllegalArgumentException("Inline message "
-                + inline.inlineMessageId() + " cannot show a " + kindOf(rendered.body()) + " screen"));
+                + inline.inlineMessageId() + " cannot show a " + ScreenRenderer.kindOf(rendered.body()) + " screen"));
         }
         log.debug("Card {} cannot show the screen, replacing it", card);
         return sent(ScreenMethods.sendInPlaceOf(rendered, card)).flatMap(shown -> removed(card).thenReturn(shown));
@@ -304,11 +334,6 @@ public class MessageScreenSender implements ScreenSender {
         return Mono.empty();
     }
 
-    private static String kindOf(Body body) {
-        return body instanceof Body.MediaBody media ? media.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ')
-            : body.getClass().getSimpleName();
-    }
-
     private Mono<Shown> sentInPlaceOf(MessageRef card, ScreenRenderer.Rendered rendered,
                                       MessageUnavailableException gone) {
         return switch (card) {
@@ -328,6 +353,15 @@ public class MessageScreenSender implements ScreenSender {
                 yield Mono.error(gone);
             }
         };
+    }
+
+    /** The album's messages, its media group built anew for each call, as an upload is read once. */
+    private Mono<List<Message>> album(String chatId, ScreenRenderer.Rendered rendered) {
+        return Mono.defer(() -> messageSender.sendMediaGroup(ScreenMethods.sendAlbum(rendered, chatId)));
+    }
+
+    private static Message first(List<Message> messages) {
+        return messages.isEmpty() ? null : messages.getFirst();
     }
 
     private Mono<Shown> sent(PartialBotApiMethod<Message> send) {
