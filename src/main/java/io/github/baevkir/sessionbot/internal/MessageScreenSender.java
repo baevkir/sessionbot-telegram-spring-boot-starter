@@ -1,25 +1,29 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
+import io.github.baevkir.sessionbot.screen.Body;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import lombok.extern.slf4j.Slf4j;
-import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Mono;
 
+import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Shows rendered screens through {@link MessageSender}, so it works offline too. An edit goes through
  * {@code MessageSender.edit}, where an unchanged message is a success; one that is gone or cannot be edited sends
- * a new message instead.
+ * a new message instead. A card of another kind, or one no edit turns into the screen, is replaced: the new message
+ * is sent, then the card is removed once dropping its keyboard proves it is the bot's own.
  */
 @Slf4j
 public class MessageScreenSender implements ScreenSender {
@@ -80,7 +84,7 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     public Mono<Message> send(String chatId, ScreenRenderer.Rendered rendered) {
-        return messageSender.send(ScreenMethods.send(rendered, chatId));
+        return Mono.defer(() -> messageSender.send(ScreenMethods.send(rendered, chatId)));
     }
 
     public Mono<Message> show(String chatId, int messageId, ScreenRenderer.Rendered rendered) {
@@ -91,7 +95,10 @@ public class MessageScreenSender implements ScreenSender {
         return shown(card, rendered).map(Shown::ref);
     }
 
-    /** As {@code show(card, rendered)}; in a private conversation a chat message that is gone is replaced privately. */
+    /**
+     * As {@code show(card, rendered)}; in a private conversation a chat message that cannot show the screen is left
+     * as it is and the screen sent privately.
+     */
     public Mono<MessageRef> show(CommandContext context, MessageRef card, ScreenRenderer.Rendered rendered) {
         if (context.isEphemeral() && card instanceof MessageRef.Chat) {
             return shownPrivately(card, context, rendered).map(Shown::ref);
@@ -126,9 +133,10 @@ public class MessageScreenSender implements ScreenSender {
             if (card.get() instanceof MessageRef.Ephemeral) {
                 return shownPrivately(card.get(), context, rendered).map(Shown::ref);
             }
-            var replacement = ScreenMethods.send(rendered, context.getChatId());
+            Supplier<PartialBotApiMethod<Message>> fresh = () -> ScreenMethods.send(rendered, context.getChatId());
+            var replacement = fresh.get();
             EphemeralSends.asReplacement(replacement, acting);
-            return privately(replacement, context, true).map(Shown::ref);
+            return privately(replacement, true, fresh, context).map(Shown::ref);
         });
     }
 
@@ -151,32 +159,56 @@ public class MessageScreenSender implements ScreenSender {
             : sent(ScreenMethods.send(rendered, context.getChatId()));
     }
 
-    /** Edits the card; when it is gone or cannot be edited, sends the screen only to the member who acts. */
+    /**
+     * Edits the card; when it is gone or cannot be edited, sends the screen only to the member who acts. An
+     * ephemeral card of another kind is removed after that send; a public one is left to the group.
+     */
     private Mono<Shown> shownPrivately(MessageRef card, CommandContext context, ScreenRenderer.Rendered rendered) {
-        return edited(card, rendered)
-            .thenReturn(new Shown(card, null))
-            .onErrorResume(MessageUnavailableException.class, gone -> {
-                log.debug("Card {} cannot be edited, sending the screen anew to its member only", card);
-                return sentPrivately(context, rendered);
-            });
+        return Mono.defer(() -> {
+            var edit = ScreenMethods.edit(rendered, card);
+            if (edit.isEmpty()) {
+                return replacedPrivately(card, context, rendered);
+            }
+            return messageSender.edit(edit.get())
+                .thenReturn(new Shown(card, null))
+                .onErrorResume(MessageUnavailableException.class, refused -> {
+                    if (!rendered.sendable()) {
+                        return Mono.error(refused);
+                    }
+                    if (refused instanceof MessageKindMismatchException) {
+                        return replacedPrivately(card, context, rendered);
+                    }
+                    log.debug("Card {} cannot be edited, sending the screen anew to its member only", card);
+                    return sentPrivately(context, rendered);
+                });
+        });
+    }
+
+    private Mono<Shown> replacedPrivately(MessageRef card, CommandContext context, ScreenRenderer.Rendered rendered) {
+        log.debug("Card {} cannot show the screen, sending it anew to its member only", card);
+        var sent = sentPrivately(context, rendered);
+        return card instanceof MessageRef.Ephemeral ? sent.flatMap(shown -> removed(card).thenReturn(shown)) : sent;
     }
 
     /** The screen sent only to the member who acts, or sent plainly in a private chat; empty when refused. */
     private Mono<Shown> sentPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            var send = ScreenMethods.send(rendered, context.getChatId());
+            Supplier<PartialBotApiMethod<Message>> fresh = () -> ScreenMethods.send(rendered, context.getChatId());
+            var send = fresh.get();
             if (inPrivateChat(context)) {
                 return sent(send);
             }
-            return privately(send, context, EphemeralSends.asReply(send, context));
+            return privately(send, EphemeralSends.asReply(send, context), fresh, context);
         });
     }
 
     /**
-     * Sends {@code send}; a reply Telegram refuses is retried standalone, and what it still refuses is not sent. A
-     * call Telegram gave no answer to may have landed, so it is not sent again: it fails.
+     * Sends {@code send}; a reply Telegram refuses is retried standalone, as a new method from {@code fresh} since an
+     * upload is read once, and what it still refuses is not sent. A call Telegram gave no answer to may have landed,
+     * so it is not sent again: it fails.
      */
-    private Mono<Shown> privately(PartialBotApiMethod<Message> send, CommandContext context, boolean replies) {
+    private Mono<Shown> privately(PartialBotApiMethod<Message> send, boolean replies,
+                                  Supplier<PartialBotApiMethod<Message>> fresh, CommandContext context) {
         var attempt = sent(send);
         if (replies) {
             attempt = attempt.onErrorResume(TelegramCallException.class, refused -> {
@@ -185,8 +217,9 @@ public class MessageScreenSender implements ScreenSender {
                 }
                 log.debug("A private screen's reply in chat {} was refused ({}); sending it standalone",
                     context.getChatId(), refused.getDescription());
-                EphemeralSends.asStandalone(send, context);
-                return sent(send);
+                var standalone = fresh.get();
+                EphemeralSends.asStandalone(standalone, context);
+                return sent(standalone);
             });
         }
         return attempt.onErrorResume(TelegramCallException.class, refused -> {
@@ -205,14 +238,73 @@ public class MessageScreenSender implements ScreenSender {
         return opening == null || PRIVATE_CHAT.equals(opening.getChatType());
     }
 
+    /**
+     * Edits the card into the screen. A card of another kind, or a screen no edit makes, is replaced; a card that is
+     * gone or cannot be edited gets a new message and is left as it is. A screen that only edits fails instead.
+     */
     private Mono<Shown> shown(MessageRef card, ScreenRenderer.Rendered rendered) {
-        return edited(card, rendered)
-            .thenReturn(new Shown(card, null))
-            .onErrorResume(MessageUnavailableException.class, gone -> sentInPlaceOf(card, rendered, gone));
+        return Mono.defer(() -> {
+            var edit = ScreenMethods.edit(rendered, card);
+            if (edit.isEmpty()) {
+                return replaced(card, rendered, null);
+            }
+            return messageSender.edit(edit.get())
+                .thenReturn(new Shown(card, null))
+                .onErrorResume(MessageUnavailableException.class, refused -> {
+                    if (!rendered.sendable()) {
+                        return Mono.error(refused);
+                    }
+                    return refused instanceof MessageKindMismatchException
+                        ? replaced(card, rendered, refused)
+                        : sentInPlaceOf(card, rendered, refused);
+                });
+        });
     }
 
+    /** Edits the card into the screen, never sending; a screen no edit makes fails before any call. */
     private Mono<Void> edited(MessageRef card, ScreenRenderer.Rendered rendered) {
-        return messageSender.edit(card.editText(rendered.html(), ParseMode.HTML, rendered.keyboard()));
+        return Mono.defer(() -> messageSender.edit(ScreenMethods.edit(rendered, card)
+            .orElseThrow(() -> new IllegalArgumentException("A " + kindOf(rendered.body()) + " screen cannot be "
+                + "edited onto a message: show it, which replaces the message, or change only the keyboard with "
+                + "Screen.unchanged()"))));
+    }
+
+    /**
+     * Sends the screen where the card is, then removes the card. A failed send leaves the card; an inline one has no
+     * chat to send to, so it fails with {@code mismatch}, or for a screen no edit makes, as one.
+     */
+    private Mono<Shown> replaced(MessageRef card, ScreenRenderer.Rendered rendered,
+                                 MessageUnavailableException mismatch) {
+        if (card instanceof MessageRef.Inline inline) {
+            return Mono.error(mismatch != null ? mismatch : new IllegalArgumentException("Inline message "
+                + inline.inlineMessageId() + " cannot show a " + kindOf(rendered.body()) + " screen"));
+        }
+        log.debug("Card {} cannot show the screen, replacing it", card);
+        return sent(ScreenMethods.sendInPlaceOf(rendered, card)).flatMap(shown -> removed(card).thenReturn(shown));
+    }
+
+    /**
+     * Removes a replaced card: its keyboard is dropped first, which Telegram allows only on the bot's own messages,
+     * so a refused drop leaves the card alone; a refused delete leaves it without its keyboard.
+     */
+    private Mono<Void> removed(MessageRef card) {
+        return messageSender.edit(card.editKeyboard(null))
+            .then(Mono.defer(() -> MessageDeletes.delete(messageSender, card))
+                .onErrorResume(TelegramCallException.class, refused -> {
+                    log.debug("Replaced card {} was not deleted ({}); its keyboard is gone", card,
+                        refused.getDescription());
+                    return Mono.empty();
+                }))
+            .onErrorResume(TelegramCallException.class, refused -> {
+                log.debug("Replaced card {} is left as it is: its keyboard could not be dropped ({})", card,
+                    refused.getDescription());
+                return Mono.empty();
+            });
+    }
+
+    private static String kindOf(Body body) {
+        return body instanceof Body.MediaBody media ? media.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ')
+            : body.getClass().getSimpleName();
     }
 
     private Mono<Shown> sentInPlaceOf(MessageRef card, ScreenRenderer.Rendered rendered,

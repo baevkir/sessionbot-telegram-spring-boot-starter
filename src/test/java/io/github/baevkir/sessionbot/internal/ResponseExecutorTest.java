@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.screen.Media;
 import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
@@ -18,6 +19,7 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -64,6 +66,26 @@ class ResponseExecutorTest {
         var order = inOrder(sender);
         order.verify(sender).send(any());
         order.verify(sender).delete(CHAT, 100);
+    }
+
+    @Test
+    void aPhotoOnTheCardEditsItsMedia() {
+        StepVerifier.create(executor.execute(Response.onCard(Screen.photo(Media.id("chart"))), tap())).verifyComplete();
+
+        verify(sender).edit(any(EditMessageMedia.class));
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aSendOfACaptionScreenFailsBeforeAnyStep() {
+        StepVerifier.create(executor.execute(Response.send(Screen.caption(Text.of("c"))).toast("x"), tap()))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+        StepVerifier.create(executor.execute(Response.sendEphemeral(Screen.unchanged()), tap()))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+
+        verifyNoInteractions(sender);
     }
 
     @Test

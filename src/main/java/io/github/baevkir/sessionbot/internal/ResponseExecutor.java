@@ -73,13 +73,13 @@ public class ResponseExecutor {
                 yield () -> screens.showOnCard(context, rendered);
             }
             case Response.Send send -> {
-                var rendered = renderer.render(send.screen(), viewer);
+                var rendered = sendable(renderer.render(send.screen(), viewer));
                 yield context.isEphemeral()
                     ? () -> screens.sendEphemeral(context, rendered)
                     : () -> screens.send(chatId, rendered);
             }
             case Response.SendEphemeral send -> {
-                var rendered = renderer.render(send.screen(), viewer);
+                var rendered = sendable(renderer.render(send.screen(), viewer));
                 yield () -> screens.sendEphemeral(context, rendered);
             }
             case Response.OnCardEphemeral onCard -> {
@@ -102,6 +102,15 @@ public class ResponseExecutor {
                 .concatMap(this::remove)
                 .then();
         };
+    }
+
+    /** A screen a send step can send: a caption or keyboard change is no message, so the response fails now. */
+    private static ScreenRenderer.Rendered sendable(ScreenRenderer.Rendered rendered) {
+        if (!rendered.sendable()) {
+            throw new IllegalArgumentException(
+                "Screen.caption and Screen.unchanged() only edit a message: show them on a card instead of sending");
+        }
+        return rendered;
     }
 
     private static Mono<Void> run(Supplier<Mono<?>> call, String chatId) {

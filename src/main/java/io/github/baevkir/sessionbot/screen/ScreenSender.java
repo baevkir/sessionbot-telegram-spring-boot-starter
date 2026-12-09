@@ -41,8 +41,8 @@ public interface ScreenSender {
 
     /**
      * Edits the message, of any kind, and completes empty, an unchanged one too. It never sends one in its place: a
-     * message that is gone or cannot be edited fails with a {@code MessageUnavailableException}. The default cannot
-     * edit.
+     * message that is gone or cannot be edited fails with a {@code MessageUnavailableException}, and a screen no edit
+     * makes, such as a sticker, with an {@code IllegalArgumentException} before any call. The default cannot edit.
      */
     default Mono<Void> edit(MessageRef card, Screen screen, User viewer) {
         return Mono.error(new UnsupportedOperationException(
