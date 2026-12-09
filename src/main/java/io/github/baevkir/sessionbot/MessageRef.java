@@ -1,13 +1,19 @@
 package io.github.baevkir.sessionbot;
 
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.business.DeleteBusinessMessages;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteEphemeralMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.media.InputMedia;
 import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -61,6 +67,12 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
     /** Replaces the message's text and keyboard; a {@code null} keyboard removes it. */
     BotApiMethod<? extends Serializable> editText(String text, String parseMode, InlineKeyboardMarkup keyboard);
 
+    /** Replaces the message's file, its caption with it, and its keyboard; a {@code null} keyboard removes it. */
+    PartialBotApiMethod<? extends Serializable> editMedia(InputMedia media, InlineKeyboardMarkup keyboard);
+
+    /** Replaces the caption of the message's file, and its keyboard; {@code null} removes either. */
+    BotApiMethod<? extends Serializable> editCaption(String caption, String parseMode, InlineKeyboardMarkup keyboard);
+
     /** Replaces the message's keyboard; {@code null} removes it. */
     BotApiMethod<? extends Serializable> editKeyboard(InlineKeyboardMarkup keyboard);
 
@@ -82,6 +94,30 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
                 .messageId(messageId)
                 .businessConnectionId(businessConnectionId)
                 .text(text)
+                .parseMode(parseMode)
+                .replyMarkup(keyboard)
+                .build();
+        }
+
+        @Override
+        public PartialBotApiMethod<? extends Serializable> editMedia(InputMedia media, InlineKeyboardMarkup keyboard) {
+            return EditMessageMedia.builder()
+                .chatId(chatId)
+                .messageId(messageId)
+                .businessConnectionId(businessConnectionId)
+                .media(media)
+                .replyMarkup(keyboard)
+                .build();
+        }
+
+        @Override
+        public BotApiMethod<? extends Serializable> editCaption(String caption, String parseMode,
+                                                              InlineKeyboardMarkup keyboard) {
+            return EditMessageCaption.builder()
+                .chatId(chatId)
+                .messageId(messageId)
+                .businessConnectionId(businessConnectionId)
+                .caption(caption)
                 .parseMode(parseMode)
                 .replyMarkup(keyboard)
                 .build();
@@ -133,6 +169,30 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
         }
 
         @Override
+        public PartialBotApiMethod<? extends Serializable> editMedia(InputMedia media, InlineKeyboardMarkup keyboard) {
+            return EditEphemeralMessageMedia.builder()
+                .chatId(chatId)
+                .receiverUserId(receiverUserId)
+                .ephemeralMessageId(ephemeralMessageId)
+                .media(media)
+                .replyMarkup(keyboard)
+                .build();
+        }
+
+        @Override
+        public BotApiMethod<? extends Serializable> editCaption(String caption, String parseMode,
+                                                              InlineKeyboardMarkup keyboard) {
+            return EditEphemeralMessageCaption.builder()
+                .chatId(chatId)
+                .receiverUserId(receiverUserId)
+                .ephemeralMessageId(ephemeralMessageId)
+                .caption(caption)
+                .parseMode(parseMode)
+                .replyMarkup(keyboard)
+                .build();
+        }
+
+        @Override
         public BotApiMethod<? extends Serializable> editKeyboard(InlineKeyboardMarkup keyboard) {
             return EditEphemeralMessageReplyMarkup.builder()
                 .chatId(chatId)
@@ -165,6 +225,23 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
             return EditMessageText.builder()
                 .inlineMessageId(inlineMessageId)
                 .text(text)
+                .parseMode(parseMode)
+                .replyMarkup(keyboard)
+                .build();
+        }
+
+        @Override
+        public PartialBotApiMethod<? extends Serializable> editMedia(InputMedia media, InlineKeyboardMarkup keyboard) {
+            return EditMessageMedia.builder().inlineMessageId(inlineMessageId).media(media).replyMarkup(keyboard)
+                .build();
+        }
+
+        @Override
+        public BotApiMethod<? extends Serializable> editCaption(String caption, String parseMode,
+                                                              InlineKeyboardMarkup keyboard) {
+            return EditMessageCaption.builder()
+                .inlineMessageId(inlineMessageId)
+                .caption(caption)
                 .parseMode(parseMode)
                 .replyMarkup(keyboard)
                 .build();

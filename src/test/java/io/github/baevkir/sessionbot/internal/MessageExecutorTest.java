@@ -19,7 +19,9 @@ import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.methods.send.SendVideoNote;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageMedia;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
+import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
@@ -88,6 +90,16 @@ class MessageExecutorTest {
         }
 
         verify(telegramClient, Mockito.times(4)).executeWithResult(any(CallbackReplyMethod.class));
+    }
+
+    @DisplayName("an ephemeral media edit, a multipart call, goes to its own overload")
+    @Test
+    void anEphemeralMediaEditGoesToItsOverload() throws Exception {
+        var edit = EditEphemeralMessageMedia.builder().chatId("42").receiverUserId(8L).ephemeralMessageId(9)
+            .media(new InputMediaPhoto("file")).build();
+        Mockito.when(telegramClient.execute(edit)).thenReturn(true);
+
+        assertThat(executor.executeOrThrow(edit)).isTrue();
     }
 
     @DisplayName("a callback-only reply is refused before it is sent, as the deprecated overloads refused it")

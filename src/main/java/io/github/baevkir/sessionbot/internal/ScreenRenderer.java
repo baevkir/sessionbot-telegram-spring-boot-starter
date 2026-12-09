@@ -1,8 +1,10 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.screen.Body;
 import io.github.baevkir.sessionbot.screen.Button;
 import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.text.Text;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -10,10 +12,14 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 
 import java.util.function.Predicate;
 
-/** Renders a screen for a viewer: its text as Telegram HTML and its keyboard, labels in the viewer's locale. */
+/**
+ * Renders a screen for a viewer: its text or caption as Telegram HTML and its keyboard, labels in the viewer's
+ * locale.
+ */
 public final class ScreenRenderer {
 
     private static final int MAX_TEXT_LENGTH = 4096;
+    private static final int MAX_CAPTION_LENGTH = 1024;
 
     private final BotLabels labels;
     private final Predicate<Class<?>> handledActions;
@@ -24,10 +30,27 @@ public final class ScreenRenderer {
         this.handledActions = handledActions;
     }
 
-    /** Fails when the text is empty or over 4096 visible characters, or no {@code @OnCallback} method takes an action. */
+    /**
+     * Fails when the text is empty or over 4096 visible characters, a caption is over 1024, or no
+     * {@code @OnCallback} method takes an action.
+     */
     public Rendered render(Screen screen, User viewer) {
-        var text = labels.resolveLabels(screen.text(), viewer);
-        var length = text.length();
+        var html = switch (screen.body()) {
+            case Body.TextBody text -> text(text.text(), viewer);
+            case Body.MediaBody media -> caption(media.caption(), viewer);
+            case Body.CaptionBody caption -> caption(caption.caption(), viewer);
+            case Body.UnchangedBody ignored -> null;
+        };
+        var rows = screen.keyboard().rows().stream()
+            .map(row -> new InlineKeyboardRow(row.stream().map(button -> button(button, viewer)).toList()))
+            .toList();
+        return new Rendered(screen.body(), html,
+            rows.isEmpty() ? null : InlineKeyboardMarkup.builder().keyboard(rows).build(), screen.isSilent());
+    }
+
+    private String text(Text text, User viewer) {
+        var resolved = labels.resolveLabels(text, viewer);
+        var length = resolved.length();
         if (length == 0) {
             throw new IllegalArgumentException("The screen's text is empty: Telegram sends no empty message");
         }
@@ -35,11 +58,18 @@ public final class ScreenRenderer {
             throw new IllegalArgumentException("The screen's text is " + length + " characters, over Telegram's "
                 + MAX_TEXT_LENGTH);
         }
-        var rows = screen.keyboard().rows().stream()
-            .map(row -> new InlineKeyboardRow(row.stream().map(button -> button(button, viewer)).toList()))
-            .toList();
-        return new Rendered(text.html(), rows.isEmpty() ? null : InlineKeyboardMarkup.builder().keyboard(rows).build(),
-            screen.isSilent());
+        return resolved.html();
+    }
+
+    /** The caption's HTML; {@code null} when it is empty, as a file may have no caption. */
+    private String caption(Text caption, User viewer) {
+        var resolved = labels.resolveLabels(caption, viewer);
+        var length = resolved.length();
+        if (length > MAX_CAPTION_LENGTH) {
+            throw new IllegalArgumentException("The screen's caption is " + length + " characters, over Telegram's "
+                + MAX_CAPTION_LENGTH);
+        }
+        return length == 0 ? null : resolved.html();
     }
 
     private InlineKeyboardButton button(Button button, User viewer) {
@@ -57,7 +87,15 @@ public final class ScreenRenderer {
         return builder.build();
     }
 
-    /** A screen's HTML, its keyboard ({@code null} when it has no buttons), and whether it is sent without a sound. */
-    public record Rendered(String html, InlineKeyboardMarkup keyboard, boolean silent) {
+    /**
+     * A screen's body, the HTML of its text or caption ({@code null} when it has none), its keyboard ({@code null}
+     * when it has no buttons), and whether it is sent without a sound.
+     */
+    public record Rendered(Body body, String html, InlineKeyboardMarkup keyboard, boolean silent) {
+
+        /** Whether the screen is a message of its own, which a caption or keyboard change is not. */
+        public boolean sendable() {
+            return !(body instanceof Body.CaptionBody || body instanceof Body.UnchangedBody);
+        }
     }
 }

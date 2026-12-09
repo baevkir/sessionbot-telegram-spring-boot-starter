@@ -18,6 +18,24 @@
 - `CallbackActions.fit(action, text)` fits free text into a `@CallbackAction` record (#113). It builds the action
   with the longest start of the text whose callback data stays within 64 bytes, measured as `Button.of` encodes
   it, and cuts between characters, so a flag or a joined emoji stays whole. It logs nothing while it searches.
+- Screens of files (#68): `Screen.photo`, `document`, `video`, `animation`, `audio` and `voice`, with an optional
+  caption of up to 1024 characters, and `videoNote` and `sticker`, each of a `Media` (`id`, `url` or `bytes`). Every
+  `Response` step and `ScreenSender` method takes them. An edit uses the method the new screen needs, so a text
+  card becomes a photo in place; a card of another kind, or a screen no edit makes, is replaced by a new message and
+  then deleted, once dropping its keyboard proves it is the bot's own. `Screen.caption(text)` changes only a card's
+  caption and `Screen.unchanged()` only its keyboard; both only edit.
+- `MessageKindMismatchException`, a `MessageUnavailableException`, for an edit Telegram refuses because the message
+  is of another kind (#68), and `TelegramFailures.kindMismatch` / `TelegramResponses.kindMismatch` for tests.
+- `MessageRef.editMedia` and `editCaption` build the edit of a message's file and of its caption (#68), for a chat,
+  business, ephemeral or inline-mode message.
+
+### Changed
+
+- A text screen shown on a card that is a photo or another file replaces it (#68): the text is sent and the card
+  deleted. It used to fail with a plain `TelegramCallException`, logged, and leave the card.
+- A `MessageSender` edit Telegram refuses because the message is of another kind fails with
+  `MessageKindMismatchException` (#68), a `MessageUnavailableException`, instead of a plain `TelegramCallException`,
+  so a `catch (MessageUnavailableException)` now takes it.
 
 ## 0.7.0 — 2026-12-08
 

@@ -16,6 +16,76 @@ class ScreenTest {
         .row(Button.data("New", "/new"));
 
     @Test
+    void aPhotoScreenKeepsItsMediaCaptionAndKeyboard() {
+        var screen = Screen.photo(Media.id("file"), Text.of("chart")).row(Button.close()).silent();
+
+        assertThat(screen.body()).isEqualTo(new Body.MediaBody(MediaKind.PHOTO, Media.id("file"), Text.of("chart")));
+        assertThat(screen.buttons()).containsExactly(Button.close());
+        assertThat(screen.isSilent()).isTrue();
+        assertThat(screen.text()).isEqualTo(Text.of());
+    }
+
+    @Test
+    void aTextScreenHasATextBody() {
+        assertThat(Screen.of(Text.of("x")).body()).isEqualTo(new Body.TextBody(Text.of("x")));
+    }
+
+    @Test
+    void eachMediaFactoryNamesItsKind() {
+        var media = Media.id("file");
+
+        assertThat(List.of(Screen.photo(media), Screen.document(media), Screen.video(media), Screen.animation(media),
+                Screen.audio(media), Screen.voice(media), Screen.videoNote(media), Screen.sticker(media)))
+            .extracting(screen -> ((Body.MediaBody) screen.body()).kind())
+            .containsExactly(MediaKind.PHOTO, MediaKind.DOCUMENT, MediaKind.VIDEO, MediaKind.ANIMATION,
+                MediaKind.AUDIO, MediaKind.VOICE, MediaKind.VIDEO_NOTE, MediaKind.STICKER);
+    }
+
+    @Test
+    void aMediaScreenWithoutCaptionHasAnEmptyOne() {
+        var media = Media.id("file");
+
+        assertThat(List.of(Screen.photo(media), Screen.sticker(media), Screen.videoNote(media)))
+            .extracting(screen -> ((Body.MediaBody) screen.body()).caption())
+            .containsOnly(Text.of());
+    }
+
+    @Test
+    void eachCaptionedFactoryKeepsItsCaption() {
+        var media = Media.id("file");
+        var caption = Text.of("c");
+
+        assertThat(List.of(Screen.photo(media, caption), Screen.document(media, caption), Screen.video(media, caption),
+                Screen.animation(media, caption), Screen.audio(media, caption), Screen.voice(media, caption)))
+            .extracting(screen -> ((Body.MediaBody) screen.body()).caption())
+            .containsOnly(caption);
+    }
+
+    @Test
+    void aCaptionOrKeyboardChangeIsABodyOfItsOwn() {
+        assertThat(Screen.caption(Text.of("stale")).body()).isEqualTo(new Body.CaptionBody(Text.of("stale")));
+        assertThat(Screen.unchanged().row(Button.close()).body()).isEqualTo(new Body.UnchangedBody());
+    }
+
+    @Test
+    void equalScreensOfEveryKindAreEqual() {
+        var bytes = new byte[] {1, 2};
+
+        assertThat(Screen.photo(Media.bytes("c.png", bytes), Text.of("c")))
+            .isEqualTo(Screen.photo(Media.bytes("c.png", bytes.clone()), Text.of("c")))
+            .isNotEqualTo(Screen.document(Media.bytes("c.png", bytes), Text.of("c")));
+        assertThat(Screen.caption(Text.of("c"))).isEqualTo(Screen.caption(Text.of("c")));
+        assertThat(Screen.unchanged()).isEqualTo(Screen.unchanged()).isNotEqualTo(Screen.unchanged().silent());
+    }
+
+    @Test
+    void aMediaScreenNeedsItsMedia() {
+        assertThatThrownBy(() -> Screen.photo(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.photo(Media.id("file"), null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.caption(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void gridWraps() {
         assertThat(lists.keyboard().rows()).extracting(List::size).containsExactly(2, 1, 1);
     }

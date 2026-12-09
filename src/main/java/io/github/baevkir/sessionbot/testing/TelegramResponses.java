@@ -27,6 +27,11 @@ public final class TelegramResponses {
         return refused(BAD_REQUEST, "Bad Request: message to edit not found");
     }
 
+    /** 400: an edit of a message of another kind, here text edited into a photo. */
+    public static TelegramApiRequestException kindMismatch() {
+        return refused(BAD_REQUEST, "Bad Request: there is no text in the message to edit");
+    }
+
     /** 403: the user blocked the bot. */
     public static TelegramApiRequestException chatGone() {
         return refused(FORBIDDEN, "Forbidden: bot was blocked by the user");

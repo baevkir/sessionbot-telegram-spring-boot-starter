@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.ChatUnavailableException;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import org.junit.jupiter.api.DisplayName;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.telegram.telegrambots.meta.api.methods.GetMe;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
@@ -36,6 +38,27 @@ class TelegramCallClassifierTest {
         TelegramCallException failure = TelegramCallClassifier.classify(edit, "42", answer(code, description, null));
 
         assertThat(failure).isExactlyInstanceOf(expected);
+    }
+
+    @DisplayName("an edit Telegram refuses because the message is of another kind is a kind mismatch")
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"Bad Request: there is no text in the message to edit",
+        "Bad Request: there is no caption in the message to edit",
+        "Bad Request: there is no live location in the message to edit",
+        "Bad Request: message media can't be edited", "Bad Request: can't change media type in the album"})
+    void aMessageOfAnotherKindIsAMismatch(String description) {
+        TelegramCallException failure = TelegramCallClassifier.classify(edit, "42", answer(400, description, null));
+
+        assertThat(failure).isExactlyInstanceOf(MessageKindMismatchException.class);
+    }
+
+    @DisplayName("a message that can't be edited stays unavailable, since Telegram says so of another's message too")
+    @Test
+    void aMessageThatCannotBeEditedIsNoMismatch() {
+        TelegramCallException failure = TelegramCallClassifier.classify(edit, "42",
+            answer(400, "Bad Request: message can't be edited", null));
+
+        assertThat(failure).isExactlyInstanceOf(MessageUnavailableException.class);
     }
 
     @DisplayName("a failure carries the call and Telegram's answer")

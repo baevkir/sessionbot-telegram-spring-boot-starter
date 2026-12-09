@@ -7,6 +7,7 @@ import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Media;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,7 @@ import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.ephemeral.EphemeralMessageParameters;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
@@ -229,6 +231,30 @@ class TimedSelfDeletingMessagesTest {
         assertThat(keyboardSent().getKeyboard().getFirst().getFirst().getCallbackData()).isEqualTo("/go");
         scheduler.advanceTimeBy(TTL);
         verify(sender).delete("42", 500);
+    }
+
+    @DisplayName("a photo screen is sent as a photo and deletes itself after the TTL")
+    @Test
+    void aPhotoScreenDeletesItself() {
+        StepVerifier.create(selfDeletingMessages.send("42", Screen.photo(Media.id("chart")), null, TTL))
+            .expectNext(sent)
+            .verifyComplete();
+
+        var send = ArgumentCaptor.forClass(SendPhoto.class);
+        verify(sender).send(send.capture());
+        assertThat(send.getValue().getPhoto().getAttachName()).isEqualTo("chart");
+        scheduler.advanceTimeBy(TTL);
+        verify(sender).delete("42", 500);
+    }
+
+    @DisplayName("a caption or keyboard change is no message, so it cannot be sent")
+    @Test
+    void aCaptionScreenCannotBeSent() {
+        StepVerifier.create(selfDeletingMessages.send("42", Screen.caption(Text.of("c")), null, TTL))
+            .expectError(IllegalArgumentException.class)
+            .verify();
+
+        verify(sender, never()).send(any());
     }
 
     @DisplayName("a silent screen is sent without a sound")

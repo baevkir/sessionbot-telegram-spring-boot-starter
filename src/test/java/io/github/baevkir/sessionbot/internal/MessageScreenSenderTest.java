@@ -3,14 +3,17 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.ChatUnavailableException;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageExecutor;
+import io.github.baevkir.sessionbot.MessageKindMismatchException;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.screen.Button;
+import io.github.baevkir.sessionbot.screen.Media;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
+import io.github.baevkir.sessionbot.testing.TelegramFailures;
 import io.github.baevkir.sessionbot.testing.TelegramResponses;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,8 +24,16 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
+import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -34,6 +45,7 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import java.io.IOException;
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -49,7 +61,10 @@ import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupTapUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.wrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -64,6 +79,11 @@ class MessageScreenSenderTest {
     private final ScreenRenderer renderer = new ScreenRenderer(Fixtures.labels(Locale.ENGLISH), type -> true);
     /** Each send's form at the moment it was sent, as {@link #form} writes it. */
     private final List<String> sendForms = new ArrayList<>();
+    /** Each edit, in the order it was made. */
+    private final List<PartialBotApiMethod<?>> edits = new ArrayList<>();
+    private final Screen photo = Screen.photo(Media.id("chart"), Text.of("Chart")).row(Button.data("Go", "/go"));
+    private final Screen sticker = Screen.sticker(Media.id("sticker")).row(Button.data("Go", "/go"));
+    private final MessageRef card = MessageRef.chat(CHAT, 5);
     private MessageSender sender;
     private MessageScreenSender screens;
 
@@ -455,6 +475,224 @@ class MessageScreenSenderTest {
         assertThat(sentMessage().getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(8L);
     }
 
+    @Test
+    void aPhotoOnATextCardIsEditedInPlace() {
+        editsAnswer(edit -> Mono.empty());
+
+        StepVerifier.create(screens.show(card, photo, null)).expectNext(card).verifyComplete();
+
+        assertThat(edits).singleElement().isInstanceOfSatisfying(EditMessageMedia.class, edit -> {
+            assertThat(edit.getMessageId()).isEqualTo(5);
+            assertThat(edit.getMedia().getMedia()).isEqualTo("chart");
+            assertThat(edit.getMedia().getCaption()).isEqualTo("Chart");
+            assertThat(edit.getReplyMarkup().getKeyboard().getFirst().getFirst().getCallbackData()).isEqualTo("/go");
+        });
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aTextOnAPhotoCardReplacesIt() {
+        cardIsOfAnotherKind();
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "Card")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(card, screen, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        var order = inOrder(sender);
+        order.verify(sender).edit(any(EditMessageText.class));
+        order.verify(sender).send(any(SendMessage.class));
+        order.verify(sender).edit(any(EditMessageReplyMarkup.class));
+        order.verify(sender).delete(CHAT, 5);
+        assertThat(((EditMessageReplyMarkup) edits.getLast()).getReplyMarkup()).isNull();
+    }
+
+    @Test
+    void onCardOfATextOnAPhotoCardEmitsTheNewMessage() {
+        cardIsOfAnotherKind();
+        var sent = Fixtures.message(CHAT_ID, 101, "Card");
+        sendsAnswer(send -> Mono.just(sent));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        var context = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/card"));
+
+        StepVerifier.create(screens.onCard(context, screen)).expectNext(sent).verifyComplete();
+
+        verify(sender).delete(CHAT, 100);
+    }
+
+    @Test
+    void aStickerReplacesTheCardWithoutTryingAnEdit() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        assertThat(edits).singleElement().isInstanceOf(EditMessageReplyMarkup.class);
+        verify(sender).send(any(SendSticker.class));
+        verify(sender).delete(CHAT, 5);
+    }
+
+    @Test
+    void aWrongIdNeverDeletesAMembersMessage() {
+        editsAnswer(edit -> Mono.error(TelegramFailures.refused(edit, 400, "Bad Request: message can't be edited")));
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void aCardThatCannotBeDeletedLosesOnlyItsKeyboard() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.error(TelegramFailures.refused(
+            card.delete().orElseThrow(), 400, "Bad Request: message can't be deleted for everyone")));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        assertThat(edits).singleElement().isInstanceOf(EditMessageReplyMarkup.class);
+    }
+
+    @Test
+    void anAppSendersFailedKeyboardDropStillEmitsTheNewMessage() {
+        editsAnswer(edit -> Mono.error(new IllegalStateException("The app's sender is down")));
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void anAppSendersFailedDeleteStillEmitsTheNewMessage() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.error(new IllegalStateException("Down")));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+    }
+
+    @Test
+    void aFailedReplacementSendLeavesTheCard() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.error(TelegramFailures.chatGone(send)));
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectError(ChatUnavailableException.class).verify();
+
+        assertThat(edits).isEmpty();
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void aGoneTextCardGetsANewMessageAndNoDelete() {
+        editsAnswer(edit -> Mono.error(gone()));
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "Card")));
+
+        StepVerifier.create(screens.show(card, screen, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        assertThat(edits).singleElement().isInstanceOf(EditMessageText.class);
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void aCaptionOrUnchangedScreenOnAGoneCardFailsAndSendsNothing() {
+        editsAnswer(edit -> Mono.error(gone()));
+
+        StepVerifier.create(screens.show(card, Screen.caption(Text.of("Stale")), null))
+            .expectError(MessageUnavailableException.class)
+            .verify();
+        StepVerifier.create(screens.show(card, Screen.unchanged(), null))
+            .expectError(MessageUnavailableException.class)
+            .verify();
+
+        assertThat(edits).hasExactlyElementsOfTypes(EditMessageCaption.class, EditMessageReplyMarkup.class);
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void aCaptionOnATextCardFailsAndRemovesNothing() {
+        cardIsOfAnotherKind();
+
+        StepVerifier.create(screens.show(card, Screen.caption(Text.of("Stale")), null))
+            .expectError(MessageKindMismatchException.class)
+            .verify();
+
+        verify(sender, never()).send(any());
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void editOfAStickerScreenFailsBeforeAnyCall() {
+        StepVerifier.create(screens.edit(card, sticker, null))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("show")
+                .hasMessageContaining("Screen.unchanged()"))
+            .verify();
+
+        verify(sender, never()).edit(any());
+        verify(sender, never()).send(any());
+    }
+
+    @Test
+    void editOfACardOfAnotherKindFailsWithTheMismatch() {
+        cardIsOfAnotherKind();
+
+        StepVerifier.create(screens.edit(card, screen, null)).expectError(MessageKindMismatchException.class).verify();
+
+        verify(sender, never()).send(any());
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void aPrivatePhotoRetriedStandaloneUploadsTheBytesAgain() {
+        var uploads = new ArrayList<byte[]>();
+        when(sender.send(any())).thenAnswer(invocation -> {
+            SendPhoto send = invocation.getArgument(0);
+            uploads.add(send.getPhoto().getNewMediaStream().readAllBytes());
+            return uploads.size() == 1 ? Mono.error(refusedPrivately()) : Mono.just(ephemeralCard(901));
+        });
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(),
+                Screen.photo(Media.bytes("chart.png", new byte[] {1, 2, 3}))))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        assertThat(uploads).hasSize(2).allSatisfy(upload -> assertThat(upload).containsExactly(1, 2, 3));
+    }
+
+    @Test
+    void aPublicCardInAPrivateConversationIsKept() {
+        cardIsOfAnotherKind();
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+        var publicCard = MessageRef.chat(String.valueOf(GROUP_ID), 300);
+
+        StepVerifier.create(screens.show(askedInPrivate(), publicCard, renderer.render(screen, alice())))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 901))
+            .verifyComplete();
+
+        assertThat(sendForms).containsExactly("to 7 replying 7001");
+        assertThat(edits).singleElement().isInstanceOf(EditMessageText.class);
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void anEphemeralCardOfAnotherKindIsReplacedPrivatelyAndRemoved() {
+        cardIsOfAnotherKind();
+        sendsAnswer(send -> Mono.just(ephemeralCard(901)));
+        when(sender.delete(any(MessageRef.class))).thenReturn(Mono.empty());
+        var tap = ConversationState.forCommand(wrap(groupEphemeralTapUpdate(1, 900, alice(), "/x")));
+
+        StepVerifier.create(screens.showOnCard(tap, screen))
+            .expectNext(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 901))
+            .verifyComplete();
+
+        assertThat(sendForms).containsExactly("to 7 via cb-1");
+        assertThat(edits.getLast()).isInstanceOf(EditEphemeralMessageReplyMarkup.class);
+        verify(sender).delete(MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 900));
+    }
+
     @DisplayName("edit puts the screen on the message and completes")
     @Test
     void editPutsTheScreenOnTheMessage() {
@@ -580,20 +818,41 @@ class MessageScreenSenderTest {
             .verify();
     }
 
-    private void sendsAnswer(Function<SendMessage, Mono<Message>> answer) {
+    private void sendsAnswer(Function<PartialBotApiMethod<Message>, Mono<Message>> answer) {
         when(sender.send(any())).thenAnswer(invocation -> {
-            SendMessage send = invocation.getArgument(0);
+            PartialBotApiMethod<Message> send = invocation.getArgument(0);
             sendForms.add(form(send));
             return answer.apply(send);
         });
     }
 
+    private void editsAnswer(Function<PartialBotApiMethod<? extends Serializable>, Mono<Void>> answer) {
+        when(sender.edit(any())).thenAnswer(invocation -> {
+            PartialBotApiMethod<? extends Serializable> edit = invocation.getArgument(0);
+            edits.add(edit);
+            return answer.apply(edit);
+        });
+    }
+
+    private void verifyNothingDeleted() {
+        verify(sender, never()).delete(anyString(), anyInt());
+        verify(sender, never()).delete(any(MessageRef.class));
+    }
+
+    /** A card of another kind: an edit of its content is refused, its keyboard is dropped. */
+    private void cardIsOfAnotherKind() {
+        editsAnswer(edit -> edit instanceof EditMessageReplyMarkup || edit instanceof EditEphemeralMessageReplyMarkup
+            ? Mono.empty()
+            : Mono.error(TelegramFailures.kindMismatch(edit)));
+    }
+
     /** "public", or "to" the receiver, "via" the tap, "replacing" the tapped card, "replying" to an ephemeral id. */
-    private static String form(SendMessage send) {
-        var parameters = send.getEphemeralMessageParameters();
+    private static String form(PartialBotApiMethod<?> method) {
+        var parameters = ((CallbackReplyMethod) method).getEphemeralMessageParameters();
         if (parameters == null) {
             return "public";
         }
+        var send = (SendMessage) method;
         var form = new StringBuilder("to " + parameters.getReceiverUserId());
         if (parameters.getCallbackQueryId() != null) {
             form.append(" via ").append(parameters.getCallbackQueryId());

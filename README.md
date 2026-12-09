@@ -328,8 +328,13 @@ public Screen render(List<ShoppingListView> lists, Map<Long, Integer> pending) {
   `Button.url(label, url)`, `Button.close()` (the close button of
   [messages that delete themselves](#messages-that-delete-themselves)) and `Button.raw(button)` for
   any other kind. A label is resolved in the viewer's language, so `{code:fallback}` works.
+- **Files.** `Screen.photo(media)`, `document`, `video`, `animation`, `audio` and `voice` take an optional
+  caption, a `Text` as above; `videoNote(media)` and `sticker(media)` have none. `Media.id(fileId)` is a
+  file Telegram already has, `Media.url(url)` one it fetches, and `Media.bytes(name, bytes)` an upload,
+  read anew for every call, so a retried send uploads it again.
 - **Checks.** Rendering fails with `IllegalArgumentException` when the text is empty or over Telegram's
-  4096 visible characters, or when no `@OnCallback` method handles a button's action.
+  4096 visible characters, a caption is over 1024, or no `@OnCallback` method handles a button's
+  action.
 - **Silent.** `screen.silent()` is the same screen sent without a sound (Telegram's
   `disable_notification`), say for a notice at night: every send of it asks so, including one sent in
   place of a card that cannot be edited. An edit never notifies anyway.
@@ -355,6 +360,26 @@ return Response.deleteCard().then(Response.send(listsScreen.render(lists)));
   sends a new message; a message too old to delete (48 hours) loses its keyboard instead. A step
   Telegram still refuses is logged, and the next steps run.
 
+A screen of any kind goes on a card of any kind. The screen picks the edit: text edits the text, a
+photo, document, video, animation or audio screen the file, its caption and keyboard at once, so a text
+card becomes a photo in place. When Telegram refuses because the card is of another kind (a photo card
+shown text), or no edit makes the screen (a sticker, a voice message, a video note), the card is
+replaced: the screen is sent as a new message, then the card is deleted, or loses its keyboard where
+Telegram keeps it. The keyboard goes first, which Telegram allows only on the bot's own messages, so a
+wrong message id never deletes a member's message. A channel is the exception: a bot allowed to edit
+other admins' posts can drop their keyboard too, so a wrong id there can delete one. A card Telegram says "can't be edited", as it
+says of a sticker shown text, keeps its old message next to the new one.
+
+Two screens change a card without being a message of their own, so they only edit, and fail with the
+card's `MessageUnavailableException` when it is gone instead of sending anything. Like any screen, each
+holds the card's whole keyboard, so one without rows removes its buttons:
+
+```java
+var refresh = Button.of("Refresh", new Refresh());
+return Response.onCard(Screen.caption(t("digest.stale")).row(refresh));   // same chart, new caption, no upload
+return Response.onCard(Screen.unchanged().row(refresh));   // keyboard only
+```
+
 `ScreenSender` does the same from your own code, or when you need the message a screen ended up in:
 `onCard(context, screen)` emits the card or the message sent in its place, and `send(chatId, screen,
 viewer)` / `show(chatId, messageId, screen, viewer)` work outside a command (`viewer` picks the
@@ -364,7 +389,8 @@ ended up. A gone ephemeral card is sent anew to its receiver only; a gone inline
 it has no chat to send to. `edit(ref, screen, viewer)` and `edit(chatId, messageId, screen, viewer)`
 only edit: they complete empty, an unchanged message too, and never send a message in place of one
 that is gone or cannot be edited, but fail with its `MessageUnavailableException`, say for a scheduler
-that updates copies of a notice where they still are. It works without a token too, sending nothing.
+that updates copies of a notice where they still are; a screen no edit makes, such as a sticker, fails
+before any call. It works without a token too, sending nothing.
 
 ```java
 return screens.onCard(context, boardScreen.render(view))
@@ -688,7 +714,8 @@ A call completes on success and fails with a `TelegramCallException`, which carr
 chat id, Telegram's error code and description, and `retryAfter` for a 429. Two subtypes say more:
 
 - `MessageUnavailableException`: the message is gone or can no longer be edited or deleted, so
-  sending a fresh one is safe;
+  sending a fresh one is safe; its subtype `MessageKindMismatchException` says the edit was for another
+  kind of message (text for a photo, say), which is still there as it was;
 - `ChatUnavailableException`: the bot is blocked or removed, or the chat does not exist.
 
 Anything else (a network error, a 5xx, a 429) is a plain `TelegramCallException`: don't assume the
@@ -721,8 +748,9 @@ when(sender.edit(update)).thenReturn(Mono.error(TelegramFailures.messageGone(upd
 when(sender.send(card)).thenReturn(Mono.error(TelegramFailures.rateLimited(card, Duration.ofSeconds(7))));
 ```
 
-It has `messageGone`, `chatGone`, `noAnswer`, `rateLimited`, `refused(method, code, description)`, and
-`notModified` and `alreadyDeleted`, which only `execute` fails with (`edit` and `delete` complete).
+It has `messageGone`, `kindMismatch`, `chatGone`, `noAnswer`, `rateLimited`,
+`refused(method, code, description)`, and `notModified` and `alreadyDeleted`, which only `execute`
+fails with (`edit` and `delete` complete).
 `TelegramResponses` gives the same answers as telegrambots throws them, for a test that stubs a
 `MessageExecutor` or a `TelegramClient`. Don't build those by hand from a message alone: a
 `TelegramApiRequestException` without an error code reads as no answer, whatever its message says.
