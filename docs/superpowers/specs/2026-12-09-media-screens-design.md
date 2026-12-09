@@ -177,7 +177,10 @@ card's kind.
 dropped (`editMessageReplyMarkup` with none, which the spike showed works on every kind of the bot's own
 messages, and which Telegram refuses for a message the bot did not send), then it is deleted. A refused drop
 leaves the card alone; a refused delete (a dice message) leaves it without its keyboard. So a wrong or stale
-message id given to `show(chatId, messageId, Screen.sticker(...))` never deletes a member's message. A channel is
+message id given to `show(chatId, messageId, Screen.sticker(...))` never deletes a member's message. Checked live
+on the owner's own photo and text in a private chat (2026-12-09): every edit, keyboard included, is refused with
+"message can't be edited", except `editMessageMedia`, refused with "message media can't be edited", a kind
+mismatch, so a photo screen takes the replacing path too and only the refused drop keeps the message. A channel is
 the exception, found in the final review: a bot admin allowed to edit other admins' posts can drop their keyboard,
 so a wrong id there can delete one; accepted, since ids never repeat in a chat and only an id the app got wrong
 reaches another admin's post. A failure while removing is logged and the new message is still emitted.
