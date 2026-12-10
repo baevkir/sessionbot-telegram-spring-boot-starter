@@ -53,6 +53,14 @@
   not editable it sends anew, a private reply it retries standalone, and a message too old to delete whose
   keyboard it drops are logged at DEBUG. A refusal it does not recover from is still one WARN.
 
+### Fixed
+
+- `MessageSender.delete(chatId, ids)` deletes every message it can when Telegram keeps one, such as a bot message
+  over 48 hours old (#124). Telegram refuses a whole `deleteMessages` call for one such id and deletes none of the
+  others, so the sender splits a refused call in halves until only the kept messages are left, and the later
+  chunks still go. It then fails once with a `MessageUnavailableException` whose method is a `DeleteMessages` of
+  the ids kept. It used to fail at the first such chunk, with nothing in it or after it deleted.
+
 ## 0.7.0 — 2026-12-08
 
 ### Added

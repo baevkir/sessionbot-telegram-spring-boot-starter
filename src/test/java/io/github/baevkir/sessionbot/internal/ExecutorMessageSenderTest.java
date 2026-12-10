@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -46,6 +47,7 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -169,6 +171,60 @@ class ExecutorMessageSenderTest {
         var ids = IntStream.rangeClosed(1, 250).boxed().toList();
 
         StepVerifier.create(sender.delete("42", ids))
+            .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class))
+            .verify();
+
+        verify(executor, times(2)).executeOrThrow(any());
+    }
+
+    @DisplayName("a message Telegram keeps does not stop the others: they are deleted, then it fails naming it once")
+    @Test
+    void aKeptMessageDoesNotStopTheOthers(CapturedOutput output) throws Exception {
+        var deleted = keeps(3);
+
+        StepVerifier.create(sender.delete("42", List.of(1, 2, 3, 4, 5)))
+            .expectErrorSatisfies(error -> assertThat(keptIds(error)).containsExactly(3))
+            .verify();
+
+        assertThat(deleted).containsExactlyInAnyOrder(1, 2, 4, 5);
+        assertThat(output.getOut().lines().filter(line -> line.contains("WARN ") && line.contains("deleteMessages")))
+            .singleElement().asString().contains("message can't be deleted for everyone");
+    }
+
+    @DisplayName("one kept message among a hundred costs a few calls, not one per message")
+    @Test
+    void oneKeptMessageAmongAHundredCostsAFewCalls() throws Exception {
+        var deleted = keeps(37);
+
+        StepVerifier.create(sender.delete("42", IntStream.rangeClosed(1, 100).boxed().toList()))
+            .expectErrorSatisfies(error -> assertThat(keptIds(error)).containsExactly(37))
+            .verify();
+
+        assertThat(deleted).hasSize(99).doesNotContain(37);
+        verify(executor, atMost(15)).executeOrThrow(any());
+    }
+
+    @DisplayName("a chunk after one with a kept message is still deleted, and every kept one is named")
+    @Test
+    void aChunkAfterAKeptMessageIsStillDeleted() throws Exception {
+        var deleted = keeps(10, 120);
+
+        StepVerifier.create(sender.delete("42", IntStream.rangeClosed(1, 150).boxed().toList()))
+            .expectErrorSatisfies(error -> assertThat(keptIds(error)).containsExactly(10, 120))
+            .verify();
+
+        assertThat(deleted).hasSize(148).doesNotContain(10, 120);
+    }
+
+    @DisplayName("a chunk refused for another reason is not split: it fails at once")
+    @Test
+    void aChunkRefusedForAnotherReasonIsNotSplit() throws Exception {
+        doThrow(answer(403, "Forbidden: bot was kicked from the group chat"))
+            .doThrow(answer(429, "Too Many Requests: retry after 5"))
+            .when(executor).executeOrThrow(any());
+
+        StepVerifier.create(sender.delete("42", List.of(1, 2, 3))).expectError(ChatUnavailableException.class).verify();
+        StepVerifier.create(sender.delete("42", List.of(1, 2, 3)))
             .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class))
             .verify();
 
@@ -348,6 +404,25 @@ class ExecutorMessageSenderTest {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
+    /** Telegram refuses a deleteMessages holding any of {@code kept}, as one too old; emits the ids it deleted. */
+    private List<Integer> keeps(Integer... kept) throws Exception {
+        var deleted = new CopyOnWriteArrayList<Integer>();
+        doAnswer(invocation -> {
+            List<Integer> ids = invocation.<DeleteMessages>getArgument(0).getMessageIds();
+            if (ids.stream().anyMatch(List.of(kept)::contains)) {
+                throw answer(400, "Bad Request: message can't be deleted for everyone");
+            }
+            deleted.addAll(ids);
+            return Boolean.TRUE;
+        }).when(executor).executeOrThrow(any());
+        return deleted;
+    }
+
+    private static List<Integer> keptIds(Throwable error) {
+        assertThat(error).isExactlyInstanceOf(MessageUnavailableException.class);
+        return ((DeleteMessages) ((TelegramCallException) error).getMethod()).getMessageIds();
+    }
+
     private List<DeleteMessages> deleteCalls(int expected) throws Exception {
         ArgumentCaptor<PartialBotApiMethod> calls = ArgumentCaptor.forClass(PartialBotApiMethod.class);
         verify(executor, times(expected)).executeOrThrow(calls.capture());

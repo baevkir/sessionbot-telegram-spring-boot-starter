@@ -30,7 +30,11 @@ public interface MessageSender {
     /** Deletes one message. One that is already gone completes normally; a {@code null} id makes no call. */
     Mono<Void> delete(String chatId, Integer messageId);
 
-    /** Deletes several messages of one chat with deleteMessages, 100 per call. Empty: no call. */
+    /**
+     * Deletes several messages of one chat with deleteMessages, 100 per call. Empty: no call. One Telegram keeps
+     * (over 48 hours old) does not stop the others: they are deleted, then it fails with a
+     * {@link MessageUnavailableException} whose method is a {@code DeleteMessages} of the ids kept.
+     */
     Mono<Void> delete(String chatId, Collection<Integer> messageIds);
 
     /**
