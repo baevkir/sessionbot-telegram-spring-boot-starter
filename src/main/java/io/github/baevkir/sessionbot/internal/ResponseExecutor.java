@@ -134,7 +134,7 @@ public class ResponseExecutor {
     private Mono<Void> remove(MessageRef message) {
         var removed = message.delete().isEmpty()
             ? messageSender.edit(message.editKeyboard(null))
-            : MessageDeletes.delete(messageSender, message).onErrorResume(MessageUnavailableException.class,
+            : MessageDeletes.deleteOrKeep(messageSender, message).onErrorResume(MessageUnavailableException.class,
                 refused -> messageSender.edit(message.editKeyboard(null)));
         return removed.onErrorResume(error -> failed(error, "Removing message {} failed", message));
     }

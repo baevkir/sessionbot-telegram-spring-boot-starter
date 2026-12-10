@@ -86,7 +86,7 @@ public class DeletionTimers {
     public Mono<Void> close(MessageRef message, InlineKeyboardMarkup keyboard) {
         return Mono.defer(() -> {
                 cancel(message);
-                return MessageDeletes.delete(messageSender, message);
+                return MessageDeletes.deleteOrKeep(messageSender, message);
             })
             .onErrorResume(MessageUnavailableException.class, refusal -> keyboard == null
                 ? Mono.empty()

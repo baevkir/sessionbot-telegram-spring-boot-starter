@@ -197,11 +197,11 @@ public class MessageScreenSender implements ScreenSender {
             if (edit.isEmpty()) {
                 return replacedPrivately(card, context, rendered);
             }
-            return messageSender.edit(edit.get())
+            return quietSender().edit(edit.get())
                 .thenReturn(new Shown(card, null))
-                .onErrorResume(MessageUnavailableException.class, refused -> {
-                    if (!rendered.sendable()) {
-                        return Mono.error(refused);
+                .onErrorResume(TelegramCallException.class, failure -> {
+                    if (!(failure instanceof MessageUnavailableException refused) || !rendered.sendable()) {
+                        return unrecovered(failure);
                     }
                     if (refused instanceof MessageKindMismatchException) {
                         return replacedPrivately(card, context, rendered);
@@ -256,13 +256,13 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     /**
-     * Sends {@code send}; a reply Telegram refuses is retried standalone, as a new method from {@code fresh} since an
-     * upload is read once, and what it still refuses is not sent. A call Telegram gave no answer to may have landed,
-     * so it is not sent again: it fails.
+     * Sends {@code send}, logging Telegram's refusals here once; a reply Telegram refuses is retried standalone, as a
+     * new method from {@code fresh} since an upload is read once, and what it still refuses is not sent. A call
+     * Telegram gave no answer to may have landed, so it is not sent again: it fails.
      */
     private Mono<Shown> privately(PartialBotApiMethod<Message> send, boolean replies,
                                   Supplier<PartialBotApiMethod<Message>> fresh, CommandContext context) {
-        var attempt = sent(send);
+        var attempt = sentQuietly(send);
         if (replies) {
             attempt = attempt.onErrorResume(TelegramCallException.class, refused -> {
                 if (refused.getErrorCode() == null) {
@@ -272,12 +272,12 @@ public class MessageScreenSender implements ScreenSender {
                     context.getChatId(), refused.getDescription());
                 var standalone = fresh.get();
                 EphemeralSends.asStandalone(standalone, context);
-                return sent(standalone);
+                return sentQuietly(standalone);
             });
         }
         return attempt.onErrorResume(TelegramCallException.class, refused -> {
             if (refused.getErrorCode() == null) {
-                return Mono.error(refused);
+                return unrecovered(refused);
             }
             log.warn("A private screen was not sent only to its member in chat {}: Telegram refused it ({})",
                 context.getChatId(), refused.getDescription());
@@ -307,11 +307,11 @@ public class MessageScreenSender implements ScreenSender {
             if (edit.isEmpty()) {
                 return replaced(card, rendered, null);
             }
-            return messageSender.edit(edit.get())
+            return quietSender().edit(edit.get())
                 .thenReturn(new Shown(card, null))
-                .onErrorResume(MessageUnavailableException.class, refused -> {
-                    if (!rendered.sendable()) {
-                        return Mono.error(refused);
+                .onErrorResume(TelegramCallException.class, failure -> {
+                    if (!(failure instanceof MessageUnavailableException refused) || !rendered.sendable()) {
+                        return unrecovered(failure);
                     }
                     return refused instanceof MessageKindMismatchException
                         ? replaced(card, rendered, refused)
@@ -335,7 +335,7 @@ public class MessageScreenSender implements ScreenSender {
     private Mono<Shown> replaced(MessageRef card, ScreenRenderer.Rendered rendered,
                                  MessageUnavailableException mismatch) {
         if (card instanceof MessageRef.Inline inline) {
-            return Mono.error(mismatch != null ? mismatch : new IllegalArgumentException("Inline message "
+            return mismatch != null ? unrecovered(mismatch) : Mono.error(new IllegalArgumentException("Inline message "
                 + inline.inlineMessageId() + " cannot show " + ScreenRenderer.aKindOf(rendered.body()) + " screen"));
         }
         log.debug("Card {} cannot show the screen, replacing it", card);
@@ -348,12 +348,12 @@ public class MessageScreenSender implements ScreenSender {
      */
     private Mono<Void> removed(MessageRef card) {
         return messageSender.edit(card.editKeyboard(null))
-            .then(Mono.defer(() -> MessageDeletes.delete(messageSender, card))
+            .then(Mono.defer(() -> MessageDeletes.deleteOrKeep(messageSender, card))
                 .onErrorResume(error -> notRemoved(card, "was not deleted; its keyboard is gone", error)))
             .onErrorResume(error -> notRemoved(card, "is left as it is: its keyboard could not be dropped", error));
     }
 
-    /** Telegram's refusal is logged by the default {@link MessageSender} already; anything else is a warning here. */
+    /** Telegram's refusal is logged where it was refused; anything else is a warning here. */
     private static Mono<Void> notRemoved(MessageRef card, String outcome, Throwable error) {
         if (error instanceof TelegramCallException refused) {
             log.debug("Replaced card {} {} ({})", card, outcome, refused.getDescription());
@@ -379,7 +379,7 @@ public class MessageScreenSender implements ScreenSender {
             case MessageRef.Inline inline -> {
                 log.debug("Inline message {} cannot be edited and has no chat to send the screen to",
                     inline.inlineMessageId());
-                yield Mono.error(gone);
+                yield unrecovered(gone);
             }
         };
     }
@@ -399,6 +399,21 @@ public class MessageScreenSender implements ScreenSender {
 
     private Mono<Shown> sent(PartialBotApiMethod<Message> send) {
         return messageSender.send(send).map(message -> new Shown(MessageRef.of(message), message));
+    }
+
+    private Mono<Shown> sentQuietly(PartialBotApiMethod<Message> send) {
+        return quietSender().send(send).map(message -> new Shown(MessageRef.of(message), message));
+    }
+
+    /** The sender for a call whose refusal this class may recover from, so it logs the refusal itself. */
+    private MessageSender quietSender() {
+        return ExecutorMessageSender.quietOf(messageSender);
+    }
+
+    /** A refusal nothing here recovers from, logged as the default {@link MessageSender} would have. */
+    private static <T> Mono<T> unrecovered(TelegramCallException failure) {
+        ExecutorMessageSender.report(log, failure, false);
+        return Mono.error(failure);
     }
 
     /** Where a screen ended up; {@code sent} is the message sent in place of the card, {@code null} after an edit. */

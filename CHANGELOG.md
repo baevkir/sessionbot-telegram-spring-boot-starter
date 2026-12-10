@@ -38,6 +38,9 @@
   is of another kind (#68), and `TelegramFailures.kindMismatch` / `TelegramResponses.kindMismatch` for tests.
 - `MessageRef.editMedia` and `editCaption` build the edit of a message's file and of its caption (#68), for a chat,
   business, ephemeral or inline-mode message.
+- `MessageSender.quiet()` is the same sender with its failures logged at DEBUG (#118), for a caller that reports
+  them itself, such as one that retries a notice on a schedule; the failures it returns are the same. With
+  `withTimeout`, in either order, its timeouts are DEBUG too. An app's own `MessageSender` returns itself.
 
 ### Changed
 
@@ -46,6 +49,9 @@
 - A `MessageSender` edit Telegram refuses because the message is of another kind fails with
   `MessageKindMismatchException` (#68), a `MessageUnavailableException`, instead of a plain `TelegramCallException`,
   so a `catch (MessageUnavailableException)` now takes it.
+- A refusal the starter recovers from is no longer a WARN (#118): a card of another kind it replaces, one gone or
+  not editable it sends anew, a private reply it retries standalone, and a message too old to delete whose
+  keyboard it drops are logged at DEBUG. A refusal it does not recover from is still one WARN.
 
 ## 0.7.0 — 2026-12-08
 

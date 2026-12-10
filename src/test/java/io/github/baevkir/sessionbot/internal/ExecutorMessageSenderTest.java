@@ -230,7 +230,49 @@ class ExecutorMessageSenderTest {
         StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
 
         assertThat(output.getOut().split("sendmessage failed in chat 42", -1)).hasSize(2);
-        assertThat(output.getOut()).contains("at io.github.baevkir.sessionbot");
+        assertThat(output.getOut()).contains("WARN " + ExecutorMessageSender.class.getName())
+            .contains("at io.github.baevkir.sessionbot");
+    }
+
+    @DisplayName("a quiet sender logs a failure at debug only and fails with the same exception")
+    @Test
+    void aQuietSenderLogsAFailureAtDebugOnly(CapturedOutput output) throws Exception {
+        doThrow(new TelegramApiException("timeout")).when(executor).executeOrThrow(any(SendMessage.class));
+        doThrow(answer(400, "Bad Request: message can't be edited")).when(executor)
+            .executeOrThrow(any(EditMessageText.class));
+
+        try (var _ = debugLogs()) {
+            StepVerifier.create(sender.quiet().send(card))
+                .expectErrorSatisfies(error -> assertThat(error).isExactlyInstanceOf(TelegramCallException.class)
+                    .hasCauseInstanceOf(TelegramApiException.class))
+                .verify();
+            StepVerifier.create(sender.quiet().edit(edit)).expectError(MessageUnavailableException.class).verify();
+        }
+
+        var logged = ExecutorMessageSender.class.getName() + " -- ";
+        assertThat(output.getOut()).contains("DEBUG " + logged + "Telegram call got no answer")
+            .contains("DEBUG " + logged + "editmessagetext failed in chat 42")
+            .doesNotContain("WARN " + logged + "Telegram call got no answer")
+            .doesNotContain("WARN " + logged + "editmessagetext");
+    }
+
+    @DisplayName("a quiet sender with a timeout logs the timeout at debug only, whichever was asked first")
+    @Test
+    void aQuietTimedSenderLogsItsTimeoutAtDebugOnly(CapturedOutput output) throws Exception {
+        doAnswer(invocation -> hangUntilInterrupted(new CountDownLatch(1))).when(executor).executeOrThrow(any());
+        var timeout = Duration.ofMillis(100);
+
+        try (var _ = debugLogs()) {
+            for (var timed : List.of(sender.quiet().withTimeout(timeout), sender.withTimeout(timeout).quiet())) {
+                StepVerifier.create(timed.send(card))
+                    .expectErrorSatisfies(error -> assertThat(error).hasCauseInstanceOf(TimeoutException.class))
+                    .verify(Duration.ofSeconds(5));
+            }
+        }
+
+        assertThat(output.getOut().split("DEBUG " + TimedMessageSender.class.getName(), -1)).hasSize(3);
+        assertThat(output.getOut()).doesNotContain("WARN " + TimedMessageSender.class.getName())
+            .doesNotContain("WARN " + ExecutorMessageSender.class.getName() + " -- Telegram call got no answer");
     }
 
     @DisplayName("a call that fails after its caller stopped waiting is logged at debug only, and nothing is dropped")
@@ -390,11 +432,17 @@ class ExecutorMessageSenderTest {
         throw new TelegramApiException("never interrupted");
     }
 
-    /** Turns on this sender's debug logs until closed. */
+    /** Turns on this sender's debug logs, and a timed one's, until closed. */
     private static AutoCloseable debugLogs() {
         var logger = (Logger) LoggerFactory.getLogger(ExecutorMessageSender.class);
+        var timed = (Logger) LoggerFactory.getLogger(TimedMessageSender.class);
         var level = logger.getLevel();
+        var timedLevel = timed.getLevel();
         logger.setLevel(Level.DEBUG);
-        return () -> logger.setLevel(level);
+        timed.setLevel(Level.DEBUG);
+        return () -> {
+            logger.setLevel(level);
+            timed.setLevel(timedLevel);
+        };
     }
 }

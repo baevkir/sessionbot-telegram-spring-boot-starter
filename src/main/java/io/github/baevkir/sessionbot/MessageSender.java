@@ -59,4 +59,12 @@ public interface MessageSender {
     default MessageSender withTimeout(Duration timeout) {
         return new TimedMessageSender(this, timeout);
     }
+
+    /**
+     * This sender with its failures logged at DEBUG, for a caller that reports them itself; the failures it returns
+     * are the same. The default is this sender, whose logging is its own.
+     */
+    default MessageSender quiet() {
+        return this;
+    }
 }
