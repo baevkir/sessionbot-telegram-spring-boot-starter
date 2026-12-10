@@ -72,7 +72,8 @@ public interface ScreenSender {
     }
 
     /**
-     * Sends an album and emits its messages, one per item, so each can be shown a screen of its own later. The
+     * Sends an album and emits its messages, one per item, so each can be shown a screen of its own later. An album
+     * is only sent: shown on a card or edited onto one, it fails with an {@code IllegalArgumentException}. The
      * default cannot.
      */
     default Mono<List<Message>> sendAlbum(String chatId, Screen album, User viewer) {
