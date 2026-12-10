@@ -728,7 +728,7 @@ sender.send(card).map(Message::getMessageId).onErrorComplete()
 sender.edit(update)
       .onErrorResume(MessageUnavailableException.class, ex -> sender.send(fresh).then())
 
-// tidy up; whatever is already gone is fine
+// tidy up; whatever is already gone, or too old to delete, is fine
 sender.delete(chatId, promptIds).onErrorComplete()
 
 // back off when Telegram answers 429
@@ -740,7 +740,10 @@ sender.send(message).retryWhen(Retry.from(signals -> signals.concatMap(signal ->
 
 `send` takes any method that answers with a `Message` (text, photo, document, ...); `sendMediaGroup`
 sends an album; `edit` takes any edit method; `delete` takes one id or many (sent as `deleteMessages`,
-100 per call); `execute` takes anything else.
+100 per call); `execute` takes anything else. Telegram refuses a whole `deleteMessages` call when one
+message in it cannot be deleted (a bot message over 48 hours old), so the sender splits a refused call
+until only such messages are left: the others are deleted, and the `MessageUnavailableException` that
+follows names the kept ids in its method, a `DeleteMessages`.
 
 `sendWithResult` sends like `send` but emits a `SentMessage`, so it also takes a send that gives no
 message: a reply only the tapper sees (`callbackOnly()`). Its `ref()` is the sent message's

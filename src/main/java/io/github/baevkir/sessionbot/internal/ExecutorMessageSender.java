@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.MessageExecutor;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageSender;
+import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import lombok.extern.slf4j.Slf4j;
@@ -89,12 +90,10 @@ public class ExecutorMessageSender implements MessageSender {
     @Override
     public Mono<Void> delete(String chatId, Collection<Integer> messageIds) {
         List<Integer> ids = messageIds.stream().filter(Objects::nonNull).distinct().toList();
-        return Flux.fromIterable(chunksOf(ids))
-            .concatMap(chunk -> {
-                var delete = DeleteMessages.builder().chatId(chatId).messageIds(chunk).build();
-                return reported(done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted));
-            })
-            .then();
+        return reported(Flux.fromIterable(chunksOf(ids))
+            .concatMap(chunk -> kept(chatId, chunk))
+            .collectList()
+            .flatMap(kept -> kept.isEmpty() ? Mono.<Void>empty() : Mono.error(keptRefusal(chatId, kept))));
     }
 
     @Override
@@ -193,11 +192,45 @@ public class ExecutorMessageSender implements MessageSender {
         }
     }
 
+    /**
+     * Deletes the messages and emits those Telegram keeps. A deleteMessages holding one it keeps (over 48 hours old)
+     * deletes none, so a refused one is split in halves until only the kept messages are left.
+     */
+    private Flux<Kept> kept(String chatId, List<Integer> ids) {
+        var delete = DeleteMessages.builder().chatId(chatId).messageIds(ids).build();
+        return done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted)
+            .thenMany(Flux.<Kept>empty())
+            .onErrorResume(MessageUnavailableException.class, refused -> {
+                if (ids.size() == 1) {
+                    return Flux.just(new Kept(ids.getFirst(), refused));
+                }
+                log.debug("Telegram refused to delete {} messages in chat {} at once ({}); deleting each half apart",
+                    ids.size(), chatId, refused.getDescription());
+                var half = ids.size() / 2;
+                return Flux.concat(kept(chatId, List.copyOf(ids.subList(0, half))),
+                    kept(chatId, List.copyOf(ids.subList(half, ids.size()))));
+            });
+    }
+
+    /** One refusal for every message Telegram kept: a deleteMessages of their ids, with the first one's answer. */
+    private static MessageUnavailableException keptRefusal(String chatId, List<Kept> kept) {
+        var first = kept.getFirst().refusal();
+        var delete = DeleteMessages.builder().chatId(chatId)
+            .messageIds(kept.stream().map(Kept::messageId).toList())
+            .build();
+        return new MessageUnavailableException(delete, chatId, first.getErrorCode(), first.getDescription(),
+            first.getRetryAfter(), first);
+    }
+
     private static List<List<Integer>> chunksOf(List<Integer> ids) {
         List<List<Integer>> chunks = new ArrayList<>();
         for (int i = 0; i < ids.size(); i += DELETE_CHUNK) {
             chunks.add(List.copyOf(ids.subList(i, Math.min(i + DELETE_CHUNK, ids.size()))));
         }
         return chunks;
+    }
+
+    /** A message Telegram would not delete, with its refusal. */
+    private record Kept(Integer messageId, MessageUnavailableException refusal) {
     }
 }
