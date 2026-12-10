@@ -147,5 +147,6 @@ class TimedMessageSenderTest {
         var offline = new OfflineMessageSender();
 
         assertThat(offline.withTimeout(TIMEOUT)).isSameAs(offline);
+        assertThat(offline.quiet()).isSameAs(offline);
     }
 }

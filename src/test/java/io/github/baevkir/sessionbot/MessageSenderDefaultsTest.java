@@ -58,6 +58,12 @@ class MessageSenderDefaultsTest {
         assertThat(sender.calls).isEmpty();
     }
 
+    @DisplayName("an application's own sender is its own quiet view, since its logging is its own")
+    @Test
+    void anOwnSenderIsItsOwnQuietView() {
+        assertThat(sender.quiet()).isSameAs(sender);
+    }
+
     /** Implements only the methods MessageSender had before the ref-based ones, and records the calls. */
     private static final class OldSender implements MessageSender {
 

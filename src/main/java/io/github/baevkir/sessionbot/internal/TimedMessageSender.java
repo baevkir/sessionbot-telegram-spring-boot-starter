@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.event.Level;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
@@ -24,10 +25,17 @@ public final class TimedMessageSender implements MessageSender {
 
     private final MessageSender sender;
     private final Duration timeout;
+    private final boolean quiet;
 
     public TimedMessageSender(MessageSender sender, Duration timeout) {
+        this(sender, timeout, false);
+    }
+
+    /** With a {@code quiet} sender, a call with no answer in time is logged at DEBUG. */
+    TimedMessageSender(MessageSender sender, Duration timeout, boolean quiet) {
         this.sender = Objects.requireNonNull(sender, "sender");
         this.timeout = requirePositive(timeout);
+        this.quiet = quiet;
     }
 
     @Override
@@ -75,7 +83,12 @@ public final class TimedMessageSender implements MessageSender {
     /** The same sender bounded by {@code timeout} instead of this one's. */
     @Override
     public MessageSender withTimeout(Duration timeout) {
-        return new TimedMessageSender(sender, timeout);
+        return new TimedMessageSender(sender, timeout, quiet);
+    }
+
+    @Override
+    public MessageSender quiet() {
+        return quiet ? this : new TimedMessageSender(sender.quiet(), timeout, true);
     }
 
     static Duration requirePositive(Duration timeout) {
@@ -93,7 +106,7 @@ public final class TimedMessageSender implements MessageSender {
     private TelegramCallException timedOut(PartialBotApiMethod<?> method, String chatId) {
         var failure = new TelegramCallException(method, chatId, null, null, null,
             new TimeoutException("No answer within " + timeout));
-        log.warn("{}: no answer within {}", failure.getMessage(), timeout);
+        log.atLevel(quiet ? Level.DEBUG : Level.WARN).log("{}: no answer within {}", failure.getMessage(), timeout);
         return failure;
     }
 }
