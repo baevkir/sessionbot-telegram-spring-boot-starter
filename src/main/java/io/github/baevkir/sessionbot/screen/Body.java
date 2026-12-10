@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.screen;
 
 import io.github.baevkir.sessionbot.text.Text;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 
@@ -10,7 +11,8 @@ import java.util.Objects;
  * may add kinds and components, so a switch over it needs a {@code default} branch.
  */
 public sealed interface Body
-    permits Body.TextBody, Body.MediaBody, Body.CaptionBody, Body.UnchangedBody, Body.AlbumBody {
+    permits Body.TextBody, Body.MediaBody, Body.CaptionBody, Body.UnchangedBody, Body.AlbumBody, Body.LocationBody,
+    Body.VenueBody, Body.ContactBody, Body.DiceBody, Body.PollBody {
 
     record TextBody(Text text) implements Body {
 
@@ -46,6 +48,39 @@ public sealed interface Body
 
         public AlbumBody {
             items = List.copyOf(items);
+        }
+    }
+
+    /** A point on the map; with a period, a live location, which an edit moves until the period ends. */
+    record LocationBody(double latitude, double longitude, Duration livePeriod) implements Body {
+    }
+
+    record VenueBody(double latitude, double longitude, String title, String address) implements Body {
+
+        public VenueBody {
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(address, "address");
+        }
+    }
+
+    record ContactBody(String phoneNumber, String firstName) implements Body {
+
+        public ContactBody {
+            Objects.requireNonNull(phoneNumber, "phoneNumber");
+            Objects.requireNonNull(firstName, "firstName");
+        }
+    }
+
+    /** An animated dice of the emoji's kind; {@code null} for Telegram's default, 🎲. */
+    record DiceBody(String emoji) implements Body {
+    }
+
+    /** A poll; {@code anonymous} {@code null} for Telegram's default. */
+    record PollBody(String question, List<String> options, Boolean anonymous) implements Body {
+
+        public PollBody {
+            Objects.requireNonNull(question, "question");
+            options = List.copyOf(options);
         }
     }
 }

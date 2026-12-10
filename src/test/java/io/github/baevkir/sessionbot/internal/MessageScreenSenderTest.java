@@ -25,13 +25,17 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.polls.SendPoll;
 import org.telegram.telegrambots.meta.api.methods.send.CallbackReplyMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendDice;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
+import org.telegram.telegrambots.meta.api.methods.send.SendVenue;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageLiveLocation;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
@@ -46,6 +50,7 @@ import reactor.test.StepVerifier;
 
 import java.io.IOException;
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -701,6 +706,65 @@ class MessageScreenSenderTest {
         StepVerifier.create(screens.sendEphemeral(ConversationState.forCommand(Fixtures.commandWrapper("/x")), album))
             .expectNext(MessageRef.chat(CHAT, 11))
             .verifyComplete();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aDiceOrPollSentPrivatelyInAGroupIsDroppedWithAWarning(CapturedOutput output) {
+        var dice = Screen.dice();
+        var poll = Screen.poll("Lunch?", List.of("Pizza", "Soup"));
+        var tap = ConversationState.forCommand(wrap(groupTapUpdate(1, 500, alice(), "/x")));
+
+        StepVerifier.create(screens.sendEphemeral(askedInPrivate(), dice)).verifyComplete();
+        StepVerifier.create(screens.sendEphemeral(tappedInPrivate(), render(poll))).verifyComplete();
+        StepVerifier.create(screens.showOnCardEphemeral(tap, renderer.render(dice, alice()))).verifyComplete();
+
+        verify(sender, never()).send(any());
+        assertThat(output).contains("WARN").contains("Telegram sends no dice privately")
+            .contains("Telegram sends no poll privately");
+    }
+
+    @Test
+    void aDiceOrPollSentPrivatelyInAPrivateChatIsSent() {
+        when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 11, "")));
+        var privateChat = ConversationState.forCommand(Fixtures.commandWrapper("/x"));
+
+        StepVerifier.create(screens.sendEphemeral(privateChat, Screen.dice()))
+            .expectNext(MessageRef.chat(CHAT, 11))
+            .verifyComplete();
+        StepVerifier.create(screens.sendEphemeral(privateChat, Screen.poll("Lunch?", List.of("Pizza", "Soup"))))
+            .expectNext(MessageRef.chat(CHAT, 11))
+            .verifyComplete();
+
+        verify(sender).send(any(SendDice.class));
+        verify(sender).send(any(SendPoll.class));
+    }
+
+    @Test
+    void aVenueReplacesATextCard() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(card, Screen.venue(50.45, 30.52, "Office", "Main st. 1"), null))
+            .expectNext(MessageRef.chat(CHAT, 6))
+            .verifyComplete();
+
+        assertThat(edits).singleElement().isInstanceOf(EditMessageReplyMarkup.class);
+        verify(sender).send(any(SendVenue.class));
+        verify(sender).delete(CHAT, 5);
+    }
+
+    @Test
+    void aLiveLocationMovesTheCardInPlace() {
+        editsAnswer(edit -> Mono.empty());
+
+        StepVerifier.create(screens.show(card, Screen.liveLocation(50.45, 30.52, Duration.ofHours(1)), null))
+            .expectNext(card)
+            .verifyComplete();
+
+        assertThat(edits).singleElement().isInstanceOf(EditMessageLiveLocation.class);
+        verify(sender, never()).send(any());
     }
 
     @Test

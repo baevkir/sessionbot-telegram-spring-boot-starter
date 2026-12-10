@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -196,5 +197,52 @@ class ScreenTest {
     @Test
     void aGridNeedsAPositiveWidth() {
         assertThatThrownBy(() -> Keyboard.of().grid(0, List.of())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void eachPlaceContactDiceAndPollFactoryKeepsItsData() {
+        assertThat(Screen.location(50.45, 30.52).body()).isEqualTo(new Body.LocationBody(50.45, 30.52, null));
+        assertThat(Screen.liveLocation(50.45, 30.52, Duration.ofHours(1)).body())
+            .isEqualTo(new Body.LocationBody(50.45, 30.52, Duration.ofHours(1)));
+        assertThat(Screen.venue(50.45, 30.52, "Office", "Main st. 1").body())
+            .isEqualTo(new Body.VenueBody(50.45, 30.52, "Office", "Main st. 1"));
+        assertThat(Screen.contact("+380001112233", "Ann").body())
+            .isEqualTo(new Body.ContactBody("+380001112233", "Ann"));
+        assertThat(Screen.dice().body()).isEqualTo(new Body.DiceBody(null));
+        assertThat(Screen.dice("🎯").body()).isEqualTo(new Body.DiceBody("🎯"));
+        assertThat(Screen.poll("Lunch?", List.of("Pizza", "Soup")).body())
+            .isEqualTo(new Body.PollBody("Lunch?", List.of("Pizza", "Soup"), null));
+    }
+
+    @Test
+    void onlyAPollIsAnonymousOrNot() {
+        var poll = Screen.poll("Lunch?", List.of("Pizza", "Soup")).row(Button.data("Go", "/go")).silent();
+
+        var named = poll.anonymous(false);
+
+        assertThat(named.body()).isEqualTo(new Body.PollBody("Lunch?", List.of("Pizza", "Soup"), false));
+        assertThat(named.keyboard()).isEqualTo(poll.keyboard());
+        assertThat(named.isSilent()).isTrue();
+        assertThatThrownBy(() -> Screen.dice().anonymous(true)).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("poll");
+    }
+
+    @Test
+    void aPollKeepsItsOwnCopyOfTheOptions() {
+        var options = new ArrayList<>(List.of("Pizza", "Soup"));
+        var poll = Screen.poll("Lunch?", options);
+
+        options.add("Salad");
+
+        assertThat(((Body.PollBody) poll.body()).options()).containsExactly("Pizza", "Soup");
+    }
+
+    @Test
+    void aPlaceContactDiceOrPollNeedsItsData() {
+        assertThatThrownBy(() -> Screen.liveLocation(1, 2, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.venue(1, 2, null, "a")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.contact("+1", null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.dice(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Screen.poll(null, List.of("a", "b"))).isInstanceOf(NullPointerException.class);
     }
 }

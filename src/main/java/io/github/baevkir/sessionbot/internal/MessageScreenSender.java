@@ -125,7 +125,10 @@ public class MessageScreenSender implements ScreenSender {
         return shownOnCard(context, rendered).map(Shown::ref);
     }
 
-    /** Sends the screen only to the member who acts; in a private chat, as a plain send. */
+    /**
+     * Sends the screen only to the member who acts; in a private chat, as a plain send. A dice, a poll or an album,
+     * which Telegram sends to no single member, is dropped with a WARN anywhere else.
+     */
     public Mono<MessageRef> sendEphemeral(CommandContext context, ScreenRenderer.Rendered rendered) {
         return sentPrivately(context, rendered).map(Shown::ref);
     }
@@ -151,6 +154,9 @@ public class MessageScreenSender implements ScreenSender {
             }
             Supplier<PartialBotApiMethod<Message>> fresh = () -> ScreenMethods.send(rendered, context.getChatId());
             var replacement = fresh.get();
+            if (!EphemeralSends.deliverable(replacement)) {
+                return dropped(context, rendered).map(Shown::ref);
+            }
             EphemeralSends.asReplacement(replacement, acting);
             return privately(replacement, true, fresh, context).map(Shown::ref);
         });
@@ -207,7 +213,10 @@ public class MessageScreenSender implements ScreenSender {
         return card instanceof MessageRef.Ephemeral ? sent.flatMap(shown -> removed(card).thenReturn(shown)) : sent;
     }
 
-    /** The screen sent only to the member who acts, or sent plainly in a private chat; empty when refused. */
+    /**
+     * The screen sent only to the member who acts, or sent plainly in a private chat; empty when refused, or for a
+     * screen Telegram sends to no single member.
+     */
     private Mono<Shown> sentPrivately(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
             if (rendered.isAlbum()) {
@@ -217,6 +226,9 @@ public class MessageScreenSender implements ScreenSender {
             var send = fresh.get();
             if (inPrivateChat(context)) {
                 return sent(send);
+            }
+            if (!EphemeralSends.deliverable(send)) {
+                return dropped(context, rendered);
             }
             return privately(send, EphemeralSends.asReply(send, context), fresh, context);
         });
@@ -228,7 +240,13 @@ public class MessageScreenSender implements ScreenSender {
             return album(context.getChatId(), rendered).mapNotNull(MessageScreenSender::first)
                 .map(message -> new Shown(MessageRef.of(message), message));
         }
-        log.warn("Telegram sends no album privately, so one was dropped in chat {}", context.getChatId());
+        return dropped(context, rendered);
+    }
+
+    /** A screen Telegram sends to no single member (a dice, a poll, an album) is dropped, as it would post publicly. */
+    private static Mono<Shown> dropped(CommandContext context, ScreenRenderer.Rendered rendered) {
+        log.warn("Telegram sends no {} privately, so one was dropped in chat {}",
+            ScreenRenderer.kindOf(rendered.body()), context.getChatId());
         return Mono.empty();
     }
 
