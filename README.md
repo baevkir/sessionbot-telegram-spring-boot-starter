@@ -396,11 +396,13 @@ viewer)` / `show(chatId, messageId, screen, viewer)` work outside a command (`vi
 language). `showOnCard(context, screen)` and `show(ref, screen, viewer)` do the same on a card of any
 kind (a chat, business, ephemeral or inline-mode message) and emit the `MessageRef` of where the screen
 ended up. A gone ephemeral card is sent anew to its receiver only; a gone inline-mode card fails, since
-it has no chat to send to. `edit(ref, screen, viewer)` and `edit(chatId, messageId, screen, viewer)`
-only edit: they complete empty, an unchanged message too, and never send a message in place of one
-that is gone or cannot be edited, but fail with its `MessageUnavailableException`, say for a scheduler
-that updates copies of a notice where they still are; a screen no edit makes, such as a sticker, fails
-before any call. It works without a token too, sending nothing.
+it has no chat to send to, and an inline-mode card takes no upload: `Media.bytes` on one fails before
+any call, while `Media.id` and `Media.url` work. `edit(ref, screen, viewer)` and `edit(chatId,
+messageId, screen, viewer)` only edit: they complete empty, an unchanged message too, and never send a
+message in place of one that is gone or cannot be edited, but fail with its
+`MessageUnavailableException`, say for a scheduler that updates copies of a notice where they still are;
+a screen no edit makes, such as a sticker, fails before any call. It works without a token too, sending
+nothing.
 
 ```java
 return screens.onCard(context, boardScreen.render(view))
@@ -673,22 +675,24 @@ In a group, a command can run so that only the member who uses it sees it. Mark 
 @BotCommand(value = "balance", description = "My balance", ephemeral = true)
 ```
 
-Telegram marks the command in the group's menu. Picked from the menu, it reaches the bot as an ephemeral
-message, which only that member and the bot see, and its whole conversation stays private: the prompts, the
-member's answers and the result are shown to that member only, and the others see nothing. The same command
-typed by hand reaches the bot as an ordinary message and runs publicly. A tap on a button of an ephemeral
-message, one the bot sent itself included, opens or continues a private conversation too.
-`CommandContext.isEphemeral()` says whether a conversation is private. Private chats are unchanged:
-`ephemeral` does nothing there.
+Telegram marks the command in the group's menu. Picked from the menu, or from the suggestions Telegram shows
+while the member types `/`, it reaches the bot as an ephemeral message, which only that member and the bot
+see, and its whole conversation stays private: the prompts, the member's answers and the result are shown to
+that member only, and the others see nothing. The same command typed by hand reaches the bot as an ordinary
+message and runs publicly. A tap on a button of an ephemeral message, one the bot sent itself included,
+opens or continues a private conversation too. `CommandContext.isEphemeral()` says whether a conversation is
+private. Private chats are unchanged: `ephemeral` does nothing there.
 
 A private conversation sends what its command returns to the member only, as a reply to their tap or to
 their ephemeral message, and its prompts open the member's reply field. Telegram accepts such a reply for
 about 15 seconds after the tap or the message; after that, or when the member acted publicly, a private
 message needs the bot to be an admin of the group. A message Telegram refuses to send privately is logged
-and not sent, and so is one that cannot be private (an album, a poll, a forwarded or copied message): what
-a private conversation returns never posts in the group. A message for another chat, such as the member's
-private chat with the bot, goes out as built. Edits, deletes and answers to the tap act on the message
-they name; when the message to edit is gone, the screen is sent to the member only.
+and not sent, and so is one that cannot be private (an album, a poll, a forwarded or copied message): what a
+private conversation returns never posts in the group. A message for another chat, such as the member's
+private chat with the bot, goes out as built. Edits, deletes and answers to the tap act on the message they
+name; when the message to edit is gone, the screen is sent to the member only, and a public card that cannot
+show it (one of another kind, or a screen no edit makes) stays as the group sees it instead of being
+replaced.
 
 What your own code sends through `MessageSender`, `SelfDeletingMessages` or `ScreenSender.send(chatId, …)`
 goes out as built, during a private conversation too: send from a command with

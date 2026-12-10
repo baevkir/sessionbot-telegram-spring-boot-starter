@@ -145,7 +145,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     public Mono<MessageRef> showOnCardEphemeral(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            rendered.single();
+            rendered.requireSingle();
             if (inPrivateChat(context)) {
                 return showOnCard(context, rendered);
             }
@@ -169,9 +169,9 @@ public class MessageScreenSender implements ScreenSender {
 
     private Mono<Shown> shownOnCard(CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            rendered.single();
+            rendered.requireSingle();
             var inaccessible = context.getOpeningCallbackMessage().filter(card -> !(card instanceof Message));
-            if (inaccessible.isPresent()) {
+            if (inaccessible.isPresent() && rendered.sendable()) {
                 return sentAnew(context, rendered);
             }
             return context.getOpeningCallbackMessageRef()
@@ -193,7 +193,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     private Mono<Shown> shownPrivately(MessageRef card, CommandContext context, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            var edit = ScreenMethods.edit(rendered.single(), card);
+            var edit = ScreenMethods.edit(rendered.requireSingle(), card);
             if (edit.isEmpty()) {
                 return replacedPrivately(card, context, rendered);
             }
@@ -303,7 +303,7 @@ public class MessageScreenSender implements ScreenSender {
      */
     private Mono<Shown> shown(MessageRef card, ScreenRenderer.Rendered rendered) {
         return Mono.defer(() -> {
-            var edit = ScreenMethods.edit(rendered.single(), card);
+            var edit = ScreenMethods.edit(rendered.requireSingle(), card);
             if (edit.isEmpty()) {
                 return replaced(card, rendered, null);
             }
@@ -322,7 +322,7 @@ public class MessageScreenSender implements ScreenSender {
 
     /** Edits the card into the screen, never sending; a screen no edit makes fails before any call. */
     private Mono<Void> edited(MessageRef card, ScreenRenderer.Rendered rendered) {
-        return Mono.defer(() -> messageSender.edit(ScreenMethods.edit(rendered.single(), card)
+        return Mono.defer(() -> messageSender.edit(ScreenMethods.edit(rendered.requireSingle(), card)
             .orElseThrow(() -> new IllegalArgumentException(capitalized(ScreenRenderer.aKindOf(rendered.body()))
                 + " screen cannot be edited onto a message: show it, which replaces the message, or change only the "
                 + "keyboard with Screen.unchanged()"))));

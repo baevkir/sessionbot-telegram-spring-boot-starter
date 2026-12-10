@@ -85,7 +85,7 @@ final class GroupChats {
         if (prompt.getEphemeralMessageParameters() != null) {
             return;
         }
-        asEphemeralPrompt(prompt);
+        asPrompt(prompt);
         if (prompt.getReplyParameters() == null && prompt.getReplyToMessageId() == null) {
             latestMessageId(conversation).ifPresent(messageId -> prompt.setReplyParameters(ReplyParameters.builder()
                 .messageId(messageId)
@@ -94,8 +94,8 @@ final class GroupChats {
         }
     }
 
-    /** Makes a private prompt open its member's reply field: a {@code ForceReply} when it has no markup. */
-    static void asEphemeralPrompt(SendMessage prompt) {
+    /** Makes a prompt open its member's reply field: a selective {@code ForceReply} when it has no markup. */
+    static void asPrompt(SendMessage prompt) {
         if (prompt.getReplyMarkup() == null) {
             prompt.setReplyMarkup(ForceReplyKeyboard.builder().forceReply(true).selective(true).build());
         }

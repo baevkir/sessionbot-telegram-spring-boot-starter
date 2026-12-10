@@ -458,6 +458,23 @@ class MessageScreenSenderTest {
     }
 
     @Test
+    void aCaptionOrUnchangedScreenOnAnInaccessibleCardFailsWithTheCardsRefusal() {
+        editsAnswer(edit -> Mono.error(gone()));
+
+        StepVerifier.create(screens.showOnCard(ConversationState.forCommand(inaccessibleTap()),
+                Screen.caption(Text.of("Stale"))))
+            .expectError(MessageUnavailableException.class)
+            .verify();
+        StepVerifier.create(screens.onCard(ConversationState.forCommand(inaccessibleTap()), Screen.unchanged()))
+            .expectError(MessageUnavailableException.class)
+            .verify();
+
+        assertThat(edits).hasExactlyElementsOfTypes(EditMessageCaption.class, EditMessageReplyMarkup.class);
+        assertThat(((EditMessageCaption) edits.getFirst()).getMessageId()).isEqualTo(100);
+        verify(sender, never()).send(any());
+    }
+
+    @Test
     void onCardOnAnInlineCardEmitsNothingAfterTheEdit() {
         when(sender.edit(any())).thenReturn(Mono.empty());
 
@@ -511,6 +528,30 @@ class MessageScreenSenderTest {
         order.verify(sender).edit(any(EditMessageReplyMarkup.class));
         order.verify(sender).delete(CHAT, 5);
         assertThat(((EditMessageReplyMarkup) edits.getLast()).getReplyMarkup()).isNull();
+    }
+
+    @Test
+    void anUploadRefusedAsAKindMismatchIsReadAgainForTheReplacement() {
+        var uploads = new ArrayList<byte[]>();
+        when(sender.edit(any())).thenAnswer(invocation -> {
+            if (invocation.getArgument(0) instanceof EditMessageMedia edit) {
+                uploads.add(edit.getMedia().getNewMediaStream().readAllBytes());
+                return Mono.error(TelegramFailures.kindMismatch(edit));
+            }
+            return Mono.empty();
+        });
+        when(sender.send(any())).thenAnswer(invocation -> {
+            SendPhoto send = invocation.getArgument(0);
+            uploads.add(send.getPhoto().getNewMediaStream().readAllBytes());
+            return Mono.just(Fixtures.message(CHAT_ID, 6, ""));
+        });
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(card, Screen.photo(Media.bytes("chart.png", new byte[] {1, 2, 3})), null))
+            .expectNext(MessageRef.chat(CHAT, 6))
+            .verifyComplete();
+
+        assertThat(uploads).hasSize(2).allSatisfy(upload -> assertThat(upload).containsExactly(1, 2, 3));
     }
 
     @Test

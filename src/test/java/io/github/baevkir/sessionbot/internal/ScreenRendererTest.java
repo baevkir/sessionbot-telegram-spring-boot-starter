@@ -282,8 +282,8 @@ class ScreenRendererTest {
     void anAlbumIsNoSingleMessage() {
         var single = renderer.render(photo("a"), null);
 
-        assertThat(single.single()).isSameAs(single);
-        assertThatThrownBy(() -> renderer.render(Screen.album(photo("a"), photo("b")), null).single())
+        assertThat(single.requireSingle()).isSameAs(single);
+        assertThatThrownBy(() -> renderer.render(Screen.album(photo("a"), photo("b")), null).requireSingle())
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("album");
     }

@@ -218,7 +218,7 @@ public final class ScreenRenderer {
         }
 
         /** This screen, failing for an album: it is several messages, so it never goes on one card. */
-        public Rendered single() {
+        public Rendered requireSingle() {
             if (isAlbum()) {
                 throw new IllegalArgumentException("An album is several messages: send it with Response.send, "
                     + "ScreenSender.send or sendAlbum, and show or edit each of its messages as a screen of its own");

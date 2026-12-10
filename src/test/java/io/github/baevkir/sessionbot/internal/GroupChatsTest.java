@@ -256,10 +256,10 @@ class GroupChatsTest {
     }
 
     @Test
-    void anEphemeralPromptOpensTheReplyField() {
+    void aPromptOpensTheReplyField() {
         var prompt = prompt();
 
-        GroupChats.asEphemeralPrompt(prompt);
+        GroupChats.asPrompt(prompt);
 
         assertThat(prompt.getReplyMarkup()).isInstanceOfSatisfying(ForceReplyKeyboard.class, keyboard -> {
             assertThat(keyboard.getForceReply()).isTrue();
@@ -269,14 +269,14 @@ class GroupChatsTest {
     }
 
     @Test
-    void anEphemeralPromptKeepsItsKeyboard() {
+    void aPromptKeepsItsKeyboard() {
         var keyboard = InlineKeyboardMarkup.builder()
             .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder().text("Small").callbackData("s").build()))
             .build();
         var prompt = prompt();
         prompt.setReplyMarkup(keyboard);
 
-        GroupChats.asEphemeralPrompt(prompt);
+        GroupChats.asPrompt(prompt);
 
         assertThat(prompt.getReplyMarkup()).isSameAs(keyboard);
     }
