@@ -10,6 +10,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeral
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageLiveLocation;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
@@ -76,6 +77,13 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
     /** Replaces the message's keyboard; {@code null} removes it. */
     BotApiMethod<? extends Serializable> editKeyboard(InlineKeyboardMarkup keyboard);
 
+    /**
+     * Moves the message's live location, and replaces its keyboard; empty for an ephemeral message, which Telegram
+     * cannot edit so.
+     */
+    Optional<BotApiMethod<? extends Serializable>> editLiveLocation(double latitude, double longitude,
+                                                                    InlineKeyboardMarkup keyboard);
+
     /** Deletes the message; empty for an inline message, which Telegram cannot delete. */
     Optional<BotApiMethod<Boolean>> delete();
 
@@ -131,6 +139,19 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
                 .businessConnectionId(businessConnectionId)
                 .replyMarkup(keyboard)
                 .build();
+        }
+
+        @Override
+        public Optional<BotApiMethod<? extends Serializable>> editLiveLocation(double latitude, double longitude,
+                                                                               InlineKeyboardMarkup keyboard) {
+            return Optional.of(EditMessageLiveLocation.builder()
+                .chatId(chatId)
+                .messageId(messageId)
+                .businessConnectionId(businessConnectionId)
+                .latitude(latitude)
+                .longitude(longitude)
+                .replyMarkup(keyboard)
+                .build());
         }
 
         @Override
@@ -203,6 +224,12 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
         }
 
         @Override
+        public Optional<BotApiMethod<? extends Serializable>> editLiveLocation(double latitude, double longitude,
+                                                                               InlineKeyboardMarkup keyboard) {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<BotApiMethod<Boolean>> delete() {
             return Optional.of(DeleteEphemeralMessage.builder()
                 .chatId(chatId)
@@ -250,6 +277,17 @@ public sealed interface MessageRef permits MessageRef.Chat, MessageRef.Ephemeral
         @Override
         public BotApiMethod<? extends Serializable> editKeyboard(InlineKeyboardMarkup keyboard) {
             return EditMessageReplyMarkup.builder().inlineMessageId(inlineMessageId).replyMarkup(keyboard).build();
+        }
+
+        @Override
+        public Optional<BotApiMethod<? extends Serializable>> editLiveLocation(double latitude, double longitude,
+                                                                               InlineKeyboardMarkup keyboard) {
+            return Optional.of(EditMessageLiveLocation.builder()
+                .inlineMessageId(inlineMessageId)
+                .latitude(latitude)
+                .longitude(longitude)
+                .replyMarkup(keyboard)
+                .build());
         }
 
         @Override

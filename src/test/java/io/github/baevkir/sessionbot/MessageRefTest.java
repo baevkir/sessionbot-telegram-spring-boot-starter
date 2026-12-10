@@ -12,6 +12,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeral
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageLiveLocation;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
@@ -162,6 +163,17 @@ class MessageRefTest {
                 .receiverUserId(8L).ephemeralMessageId(9).caption("c").parseMode(ParseMode.HTML).build());
         assertThat(MessageRef.inline("inl-1").editCaption(null, null, keyboard)).usingRecursiveComparison()
             .isEqualTo(EditMessageCaption.builder().inlineMessageId("inl-1").replyMarkup(keyboard).build());
+    }
+
+    @DisplayName("a chat or inline ref moves a live location; an ephemeral one cannot")
+    @Test
+    void eachRefButAnEphemeralOneEditsALiveLocation() {
+        assertThat(new MessageRef.Chat(CHAT, 5, "bc-1").editLiveLocation(1.5, 2.5, keyboard)).get()
+            .usingRecursiveComparison().isEqualTo(EditMessageLiveLocation.builder().chatId(CHAT).messageId(5)
+                .businessConnectionId("bc-1").latitude(1.5).longitude(2.5).replyMarkup(keyboard).build());
+        assertThat(MessageRef.inline("inl-1").editLiveLocation(1.5, 2.5, null)).get().usingRecursiveComparison()
+            .isEqualTo(EditMessageLiveLocation.builder().inlineMessageId("inl-1").latitude(1.5).longitude(2.5).build());
+        assertThat(MessageRef.ephemeral(CHAT, 8L, 9).editLiveLocation(1.5, 2.5, keyboard)).isEmpty();
     }
 
     @DisplayName("a ref needs what identifies its message")

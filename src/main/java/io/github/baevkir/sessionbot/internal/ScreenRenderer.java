@@ -27,6 +27,10 @@ public final class ScreenRenderer {
     private static final int MAX_CAPTION_LENGTH = 1024;
     private static final int MIN_ALBUM_ITEMS = 2;
     private static final int MAX_ALBUM_ITEMS = 10;
+    private static final long MIN_LIVE_SECONDS = 60;
+    private static final long MAX_LIVE_SECONDS = 86_400;
+    private static final int MIN_POLL_OPTIONS = 2;
+    private static final int MAX_POLL_OPTIONS = 12;
 
     private final BotLabels labels;
     private final Predicate<Class<?>> handledActions;
@@ -39,15 +43,27 @@ public final class ScreenRenderer {
 
     /**
      * Fails when the text is empty or over 4096 visible characters, a caption is over 1024, an album is not one
-     * Telegram sends, or no {@code @OnCallback} method takes an action.
+     * Telegram sends, a live period is outside 60 seconds to 24 hours, a poll has an empty question or option or not
+     * 2 to 12 options, or no {@code @OnCallback} method takes an action.
      */
     public Rendered render(Screen screen, User viewer) {
         var html = switch (screen.body()) {
             case Body.TextBody text -> text(text.text(), viewer);
             case Body.MediaBody media -> caption(media.caption(), viewer);
             case Body.CaptionBody caption -> caption(caption.caption(), viewer);
+            case Body.LocationBody location -> {
+                checkLivePeriod(location);
+                yield null;
+            }
+            case Body.PollBody poll -> {
+                checkOptions(poll);
+                yield null;
+            }
             case Body.UnchangedBody ignored -> null;
             case Body.AlbumBody ignored -> null;
+            case Body.VenueBody ignored -> null;
+            case Body.ContactBody ignored -> null;
+            case Body.DiceBody ignored -> null;
         };
         var items = screen.body() instanceof Body.AlbumBody album ? items(album, screen, viewer) : List.<Rendered>of();
         var rows = screen.keyboard().rows().stream()
@@ -66,6 +82,11 @@ public final class ScreenRenderer {
             case Body.CaptionBody ignored -> "caption-only";
             case Body.UnchangedBody ignored -> "keyboard-only";
             case Body.AlbumBody ignored -> "album";
+            case Body.LocationBody location -> location.livePeriod() == null ? "location" : "live location";
+            case Body.VenueBody ignored -> "venue";
+            case Body.ContactBody ignored -> "contact";
+            case Body.DiceBody ignored -> "dice";
+            case Body.PollBody ignored -> "poll";
         };
     }
 
@@ -97,6 +118,30 @@ public final class ScreenRenderer {
                 + MAX_CAPTION_LENGTH);
         }
         return length == 0 ? null : resolved.html();
+    }
+
+    private static void checkLivePeriod(Body.LocationBody location) {
+        if (location.livePeriod() == null) {
+            return;
+        }
+        var seconds = location.livePeriod().toSeconds();
+        if ((seconds < MIN_LIVE_SECONDS || seconds > MAX_LIVE_SECONDS) && seconds != Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("A live location is moved for 60 seconds to 24 hours, or for "
+                + "Integer.MAX_VALUE seconds with no end, not " + seconds + " seconds");
+        }
+    }
+
+    private static void checkOptions(Body.PollBody poll) {
+        if (poll.question().isBlank()) {
+            throw new IllegalArgumentException("A poll's question is empty: Telegram sends no poll without one");
+        }
+        var count = poll.options().size();
+        if (count < MIN_POLL_OPTIONS || count > MAX_POLL_OPTIONS) {
+            throw new IllegalArgumentException("A poll holds 2 to 12 options, not " + count);
+        }
+        if (poll.options().stream().anyMatch(String::isBlank)) {
+            throw new IllegalArgumentException("A poll's option is empty: Telegram sends no poll with one");
+        }
     }
 
     /** The album's items rendered, once the album is one Telegram sends. */

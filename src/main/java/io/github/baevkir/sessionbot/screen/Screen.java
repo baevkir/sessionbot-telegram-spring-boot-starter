@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.text.Text;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -87,6 +88,41 @@ public final class Screen {
         return media(MediaKind.STICKER, media, Text.of());
     }
 
+    public static Screen location(double latitude, double longitude) {
+        return withBody(new Body.LocationBody(latitude, longitude, null));
+    }
+
+    /**
+     * A location an edit moves for {@code period}, 60 seconds to 24 hours, or {@code Integer.MAX_VALUE} seconds
+     * for no end; an edit keeps the card's period.
+     */
+    public static Screen liveLocation(double latitude, double longitude, Duration period) {
+        return withBody(new Body.LocationBody(latitude, longitude, Objects.requireNonNull(period, "period")));
+    }
+
+    public static Screen venue(double latitude, double longitude, String title, String address) {
+        return withBody(new Body.VenueBody(latitude, longitude, title, address));
+    }
+
+    public static Screen contact(String phoneNumber, String firstName) {
+        return withBody(new Body.ContactBody(phoneNumber, firstName));
+    }
+
+    /** Telegram's default dice, 🎲. */
+    public static Screen dice() {
+        return withBody(new Body.DiceBody(null));
+    }
+
+    /** A dice of the emoji's kind, as Telegram's {@code sendDice} takes it: 🎲, 🎯, 🏀, ⚽, 🎳 or 🎰. */
+    public static Screen dice(String emoji) {
+        return withBody(new Body.DiceBody(Objects.requireNonNull(emoji, "emoji")));
+    }
+
+    /** A poll of 2 to 12 options, anonymous or not as Telegram's default is unless {@link #anonymous} says. */
+    public static Screen poll(String question, List<String> options) {
+        return withBody(new Body.PollBody(question, options, null));
+    }
+
     /**
      * Photos and videos, documents, or audio files sent together, 2 to 10, each item a screen of its own with its
      * caption and no keyboard. It is only sent, without a sound when it or any item is {@link #silent()}.
@@ -123,6 +159,14 @@ public final class Screen {
 
     public Screen keyboard(Keyboard other) {
         return new Screen(body, keyboard.keyboard(other), silent);
+    }
+
+    /** This poll, anonymous or not; fails for any other screen. */
+    public Screen anonymous(boolean anonymous) {
+        if (!(body instanceof Body.PollBody poll)) {
+            throw new IllegalStateException("Only a poll screen is anonymous or not");
+        }
+        return new Screen(new Body.PollBody(poll.question(), poll.options(), anonymous), keyboard, silent);
     }
 
     /** This screen sent without a sound, as Telegram's {@code disable_notification}; an edit never notifies anyway. */

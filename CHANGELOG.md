@@ -29,6 +29,11 @@
   (emitting the first message) and `ScreenSender.sendAlbum(chatId, album, viewer)`, a default method emitting every
   message, so each can be shown a screen of its own later. On a card it fails with `IllegalArgumentException`; a private
   send of one is dropped with a WARN outside a private chat, as Telegram sends no album privately.
+- Place, contact, dice and poll screens (#68): `Screen.location`, `liveLocation` (60 seconds to 24 hours), `venue`,
+  `contact`, `dice()` / `dice(emoji)`, and `poll(question, options)` of 2 to 12 options with `.anonymous(boolean)`.
+  A live location card is moved in place (`MessageRef.editLiveLocation`; an ephemeral one has none and is replaced);
+  any other of them replaces a card. A private send of a dice or a poll is dropped with a WARN outside a private
+  chat, as Telegram sends neither privately.
 - `MessageKindMismatchException`, a `MessageUnavailableException`, for an edit Telegram refuses because the message
   is of another kind (#68), and `TelegramFailures.kindMismatch` / `TelegramResponses.kindMismatch` for tests.
 - `MessageRef.editMedia` and `editCaption` build the edit of a message's file and of its caption (#68), for a chat,

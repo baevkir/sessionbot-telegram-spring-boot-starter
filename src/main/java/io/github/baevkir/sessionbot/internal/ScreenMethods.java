@@ -5,13 +5,18 @@ import io.github.baevkir.sessionbot.screen.Body;
 import io.github.baevkir.sessionbot.screen.Media;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.polls.SendPoll;
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendAudio;
+import org.telegram.telegrambots.meta.api.methods.send.SendContact;
+import org.telegram.telegrambots.meta.api.methods.send.SendDice;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
+import org.telegram.telegrambots.meta.api.methods.send.SendLocation;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
+import org.telegram.telegrambots.meta.api.methods.send.SendVenue;
 import org.telegram.telegrambots.meta.api.methods.send.SendVideo;
 import org.telegram.telegrambots.meta.api.methods.send.SendVideoNote;
 import org.telegram.telegrambots.meta.api.methods.send.SendVoice;
@@ -23,9 +28,11 @@ import org.telegram.telegrambots.meta.api.objects.media.InputMediaDocument;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaVideo;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.polls.input.InputPollOption;
 
 import java.io.ByteArrayInputStream;
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -51,12 +58,20 @@ final class ScreenMethods {
             .disableNotification(rendered.silent() ? Boolean.TRUE : null).build();
     }
 
-    /** A new message with the screen where {@code card} is: in its chat and business account, or to its receiver. */
+    /**
+     * A new message with the screen where {@code card} is: in its chat and business account, or to its receiver,
+     * which fails for a screen Telegram sends to no single member.
+     */
     static PartialBotApiMethod<Message> sendInPlaceOf(ScreenRenderer.Rendered rendered, MessageRef card) {
         return switch (card) {
             case MessageRef.Chat chat -> message(rendered, chat.chatId(), chat.businessConnectionId());
             case MessageRef.Ephemeral ephemeral -> {
                 var send = message(rendered, ephemeral.chatId(), null);
+                if (!EphemeralSends.deliverable(send)) {
+                    throw new IllegalArgumentException("Telegram sends no " + ScreenRenderer.kindOf(rendered.body())
+                        + " privately, so one cannot take the place of ephemeral message "
+                        + ephemeral.ephemeralMessageId());
+                }
                 EphemeralSends.forReceiver(send, ephemeral.receiverUserId());
                 yield send;
             }
@@ -85,6 +100,12 @@ final class ScreenMethods {
             case Body.CaptionBody ignored -> card.editCaption(rendered.html(), parseMode(rendered.html()), keyboard);
             case Body.UnchangedBody ignored -> card.editKeyboard(keyboard);
             case Body.AlbumBody ignored -> throw severalMessages();
+            case Body.LocationBody location -> location.livePeriod() == null ? null
+                : card.editLiveLocation(location.latitude(), location.longitude(), keyboard).orElse(null);
+            case Body.VenueBody ignored -> null;
+            case Body.ContactBody ignored -> null;
+            case Body.DiceBody ignored -> null;
+            case Body.PollBody ignored -> null;
         };
         return Optional.ofNullable(edit);
     }
@@ -126,6 +147,22 @@ final class ScreenMethods {
                         .sticker(file).replyMarkup(keyboard).disableNotification(silent).build();
                 };
             }
+            case Body.LocationBody location -> SendLocation.builder().chatId(chatId)
+                .businessConnectionId(businessConnectionId).latitude(location.latitude())
+                .longitude(location.longitude()).livePeriod(seconds(location.livePeriod())).replyMarkup(keyboard)
+                .disableNotification(silent).build();
+            case Body.VenueBody venue -> SendVenue.builder().chatId(chatId).businessConnectionId(businessConnectionId)
+                .latitude(venue.latitude()).longitude(venue.longitude()).title(venue.title()).address(venue.address())
+                .replyMarkup(keyboard).disableNotification(silent).build();
+            case Body.ContactBody contact -> SendContact.builder().chatId(chatId)
+                .businessConnectionId(businessConnectionId).phoneNumber(contact.phoneNumber())
+                .firstName(contact.firstName()).replyMarkup(keyboard).disableNotification(silent).build();
+            case Body.DiceBody dice -> SendDice.builder().chatId(chatId).businessConnectionId(businessConnectionId)
+                .emoji(dice.emoji()).replyMarkup(keyboard).disableNotification(silent).build();
+            case Body.PollBody poll -> SendPoll.builder().chatId(chatId).businessConnectionId(businessConnectionId)
+                .question(poll.question())
+                .options(poll.options().stream().map(option -> InputPollOption.builder().text(option).build()).toList())
+                .isAnonymous(poll.anonymous()).replyMarkup(keyboard).disableNotification(silent).build();
             case Body.CaptionBody ignored -> throw notAMessage();
             case Body.UnchangedBody ignored -> throw notAMessage();
             case Body.AlbumBody ignored -> throw severalMessages();
@@ -159,6 +196,10 @@ final class ScreenMethods {
             case Media.Url url -> new InputFile(url.url());
             case Media.Bytes bytes -> new InputFile(new ByteArrayInputStream(bytes.bytes()), bytes.name());
         };
+    }
+
+    private static Integer seconds(Duration period) {
+        return period == null ? null : Math.toIntExact(period.toSeconds());
     }
 
     private static String parseMode(String html) {

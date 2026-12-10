@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
@@ -154,6 +155,44 @@ class ScreenRendererTest {
         assertThat(rendered.silent()).isTrue();
         assertThat(rendered.sendable()).isTrue();
         assertThat(renderer.render(photo("a"), null).items()).isEmpty();
+    }
+
+    @Test
+    void aLivePeriodOutside60SecondsTo24HoursFails() {
+        for (var seconds : List.of(60L, 86_400L, (long) Integer.MAX_VALUE)) {
+            var live = Screen.liveLocation(50.45, 30.52, Duration.ofSeconds(seconds));
+            assertThat(renderer.render(live, null).html()).isNull();
+        }
+        for (var seconds : List.of(59L, 86_401L, 0L, -60L)) {
+            var live = Screen.liveLocation(50.45, 30.52, Duration.ofSeconds(seconds));
+            assertThatThrownBy(() -> renderer.render(live, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("60 seconds to 24 hours");
+        }
+    }
+
+    @Test
+    void aPollOfOneOrThirteenOptionsFails() {
+        var thirteen = IntStream.range(0, 13).mapToObj(String::valueOf).toList();
+
+        assertThat(renderer.render(Screen.poll("Lunch?", thirteen.subList(0, 2)), null).html()).isNull();
+        assertThat(renderer.render(Screen.poll("Lunch?", thirteen.subList(0, 12)), null).html()).isNull();
+        assertThatThrownBy(() -> renderer.render(Screen.poll("Lunch?", List.of("Pizza")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("2 to 12");
+        assertThatThrownBy(() -> renderer.render(Screen.poll("Lunch?", thirteen), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("2 to 12");
+    }
+
+    @Test
+    void aPollWithAnEmptyQuestionOrOptionFails() {
+        assertThatThrownBy(() -> renderer.render(Screen.poll(" ", List.of("Pizza", "Soup")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("question");
+        assertThatThrownBy(() -> renderer.render(Screen.poll("Lunch?", List.of("Pizza", "")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("option");
     }
 
     @Test

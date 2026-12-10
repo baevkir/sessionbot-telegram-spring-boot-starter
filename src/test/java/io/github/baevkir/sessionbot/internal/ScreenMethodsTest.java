@@ -8,18 +8,25 @@ import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.polls.SendPoll;
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendAudio;
+import org.telegram.telegrambots.meta.api.methods.send.SendContact;
+import org.telegram.telegrambots.meta.api.methods.send.SendDice;
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
+import org.telegram.telegrambots.meta.api.methods.send.SendLocation;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
+import org.telegram.telegrambots.meta.api.methods.send.SendVenue;
 import org.telegram.telegrambots.meta.api.methods.send.SendVideo;
 import org.telegram.telegrambots.meta.api.methods.send.SendVideoNote;
 import org.telegram.telegrambots.meta.api.methods.send.SendVoice;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageCaption;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageCaption;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageLiveLocation;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageMedia;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
@@ -29,8 +36,11 @@ import org.telegram.telegrambots.meta.api.objects.media.InputMediaAudio;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaDocument;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto;
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaVideo;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.polls.input.InputPollOption;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 
@@ -259,6 +269,88 @@ class ScreenMethodsTest {
     void aSendInPlaceOfAnInlineCardFails() {
         assertThatThrownBy(() -> ScreenMethods.sendInPlaceOf(render(Screen.of(Text.of("x"))),
             MessageRef.inline("inl-1"))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void eachKindIsSentWithItsMethod() {
+        var location = (SendLocation) send(Screen.location(50.45, 30.52).row(Button.data("Go", "/go")).silent());
+        var live = (SendLocation) send(Screen.liveLocation(50.45, 30.52, Duration.ofHours(1)));
+        var venue = (SendVenue) send(Screen.venue(50.45, 30.52, "Office", "Main st. 1"));
+        var contact = (SendContact) send(Screen.contact("+380001112233", "Ann"));
+        var dice = (SendDice) send(Screen.dice());
+        var darts = (SendDice) send(Screen.dice("🎯"));
+        var poll = (SendPoll) send(Screen.poll("Lunch?", List.of("Pizza", "Soup")));
+        var named = (SendPoll) send(Screen.poll("Lunch?", List.of("Pizza", "Soup")).anonymous(false));
+
+        assertThat(location.getChatId()).isEqualTo("42");
+        assertThat(location.getLatitude()).isEqualTo(50.45);
+        assertThat(location.getLongitude()).isEqualTo(30.52);
+        assertThat(location.getLivePeriod()).isNull();
+        assertThat(location.getReplyMarkup()).isNotNull();
+        assertThat(location.getDisableNotification()).isTrue();
+        assertThat(live.getLivePeriod()).isEqualTo(3600);
+        assertThat(venue.getTitle()).isEqualTo("Office");
+        assertThat(venue.getAddress()).isEqualTo("Main st. 1");
+        assertThat(venue.getLatitude()).isEqualTo(50.45);
+        assertThat(contact.getPhoneNumber()).isEqualTo("+380001112233");
+        assertThat(contact.getFirstName()).isEqualTo("Ann");
+        assertThat(dice.getChatId()).isEqualTo("42");
+        assertThat(dice.getEmoji()).isNull();
+        assertThat(darts.getEmoji()).isEqualTo("🎯");
+        assertThat(poll.getChatId()).isEqualTo("42");
+        assertThat(poll.getQuestion()).isEqualTo("Lunch?");
+        assertThat(poll.getOptions()).extracting(InputPollOption::getText).containsExactly("Pizza", "Soup");
+        assertThat(poll.getIsAnonymous()).isNull();
+        assertThat(named.getIsAnonymous()).isFalse();
+    }
+
+    @Test
+    void aDiceInPlaceOfABusinessCardKeepsItsConnection() {
+        var send = (SendDice) ScreenMethods.sendInPlaceOf(render(Screen.dice()), new MessageRef.Chat("42", 7, "bc-1"));
+
+        assertThat(send.getBusinessConnectionId()).isEqualTo("bc-1");
+    }
+
+    @Test
+    void aLiveLocationIsEditedInPlace() {
+        var rendered = render(Screen.liveLocation(50.45, 30.52, Duration.ofHours(1)).row(Button.data("Go", "/go")));
+
+        assertThat(ScreenMethods.edit(rendered, new MessageRef.Chat("42", 7, "bc-1"))).get().usingRecursiveComparison()
+            .isEqualTo(EditMessageLiveLocation.builder().chatId("42").messageId(7).businessConnectionId("bc-1")
+                .latitude(50.45).longitude(30.52).replyMarkup(rendered.keyboard()).build());
+        var inline = (EditMessageLiveLocation) ScreenMethods.edit(rendered, MessageRef.inline("inl-1")).orElseThrow();
+        assertThat(inline.getInlineMessageId()).isEqualTo("inl-1");
+    }
+
+    @Test
+    void anEphemeralLiveLocationCannotBeEdited() {
+        var rendered = render(Screen.liveLocation(50.45, 30.52, Duration.ofHours(1)));
+        var card = MessageRef.ephemeral("42", 8L, 9);
+
+        assertThat(ScreenMethods.edit(rendered, card)).isEmpty();
+        var send = (SendLocation) ScreenMethods.sendInPlaceOf(rendered, card);
+        assertThat(send.getEphemeralMessageParameters().getReceiverUserId()).isEqualTo(8L);
+    }
+
+    @Test
+    void theOtherKindsAreNeverEdited() {
+        assertThat(List.of(Screen.location(50.45, 30.52), Screen.venue(50.45, 30.52, "Office", "Main st. 1"),
+                Screen.contact("+380001112233", "Ann"), Screen.dice(), Screen.poll("Lunch?", List.of("a", "b"))))
+            .allSatisfy(screen -> assertThat(ScreenMethods.edit(render(screen), chatCard)).isEmpty());
+    }
+
+    @Test
+    void aDiceOrPollCannotTakeAnEphemeralCardsPlace() {
+        var card = MessageRef.ephemeral("42", 8L, 9);
+
+        assertThat(List.of(Screen.dice(), Screen.poll("Lunch?", List.of("a", "b"))))
+            .allSatisfy(screen -> assertThatThrownBy(() -> ScreenMethods.sendInPlaceOf(render(screen), card))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("privately"));
+    }
+
+    private PartialBotApiMethod<Message> send(Screen screen) {
+        return ScreenMethods.send(render(screen), "42");
     }
 
     private ScreenRenderer.Rendered render(Screen screen) {
