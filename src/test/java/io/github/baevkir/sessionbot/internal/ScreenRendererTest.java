@@ -186,6 +186,16 @@ class ScreenRendererTest {
     }
 
     @Test
+    void aPollWithAnEmptyQuestionOrOptionFails() {
+        assertThatThrownBy(() -> renderer.render(Screen.poll(" ", List.of("Pizza", "Soup")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("question");
+        assertThatThrownBy(() -> renderer.render(Screen.poll("Lunch?", List.of("Pizza", "")), null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("option");
+    }
+
+    @Test
     void anAlbumIsSilentWhenItOrAnyItemIs() {
         var quiet = photo("a").silent();
 

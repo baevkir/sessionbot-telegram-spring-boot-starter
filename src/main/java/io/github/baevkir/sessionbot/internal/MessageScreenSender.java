@@ -112,11 +112,16 @@ public class MessageScreenSender implements ScreenSender {
 
     /**
      * As {@code show(card, rendered)}; in a private conversation a chat message that cannot show the screen is left
-     * as it is and the screen sent privately.
+     * as it is and the screen sent privately, and a dice or poll for an ephemeral one is dropped with a WARN.
      */
     public Mono<MessageRef> show(CommandContext context, MessageRef card, ScreenRenderer.Rendered rendered) {
         if (context.isEphemeral() && card instanceof MessageRef.Chat) {
             return shownPrivately(card, context, rendered).map(Shown::ref);
+        }
+        if (context.isEphemeral() && card instanceof MessageRef.Ephemeral) {
+            return Mono.defer(() -> notPrivate(rendered, context)
+                ? dropped(context, rendered).map(Shown::ref)
+                : show(card, rendered));
         }
         return show(card, rendered);
     }
@@ -278,6 +283,12 @@ public class MessageScreenSender implements ScreenSender {
                 context.getChatId(), refused.getDescription());
             return Mono.empty();
         });
+    }
+
+    /** A single message Telegram sends to no single member, as a dice or a poll; no edit makes one, so it is sent. */
+    private static boolean notPrivate(ScreenRenderer.Rendered rendered, CommandContext context) {
+        return rendered.sendable() && !rendered.isAlbum()
+            && !EphemeralSends.deliverable(ScreenMethods.send(rendered, context.getChatId()));
     }
 
     /** A chat with one user, where a screen only they see is a plain message. */

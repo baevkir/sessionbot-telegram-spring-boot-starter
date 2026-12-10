@@ -42,8 +42,9 @@ public final class ScreenRenderer {
     }
 
     /**
-     * Fails when the text is empty or over 4096 visible characters, a caption is over 1024, an album, a live period
-     * or a poll's options are not what Telegram sends, or no {@code @OnCallback} method takes an action.
+     * Fails when the text is empty or over 4096 visible characters, a caption is over 1024, an album is not one
+     * Telegram sends, a live period is outside 60 seconds to 24 hours, a poll has an empty question or option or not
+     * 2 to 12 options, or no {@code @OnCallback} method takes an action.
      */
     public Rendered render(Screen screen, User viewer) {
         var html = switch (screen.body()) {
@@ -131,9 +132,15 @@ public final class ScreenRenderer {
     }
 
     private static void checkOptions(Body.PollBody poll) {
+        if (poll.question().isBlank()) {
+            throw new IllegalArgumentException("A poll's question is empty: Telegram sends no poll without one");
+        }
         var count = poll.options().size();
         if (count < MIN_POLL_OPTIONS || count > MAX_POLL_OPTIONS) {
             throw new IllegalArgumentException("A poll holds 2 to 12 options, not " + count);
+        }
+        if (poll.options().stream().anyMatch(String::isBlank)) {
+            throw new IllegalArgumentException("A poll's option is empty: Telegram sends no poll with one");
         }
     }
 

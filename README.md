@@ -334,13 +334,15 @@ public Screen render(List<ShoppingListView> lists, Map<Long, Integer> pending) {
   read anew for every call, so a retried send uploads it again. `Screen.album(items...)` sends 2 to 10
   photos and videos, documents, or audio files together (see below).
 - **Places and the rest.** `Screen.location(latitude, longitude)`, `liveLocation(latitude, longitude,
-  period)` for 60 seconds to 24 hours, `venue(latitude, longitude, title, address)`,
+  period)` for 60 seconds to 24 hours, or `Duration.ofSeconds(Integer.MAX_VALUE)` for no end (an edit
+  moves it and keeps the card's period), `venue(latitude, longitude, title, address)`,
   `contact(phoneNumber, firstName)`, `dice()` or `dice(emoji)`, and `poll(question, options)` of 2 to 12
   options, with `.anonymous(false)` for a poll that shows who voted. Telegram sends a dice or a poll to
   no single member, so a private send of one is dropped with a WARN, except in a private chat.
 - **Checks.** Rendering fails with `IllegalArgumentException` when the text is empty or over Telegram's
-  4096 visible characters, a caption is over 1024, an album, a live period or a poll's options are not
-  what Telegram sends, or no `@OnCallback` method handles a button's action.
+  4096 visible characters, a caption is over 1024, an album is not one Telegram sends, a live period is
+  outside 60 seconds to 24 hours, a poll has an empty question or option or not 2 to 12 options, or no
+  `@OnCallback` method handles a button's action.
 - **Silent.** `screen.silent()` is the same screen sent without a sound (Telegram's
   `disable_notification`), say for a notice at night: every send of it asks so, including one sent in
   place of a card that cannot be edited. An edit never notifies anyway.
@@ -864,7 +866,8 @@ failed send fails the `Mono` as `MessageSender.send` does. `sendClosable` adds t
 `SendMessage` it is given, under its inline keyboard (a message with a reply keyboard cannot carry it).
 `closeRow()` works on any inline keyboard, with or without a TTL. A `Screen` is rendered as
 `ScreenSender.send` renders it, in `viewer`'s language and silent if it is (an album, several messages,
-fails); `Button.close()` is its close button, labelled in that language too. The close button's callback data is the
+fails; Telegram refuses to delete a dice for a while after it is sent, so a self-deleting dice stays);
+`Button.close()` is its close button, labelled in that language too. The close button's callback data is the
 reserved `sessionbot:close`; give your own buttons other data. These are ordinary messages everyone in the chat
 sees, not Telegram's ephemeral messages.
 

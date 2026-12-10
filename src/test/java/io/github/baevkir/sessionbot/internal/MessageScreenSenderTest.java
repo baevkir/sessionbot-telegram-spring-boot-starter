@@ -741,6 +741,56 @@ class MessageScreenSenderTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aPollOnAnEphemeralRefInAPrivateConversationIsDroppedWithAWarning(CapturedOutput output) {
+        var ephemeral = MessageRef.ephemeral(String.valueOf(GROUP_ID), 7L, 900);
+        var poll = render(Screen.poll("Lunch?", List.of("Pizza", "Soup")));
+
+        StepVerifier.create(screens.show(askedInPrivate(), ephemeral, poll)).verifyComplete();
+
+        verify(sender, never()).send(any());
+        verify(sender, never()).edit(any());
+        verifyNothingDeleted();
+        assertThat(output).contains("WARN").contains("Telegram sends no poll privately");
+    }
+
+    @Test
+    void aDiceOnAPrivateConversationsEphemeralCardKeepsTheCard() {
+        var tap = ConversationState.forCommand(wrap(groupEphemeralTapUpdate(1, 900, alice(), "/x")));
+
+        StepVerifier.create(screens.showOnCard(tap, renderer.render(Screen.dice(), alice()))).verifyComplete();
+
+        verify(sender, never()).send(any());
+        verify(sender, never()).edit(any());
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void aDiceCannotReplaceAnEphemeralCard() {
+        StepVerifier.create(screens.show(MessageRef.ephemeral(CHAT, 8L, 9), Screen.dice(), null))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Telegram sends no dice privately"))
+            .verify();
+
+        verify(sender, never()).send(any());
+        verify(sender, never()).edit(any());
+        verifyNothingDeleted();
+    }
+
+    @Test
+    void editOfALiveLocationOnAnEphemeralCardFailsBeforeAnyCall() {
+        var live = Screen.liveLocation(50.45, 30.52, Duration.ofHours(1));
+
+        StepVerifier.create(screens.edit(MessageRef.ephemeral(CHAT, 8L, 9), live, null))
+            .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("A live location screen cannot be edited"))
+            .verify();
+
+        verify(sender, never()).edit(any());
+        verify(sender, never()).send(any());
+    }
+
+    @Test
     void aVenueReplacesATextCard() {
         editsAnswer(edit -> Mono.empty());
         sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
