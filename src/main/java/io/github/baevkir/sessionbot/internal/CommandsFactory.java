@@ -32,6 +32,29 @@ public class CommandsFactory {
         });
     }
 
+    /**
+     * Registers the {@code @OnCommand} commands after the {@code @BotCommand}s, failing startup when a name is taken;
+     * {@link #getCommands()} and {@code /help} list them, in this order.
+     */
+    public void registerCommands(Collection<MethodCommand> commands) {
+        commands.forEach(command -> {
+            var name = command.getCommandIdentifier();
+            if (helpCommand.getCommandIdentifier().equals(name)) {
+                throw new IllegalStateException(command.origin() + ": the name clashes with the built-in /" + name
+                    + " command; give it another name");
+            }
+            var taken = commandRegistryMap.putIfAbsent(name, command);
+            if (taken instanceof MethodCommand other) {
+                throw new IllegalStateException(command.origin() + ": the name is taken by " + other.origin());
+            }
+            if (taken != null) {
+                throw new IllegalStateException(command.origin() + ": the name is taken by the command /" + name);
+            }
+            // the list HelpCommand was built with, so /help lists the command too
+            botCommands.add(command);
+        });
+    }
+
     /** Registers the actions as hidden commands, failing startup when a key is taken; they stay out of {@link #getCommands()}. */
     public void registerActions(Collection<ActionCommand> actions) {
         actions.forEach(action -> {

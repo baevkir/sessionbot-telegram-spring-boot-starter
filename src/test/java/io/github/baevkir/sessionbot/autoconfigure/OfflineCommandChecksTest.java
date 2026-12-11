@@ -95,6 +95,21 @@ class OfflineCommandChecksTest {
             .run(context -> assertFails(context, "OpenBoard (handled by BoardActions.open)", "/sb"));
     }
 
+    @DisplayName("a misdeclared @OnCommand method fails offline")
+    @Test
+    void aMisdeclaredCommandMethodFailsWithoutAToken() {
+        offline.withBean(OnCommandHandlersTest.Undescribed.class)
+            .run(context -> assertFails(context, "Undescribed.undescribed (@OnCommand /undescribed)",
+                "needs a description"));
+    }
+
+    @DisplayName("a guarded @OnCommand needs no guard bean offline")
+    @Test
+    void aGuardedCommandMethodNeedsNoGuardBeanWithoutAToken() {
+        offline.withBean(OnCommandHandlersTest.GuardedCommands.class)
+            .run(context -> assertThat(context).hasNotFailed());
+    }
+
     @DisplayName("a guard or an options provider with no bean is left to the online start")
     @Test
     void missingBeansAreLeftToTheOnlineStart() {

@@ -6,7 +6,7 @@ import io.github.baevkir.sessionbot.render.DateParameterRenderer;
 import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import io.github.baevkir.sessionbot.render.TextParameterRenderer;
 import io.github.baevkir.sessionbot.render.TimeParameterRenderer;
-import io.github.baevkir.sessionbot.internal.ActionHandlers;
+import io.github.baevkir.sessionbot.internal.HandlerMethods;
 import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CallbackAnswers;
 import io.github.baevkir.sessionbot.internal.MessageScreenSender;
@@ -251,8 +251,8 @@ public class SessionBotAutoConfiguration {
     }
 
     @Bean
-    public ActionHandlers actionHandlers(ApplicationContext applicationContext, CommandsFactory commandsFactory) {
-        return new ActionHandlers(applicationContext, commandsFactory);
+    public HandlerMethods handlerMethods(ApplicationContext applicationContext, CommandsFactory commandsFactory) {
+        return new HandlerMethods(applicationContext, commandsFactory);
     }
 
     @Bean

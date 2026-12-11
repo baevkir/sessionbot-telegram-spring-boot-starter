@@ -8,9 +8,9 @@ import org.springframework.context.ApplicationContext;
 import java.util.List;
 
 /**
- * The bot's startup checks of its commands and {@code @OnCallback} actions, for a context without a token: the same
- * objects, built the same way, then dropped. Guards and options providers are not looked up, since a test context may
- * lack beans the bot has, so only a mistake in the code fails the context.
+ * The bot's startup checks of its commands, {@code @OnCommand} methods and {@code @OnCallback} actions, for a
+ * context without a token: the same objects, built the same way, then dropped. Guards and options providers are not
+ * looked up, since a test context may lack beans the bot has, so only a mistake in the code fails the context.
  */
 public class CommandChecks implements SmartInitializingSingleton {
 
@@ -30,6 +30,6 @@ public class CommandChecks implements SmartInitializingSingleton {
         var helpCommand = new HelpCommand(commands, botLabels);
         var commandsFactory = new CommandsFactory(helpCommand, helpCommand.getBotCommands());
         commandsFactory.start();
-        new ActionHandlers(applicationContext, commandsFactory, false).afterSingletonsInstantiated();
+        new HandlerMethods(applicationContext, commandsFactory, false).afterSingletonsInstantiated();
     }
 }
