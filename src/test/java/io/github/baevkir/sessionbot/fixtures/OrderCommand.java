@@ -92,6 +92,11 @@ public class OrderCommand {
         return SendMessage.builder().chatId(chatId).text("book:" + plan + "/" + qty).build();
     }
 
+    @CommandMethod(arguments = "name&{last}&{first}")
+    public SendMessage name(@Parameter("first") String first, @Parameter("last") String last, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("name:" + first + "/" + last).build();
+    }
+
     @CommandMethod(arguments = "empty&{choice}")
     public SendMessage empty(@Parameter(value = "choice",
         rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice, String chatId) {

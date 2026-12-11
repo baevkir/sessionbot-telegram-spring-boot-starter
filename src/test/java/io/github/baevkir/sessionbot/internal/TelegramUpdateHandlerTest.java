@@ -410,6 +410,21 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("parameters declared in another order than their placeholders are asked in the template's order")
+    @Test
+    void parametersAreAskedInTheTemplatesOrder() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?name")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "Smith")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "Anna")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("'last'"))
+            .expectNextMatches(text -> text.contains("'first'"))
+            .expectNext("name:Anna/Smith")
+            .verifyComplete();
+    }
+
     @DisplayName("an answer outside the options in the opening command is asked again")
     @Test
     void anInvalidAnswerInTheOpeningCommandIsAskedAgain() {
