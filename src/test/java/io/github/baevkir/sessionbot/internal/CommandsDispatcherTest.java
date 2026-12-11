@@ -1,5 +1,7 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.error.BotCommandException;
+import io.github.baevkir.sessionbot.fixtures.BadInjectionCommand;
 import io.github.baevkir.sessionbot.fixtures.EchoCommand;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
@@ -261,6 +263,15 @@ class CommandsDispatcherTest {
                 .isInstanceOf(io.github.baevkir.sessionbot.error.BotCommandException.class);
             assertThat(result.getInvocationError().getCause())
                 .hasMessageContaining("when");
+        }
+
+        @Test
+        void anUnresolvableParameterFailsBeforeAMissingOneIsAsked() {
+            var dispatcher = new CommandsDispatcher(new BadInjectionCommand(), context);
+            var result = dispatcher.invoke(ctx("/badinject?later"));
+            assertThat(result.getInvocationArgument()).isNull();
+            assertThat(result.getInvocationError()).isInstanceOf(BotCommandException.class);
+            assertThat(result.getInvocationError().getCause()).hasMessageContaining("when");
         }
     }
 

@@ -114,15 +114,6 @@ public class CommandsDispatcher {
             invocationResult.invocationMethod = methodDescriptor.getMethod();
 
             var answers = context.getAnswers();
-            var unanswered = unanswered(context, methodDescriptor, answers);
-            if (unanswered.isPresent()) {
-                var parameter = unanswered.get();
-                log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
-                invocationResult.invocationArgument = prompt(parameter,
-                    methodDescriptor.getPlaceholderIndexes().get(parameter.getName()), context,
-                    labels().missingParameter(context, escapedDisplayName(parameter, context)));
-                return invocationResult;
-            }
             var args = new ArrayList<>();
             for (ParameterDescriptor parameter : methodDescriptor.getParameters()) {
                 if (invocationResult.hasErrors()) {
@@ -130,7 +121,7 @@ public class CommandsDispatcher {
                 }
 
                 if (parameter.isAnnotated()) {
-                    // a parameter still without an answer is an optional one skipped
+                    // null without an answer: an optional one skipped, or one asked for below
                     var argument = getArgument(answers, methodDescriptor, parameter).orElse(null);
                     invocationResult.addArgument(argument);
                     args.add(argument);
@@ -162,6 +153,16 @@ public class CommandsDispatcher {
                         parameter.getName(), parameter.getParameterType().getName(), commandId)));
                 }
 
+            }
+
+            var unanswered = unanswered(context, methodDescriptor, answers);
+            if (unanswered.isPresent()) {
+                var parameter = unanswered.get();
+                log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
+                invocationResult.invocationArgument = prompt(parameter,
+                    methodDescriptor.getPlaceholderIndexes().get(parameter.getName()), context,
+                    labels().missingParameter(context, escapedDisplayName(parameter, context)));
+                return invocationResult;
             }
 
             if (!invocationResult.hasErrors()) {

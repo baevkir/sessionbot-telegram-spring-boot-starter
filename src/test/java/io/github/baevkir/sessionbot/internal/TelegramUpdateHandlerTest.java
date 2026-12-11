@@ -425,6 +425,38 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("a skipped parameter declared in another order is followed by the next placeholder's")
+    @Test
+    void aSkippedParameterOfAnotherOrderIsFollowedByTheNextOne() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?pack")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, CommandBuilder.create().skipAnswer(1).build())),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "5")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("'label'"))
+            .expectNextMatches(text -> text.contains("'weight'"))
+            .expectNext("pack:-/5")
+            .verifyComplete();
+    }
+
+    @DisplayName("an invalid answer to a parameter declared in another order is asked again for that parameter")
+    @Test
+    void anInvalidAnswerOfAnotherOrderIsAskedAgainForItsOwnParameter() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?pack")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "tag")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "abc")),
+            Fixtures.wrap(Fixtures.messageUpdate(4, Fixtures.CHAT_ID, 103, "5")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("'label'"))
+            .expectNextMatches(text -> text.contains("'weight'"))
+            .expectNextMatches(text -> text.contains("valid value for the field 'weight'"))
+            .expectNext("pack:tag/5")
+            .verifyComplete();
+    }
+
     @DisplayName("an answer outside the options in the opening command is asked again")
     @Test
     void anInvalidAnswerInTheOpeningCommandIsAskedAgain() {

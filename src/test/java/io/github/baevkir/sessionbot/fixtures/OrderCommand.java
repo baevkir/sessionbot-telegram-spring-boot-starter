@@ -97,6 +97,13 @@ public class OrderCommand {
         return SendMessage.builder().chatId(chatId).text("name:" + first + "/" + last).build();
     }
 
+    @CommandMethod(arguments = "pack&{label}&{weight}")
+    public SendMessage pack(@Parameter("weight") Long weight,
+                            @Parameter(value = "label", required = false) String label, String chatId) {
+        var shown = label == null || label.isEmpty() ? "-" : label;
+        return SendMessage.builder().chatId(chatId).text("pack:" + shown + "/" + weight).build();
+    }
+
     @CommandMethod(arguments = "empty&{choice}")
     public SendMessage empty(@Parameter(value = "choice",
         rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice, String chatId) {
