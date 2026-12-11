@@ -8,6 +8,7 @@ import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Rendering;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
+import io.github.baevkir.sessionbot.fixtures.TrainingCommands.Plan;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,11 @@ class OnCommandChecksTest {
     @Test
     void twoMethodsWithOneParameterCountFail() {
         assertFails(new SameCount(), "pick", "SameCount.first", "SameCount.second", "number of @Parameters");
+    }
+
+    @Test
+    void aRecordCountsItsComponents() {
+        assertFails(new RecordAndTwo(), "plan", "RecordAndTwo.plan", "2 @Parameter(s)", "number of @Parameters");
     }
 
     @Test
@@ -166,6 +172,16 @@ class OnCommandChecksTest {
 
         @OnCommand("pick")
         public void second(@Parameter("second") String second) {
+        }
+    }
+
+    public static class RecordAndTwo {
+        @OnCommand(value = "plan", description = "Plan")
+        public void plan(Plan plan) {
+        }
+
+        @OnCommand("plan")
+        public void plan(@Parameter("a") String a, @Parameter("b") String b) {
         }
     }
 

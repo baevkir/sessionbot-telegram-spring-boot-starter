@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.Parameter;
+import io.github.baevkir.sessionbot.fixtures.OrderCommand.Delivery;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -26,6 +27,14 @@ class TemplateChecksTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("method run")
             .hasMessageContaining("note");
+    }
+
+    @Test
+    void aComponentWithoutAPlaceholderFails() {
+        assertThatThrownBy(() -> check("partial", new PartialRecord()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Command 'partial', method buy")
+            .hasMessageContaining("house");
     }
 
     @Test
@@ -84,6 +93,14 @@ class TemplateChecksTest {
 
         @CommandMethod(arguments = "{listId}&delete")
         public void delete(CommandContext context) {
+        }
+    }
+
+    @BotCommand("partial")
+    static class PartialRecord {
+
+        @CommandMethod(arguments = "buy&{street}")
+        public void buy(Delivery delivery) {
         }
     }
 
