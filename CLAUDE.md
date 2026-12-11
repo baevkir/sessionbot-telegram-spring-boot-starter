@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A **Spring Boot auto-configuration starter** (`io.github.baevkir:sessionbot-telegram-spring-boot-starter`) for building Telegram bots whose commands behave like multi-step conversations. A command can ask the user for missing arguments one at a time (via inline keyboards or text replies); the framework accumulates those answers into a per-chat session until the command has everything it needs to run. Published on JitPack (Maven Central later).
 
-**Intended as a public, general-purpose library**, not tied to any single consuming app. Design every API for arbitrary consumers: no assumptions about roles, users, storage or a particular bot; extension points are interfaces/annotations the consuming app implements; new features are opt-in with backward-compatible defaults, so an existing bot upgrades without code changes. Domain rules (who is an admin, which chats exist) belong in the consuming app, never here.
+**Intended as a public, general-purpose library**, not tied to any single consuming app. Design every API for arbitrary consumers: no assumptions about roles, users, storage or a particular bot; extension points are interfaces/annotations the consuming app implements; new features are opt-in with backward-compatible defaults, so an existing bot upgrades without code changes. The one exception, until 1.0: an API deprecated in one release may be removed in a later one, with a migration note under "Removed" in the CHANGELOG. Domain rules (who is an admin, which chats exist) belong in the consuming app, never here.
 
 Java 25, Spring Boot 4.1, Maven, Project Reactor, Lombok, `org.telegram:telegrambots-{meta,client,longpolling}` 10.0.0.
 
