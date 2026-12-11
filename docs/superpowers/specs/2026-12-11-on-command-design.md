@@ -1,6 +1,6 @@
 # @OnCommand: a command as a method on any bean (#69)
 
-Date: 2026-12-11 · Status: awaiting the owner's approval · Milestone 0.9.0
+Date: 2026-12-11 · Status: approved by the owner · Milestone 0.9.0
 
 ## Intent
 

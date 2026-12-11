@@ -244,6 +244,62 @@ advances the conversation. In tests, build one with `CommandContext.of(update)`.
 To edit the card a command was started from, use `getOpeningCallbackMessage()`: after a tap on a
 parameter prompt `getCallbackMessage()` is the prompt, which the library deletes once the command has run.
 
+## Commands as methods
+
+A command can also be a method on any bean, annotated `@OnCommand`, with no class of its own:
+
+```java
+@Component
+@Guarded(FamilyOnly.class)                     // on the class, as for @BotCommand and @OnCallback
+public class TrainingCommands {
+
+    @OnCommand(value = "today", description = "Today's training")
+    public Mono<Screen> today(User from) { ... }
+
+    @OnCommand(value = "train", description = "Start a training")    // /train asks for the plan
+    public Mono<Response> train(@Parameter("planCode") String planCode, User from) { ... }
+
+    @OnCommand(value = "start", description = "Join the bot")
+    public Mono<Response> start(User from) { ... }
+
+    @OnCommand("start")                        // /start CODE, from a deep link
+    public Mono<Response> start(@Parameter("code") String code, User from) { ... }
+}
+```
+
+`@OnCommand` takes the name, and `description`, `hidden` and `ephemeral` as `@BotCommand` does. The command is
+like any other: `/help` and the menus list it unless it is hidden, and the `AuthInterceptor`, `permit-commands`,
+guards on the class, renderers, options, return values and injected parameters work as for a `@BotCommand`. It is
+called through the bean, so the bean's proxies apply.
+
+The methods of one bean that share a name are one command, told apart by their number of `@Parameter`s. With no
+answers, the method without `@Parameter`s runs, or else the one with the fewest, which asks for them; with n
+answers, of the methods with at least n `@Parameter`s the one with the fewest. So the bot asks only for the
+parameters of the method it picked: `/start` runs `start(from)`, `/start CODE` runs `start(code, from)` at once, and
+a method with more `@Parameter`s than another is reached only by a button carrying more answers (`/x?a&b`). The
+method is picked again on each update: a rejected answer is asked again with those after it dropped, so with
+`x(a)` and `x(a, b)` a button `/x?BAD&v` ends in `x(a)`. A flow like that is better served by an action (below).
+
+Answers beyond the most `@Parameter`s any of the command's methods takes are dropped, and the command runs:
+`/today kitchen` runs `today`, and a button left from when the name was a `@BotCommand` opens the command afresh.
+
+The menu lists `/help`, the `@BotCommand`s, then the `@OnCommand` commands: beans in the order the context
+registered them, each bean's commands in the order its methods are declared. The default menu is sent once the
+context has started, so it lists them; so must a per-chat menu (see [Per-chat menus](#per-chat-menus)).
+
+These fail startup, naming the method (`TrainingCommands.train (@OnCommand /train)`):
+
+- a name that is empty or holds whitespace or one of `/@?&#:%`, or, unless `hidden`, is not 1 to 32 lowercase
+  Latin letters, digits or underscores, as Telegram's menu requires;
+- a name taken by `/help`, a `@BotCommand` or another bean's `@OnCommand`, or used as an action key;
+- two methods of one command with the same number of `@Parameter`s;
+- methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
+  or the same on each);
+- a command in the menu without a description, since Telegram refuses the whole menu for it: give one, or
+  `hidden = true`;
+- a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
+  record.
+
 ## Buttons with typed actions
 
 A button can carry a typed action instead of a hand-built command string: a record annotated
@@ -626,7 +682,9 @@ commandMenuService.reset(chatId);         // drops the chat-scoped menu, falling
 ```
 
 The library never calls `CommandMenuService` itself — the application decides when a chat's menu
-should change (at startup, after a role change, ...). `refresh` evaluates every guard with
+should change (at startup, after a role change, ...). Call it once the context has started (on
+`ApplicationReadyEvent`, say): the `@OnCommand` commands are registered after the beans are created, so a menu
+set from a `@PostConstruct` lacks them. `refresh` evaluates every guard with
 `chatType = "private"`, because per-chat menus are meant for private chats; group-chat scopes are
 out of scope for now. Telegram clients also cache the command menu, so a change may take a moment to
 show; access never depends on the menu, since guards are re-checked on every call regardless of what
@@ -916,9 +974,9 @@ directly, since the offline `MessageSender` does not go through it.
 
 The commands are still checked as the bot checks them at startup, so a test context fails on a mistake that
 would fail the deploy: a `@Parameter` without its placeholder in the template, two methods that tie, two
-commands with one name or one named `help`, a misdeclared `@OnCallback` method or a taken action key, and
-options declared both ways. Guards and options providers are not looked up, since a test context may lack
-beans the bot has: a guard or a provider with no bean still fails only the start with a token.
+commands with one name or one named `help`, a misdeclared `@OnCommand` or `@OnCallback` method or a taken action
+key, and options declared both ways. Guards and options providers are not looked up, since a test context may
+lack beans the bot has: a guard or a provider with no bean still fails only the start with a token.
 
 Since these beans exist with or without a token, a missing `MessageExecutor` or `CommandMenuService` no
 longer means the bot is off. Annotate code that runs only with the bot with `@ConditionalOnSessionBot`, the
