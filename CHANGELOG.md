@@ -19,6 +19,14 @@
   it lists the `@OnCommand` commands. Set a per-chat menu with `CommandMenuService` after the start as well, on
   `ApplicationReadyEvent` say: one set from a `@PostConstruct` lacks them.
 
+### Fixed
+
+- A `@CommandMethod` whose `@Parameter`s are declared in another order than their placeholders binds a prompted
+  answer to the parameter it asked for (#137). It asked in declaration order while the answer took the template's
+  next position, so `buy&{count}&{product}` with `product` declared first asked for the product and bound it to
+  `{count}`: two `String`s swapped silently, another type was re-asked as invalid. Missing answers are now asked in
+  the template's order; a method whose orders agree, and every `@OnCommand` and `@OnCallback`, is unchanged.
+
 ## 0.8.0 — 2026-12-11
 
 ### Added

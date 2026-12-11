@@ -121,22 +121,10 @@ public class CommandsDispatcher {
                 }
 
                 if (parameter.isAnnotated()) {
-                    var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
-                    Optional<?> argument = getArgument(answers, methodDescriptor, parameter);
-                    if (argument.isPresent()) {
-                        invocationResult.addArgument(argument.get());
-                        args.add(argument.get());
-                    } else {
-                        if (!parameter.isRequired() && context.getCurrentUpdate().map(update -> update.getDynamicParams().canSkipAnswer(index)).orElse(false)) {
-                            invocationResult.addArgument(null);
-                            args.add(null);
-                        } else {
-                            log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
-                            invocationResult.invocationArgument = prompt(parameter, index, context,
-                                labels().missingParameter(context, escapedDisplayName(parameter, context)));
-                            return invocationResult;
-                        }
-                    }
+                    // null without an answer: an optional one skipped, or one asked for below
+                    var argument = getArgument(answers, methodDescriptor, parameter).orElse(null);
+                    invocationResult.addArgument(argument);
+                    args.add(argument);
                     continue;
                 }
 
@@ -165,6 +153,16 @@ public class CommandsDispatcher {
                         parameter.getName(), parameter.getParameterType().getName(), commandId)));
                 }
 
+            }
+
+            var unanswered = unanswered(context, methodDescriptor, answers);
+            if (unanswered.isPresent()) {
+                var parameter = unanswered.get();
+                log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
+                invocationResult.invocationArgument = prompt(parameter,
+                    methodDescriptor.getPlaceholderIndexes().get(parameter.getName()), context,
+                    labels().missingParameter(context, escapedDisplayName(parameter, context)));
+                return invocationResult;
             }
 
             if (!invocationResult.hasErrors()) {
@@ -272,6 +270,26 @@ public class CommandsDispatcher {
     private static boolean tapped(CommandContext context) {
         var update = context.getCurrentUpdate().orElse(context.getCommandUpdate());
         return update != null && update.getUpdate().getCallbackQuery() != null;
+    }
+
+    /**
+     * The parameter to ask for: of those without an answer that cannot be skipped, the one whose placeholder comes
+     * first in the template, since a prompted answer takes the template's next position.
+     */
+    private Optional<ParameterDescriptor> unanswered(CommandContext context, MethodDescriptor methodDescriptor,
+                                                     List<String> answers) {
+        return methodDescriptor.getParameters().stream()
+            .filter(ParameterDescriptor::isAnnotated)
+            .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
+                && !skipped(context, methodDescriptor, parameter))
+            .min(Comparator.comparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
+    }
+
+    private static boolean skipped(CommandContext context, MethodDescriptor methodDescriptor,
+                                   ParameterDescriptor parameter) {
+        var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
+        return !parameter.isRequired()
+            && context.getCurrentUpdate().map(update -> update.getDynamicParams().canSkipAnswer(index)).orElse(false);
     }
 
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
