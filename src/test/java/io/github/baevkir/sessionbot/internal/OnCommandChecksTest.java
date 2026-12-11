@@ -181,7 +181,7 @@ class OnCommandChecksTest {
         }
 
         @OnCommand("plan")
-        public void plan(@Parameter("a") String a, @Parameter("b") String b) {
+        public void plan(@Parameter("goal") String goal, @Parameter("level") String level) {
         }
     }
 

@@ -285,6 +285,10 @@ component of a primitive type (make it an `Integer`, …); a generic record; a c
 (`User`, `Update`, `UpdateWrapper`, `DynamicParameters`, `CommandContext`), which belongs on the method; and a
 `@CommandFallback` taking a record.
 
+Records do not nest: a component that is itself a record is not expanded. Without `@Parameter` it fails startup;
+take that record as a parameter of the method instead. With `@Parameter` it is one answer, converted from its text
+like any other, so its type must convert from a string (a `String` `@JsonCreator`, say).
+
 ### The conversation: `CommandContext`
 
 A command method, guard, handler or renderer can take a `CommandContext` — a read-only view of the

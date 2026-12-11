@@ -230,7 +230,10 @@ public class CommandsDispatcher {
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
         // a record's own mistake first, which would otherwise read as a missing placeholder
         methodMatcher.getMethods().forEach(method -> RecordChecks.check(commandId, method));
-        methodMatcher.getFallback().ifPresent(fallback -> RecordChecks.check(commandId, fallback));
+        methodMatcher.getFallback().ifPresent(fallback -> {
+            RecordChecks.check(commandId, fallback);
+            RecordChecks.checkFallback(commandId, fallback);
+        });
         TemplateChecks.check(commandId, methodMatcher.getMethods());
         methodMatcher.getFallback().ifPresent(fallback -> TemplateChecks.checkFallback(commandId, fallback));
         return methodMatcher;

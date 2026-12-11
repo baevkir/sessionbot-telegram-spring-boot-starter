@@ -7,6 +7,7 @@ import org.springframework.util.ReflectionUtils;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -39,11 +40,15 @@ record ParameterRecord(Class<?> type, List<ParameterDescriptor> components, Cons
         try {
             return constructor.newInstance(values.toArray());
         } catch (InvocationTargetException ex) {
-            // a canonical constructor cannot declare a checked exception
-            if (ex.getCause() instanceof RuntimeException runtimeException) {
+            var cause = ex.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
                 throw runtimeException;
             }
-            throw (Error) ex.getCause();
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            // a checked one thrown sneakily, since a canonical constructor cannot declare it
+            throw new UndeclaredThrowableException(cause);
         } catch (ReflectiveOperationException ex) {
             throw new IllegalStateException("Cannot build " + type.getName(), ex);
         }

@@ -280,6 +280,15 @@ class CommandsDispatcherTest {
     class ParameterRecords {
 
         @Test
+        void recordsBesideAParameterAreBuiltInPlace() {
+            var result = orderDispatcher.invoke(ctx("/order?send&DHL&Ann&Main&5"));
+            assertThat(result.hasErrors()).isFalse();
+            StepVerifier.create(result.getInvocation())
+                .assertNext(message -> assertThat(((SendMessage) message).getText()).isEqualTo("send:DHL/Ann/Main/5"))
+                .verifyComplete();
+        }
+
+        @Test
         void aRecordsConstructorFailureIsTheCommandsError() {
             var dispatcher = new CommandsDispatcher(new OrderCommand(), context);
             var result = dispatcher.invoke(ctx("/order?deliver&Main&0"));

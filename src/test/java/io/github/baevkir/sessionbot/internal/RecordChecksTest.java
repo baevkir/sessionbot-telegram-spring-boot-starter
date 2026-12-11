@@ -40,7 +40,7 @@ class RecordChecksTest {
 
     @Test
     void anOptionalPrimitiveComponentFails() {
-        assertFails(new OptionalPrimitive(), "Command 'tally', method tally", "count", "primitive");
+        assertFails(new OptionalPrimitive(), "Command 'tally', method tally", "count", "primitive", "use Integer");
     }
 
     @Test
@@ -51,6 +51,16 @@ class RecordChecksTest {
     @Test
     void anInjectedTypeComponentFails() {
         assertFails(new Injected(), "Command 'notes', method note", "from", "User");
+    }
+
+    @Test
+    void aNestedRecordComponentWithoutParameterFails() {
+        assertFails(new Nested(), "Command 'nested', method ship", "parcel", "Parcel", "not expanded");
+    }
+
+    @Test
+    void aNestedRecordComponentWithParameterPasses() {
+        assertThatCode(() -> new CommandsDispatcher(new NestedValue(), context)).doesNotThrowAnyException();
     }
 
     @Test
@@ -120,10 +130,33 @@ class RecordChecksTest {
         }
     }
 
+    @BotCommand("nested")
+    public static class Nested {
+        @CommandMethod(arguments = "ship&{name}&{parcel}")
+        public void ship(Shipment shipment) {
+        }
+    }
+
+    @BotCommand("valued")
+    public static class NestedValue {
+        @CommandMethod(arguments = "ship&{name}&{parcel}")
+        public void ship(LabelledShipment shipment) {
+        }
+    }
+
     public static class BoxActions {
         @OnCallback
         public void open(OpenBoard action, Box<String> box) {
         }
+    }
+
+    public record Parcel(String code) {
+    }
+
+    public record Shipment(String name, Parcel parcel) {
+    }
+
+    public record LabelledShipment(String name, @Parameter("parcel") Parcel parcel) {
     }
 
     public record Count(@Parameter(required = false) int count) {

@@ -109,6 +109,14 @@ public class OrderCommand {
         return SendMessage.builder().chatId(chatId).text("deliver:" + delivery.street() + "/" + delivery.house()).build();
     }
 
+    @CommandMethod(arguments = "send&{carrier}&{name}&{street}&{house}")
+    public SendMessage send(@Parameter("carrier") String carrier, Recipient recipient, Delivery delivery,
+                            String chatId) {
+        return SendMessage.builder().chatId(chatId)
+            .text("send:" + carrier + "/" + recipient.name() + "/" + delivery.street() + "/" + delivery.house())
+            .build();
+    }
+
     @CommandMethod(arguments = "empty&{choice}")
     public SendMessage empty(@Parameter(value = "choice",
         rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice, String chatId) {
@@ -132,5 +140,8 @@ public class OrderCommand {
                 throw new IllegalArgumentException("house must be positive");
             }
         }
+    }
+
+    public record Recipient(String name) {
     }
 }

@@ -132,7 +132,17 @@ class CommandFallbackTest {
         assertThatThrownBy(() -> new CommandsDispatcher(new RecordFallback(), context))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("Command 'recorded', method stale")
-            .hasMessageContaining("@CommandFallback");
+            .hasMessageContaining("@CommandFallback")
+            .hasMessageContaining("Delivery");
+    }
+
+    @DisplayName("a fallback taking a record without components fails startup too")
+    @Test
+    void aFallbackTakingAnEmptyRecordFails() {
+        assertThatThrownBy(() -> new CommandsDispatcher(new EmptyRecordFallback(), context))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Command 'empty', method stale")
+            .hasMessageContaining("Nothing");
     }
 
     private static Optional<String> methodName(MethodMatcher matcher, String wire) {
@@ -217,5 +227,17 @@ class CommandFallbackTest {
         public SendMessage stale(Delivery delivery) {
             return reply(delivery.street());
         }
+    }
+
+    @BotCommand("empty")
+    public static class EmptyRecordFallback {
+
+        @CommandFallback
+        public SendMessage stale(Nothing nothing) {
+            return reply("stale");
+        }
+    }
+
+    public record Nothing() {
     }
 }

@@ -18,7 +18,8 @@
   `@OnCallback` methods, and the record is built through its canonical constructor once each has its answer; an
   exception it throws goes to the `ErrorHandler`s. A record with `@Parameter`, or a `@CallbackAction`, stays one
   value. A component and another answer of one name, an optional primitive component, a generic record, a
-  component of an injected type, or a `@CommandFallback` taking a record fails startup.
+  component of an injected type, a component that is itself a record and has no `@Parameter` (records do not
+  nest), or a `@CommandFallback` taking a record fails startup.
 
 ### Changed
 

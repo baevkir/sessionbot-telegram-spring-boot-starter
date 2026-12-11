@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.objects.User;
 
+import java.io.IOException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,6 +55,15 @@ class AnswerParametersTest {
             .hasMessage("blank");
     }
 
+    @Test
+    void aCheckedExceptionThrownSneakilyKeepsItsCause() {
+        var parameterRecord = ParameterRecord.of(Sneaky.class);
+
+        assertThatThrownBy(() -> parameterRecord.construct(List.of("")))
+            .hasRootCauseInstanceOf(IOException.class)
+            .hasRootCauseMessage("disk");
+    }
+
     @SuppressWarnings("unused")
     static class Fixture {
 
@@ -70,10 +80,23 @@ class AnswerParametersTest {
     record Pair(String left, String right) {
     }
 
-    record Point(int x, int y) {
+    record Point(int column, int row) {
     }
 
     private record Hidden(String value) {
+    }
+
+    record Sneaky(String value) {
+        Sneaky {
+            if (value.isEmpty()) {
+                Sneaky.<RuntimeException>sneakyThrow(new IOException("disk"));
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T extends Throwable> void sneakyThrow(Throwable throwable) throws T {
+            throw (T) throwable;
+        }
     }
 
     record Blank(String value) {
