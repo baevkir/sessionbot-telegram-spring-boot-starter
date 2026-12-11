@@ -1,0 +1,51 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
+import io.github.baevkir.sessionbot.annotation.Parameter;
+import org.springframework.util.ReflectionUtils;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.RecordComponent;
+import java.util.Arrays;
+import java.util.List;
+
+/** A record a method takes in place of its components, each of them an answer. */
+record ParameterRecord(Class<?> type, List<ParameterDescriptor> components, Constructor<?> constructor) {
+
+    /** A record parameter without {@code @Parameter} whose type is not a {@code @CallbackAction}. */
+    static boolean isParameterRecord(java.lang.reflect.Parameter parameter) {
+        var type = parameter.getType();
+        return type.isRecord()
+            && !parameter.isAnnotationPresent(Parameter.class)
+            && !type.isAnnotationPresent(CallbackAction.class);
+    }
+
+    static ParameterRecord of(Class<?> type) {
+        var recordComponents = type.getRecordComponents();
+        var components = Arrays.stream(recordComponents).map(ParameterDescriptor::ofComponent).toList();
+        var componentTypes = Arrays.stream(recordComponents).map(RecordComponent::getType).toArray(Class<?>[]::new);
+        try {
+            var constructor = type.getDeclaredConstructor(componentTypes);
+            ReflectionUtils.makeAccessible(constructor);
+            return new ParameterRecord(type, components, constructor);
+        } catch (NoSuchMethodException ex) {
+            throw new IllegalStateException("A record without its canonical constructor: " + type.getName(), ex);
+        }
+    }
+
+    /** Builds the record; an exception of its constructor is rethrown as it is. */
+    Object construct(List<Object> values) {
+        try {
+            return constructor.newInstance(values.toArray());
+        } catch (InvocationTargetException ex) {
+            // a canonical constructor cannot declare a checked exception
+            if (ex.getCause() instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw (Error) ex.getCause();
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("Cannot build " + type.getName(), ex);
+        }
+    }
+}

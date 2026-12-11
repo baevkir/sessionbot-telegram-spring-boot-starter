@@ -8,9 +8,11 @@ import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.util.StringUtils;
 
 import java.lang.reflect.Parameter;
+import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
 
@@ -30,6 +32,8 @@ public class ParameterDescriptor {
     /** {@code null} when the options do not come from a provider. */
     private Class<? extends OptionsProvider> optionsProvider;
     private boolean onlyOptions;
+    /** {@code null} unless the parameter is a record whose components are its answers. */
+    private ParameterRecord parameterRecord;
 
     public static ParameterDescriptorBuilder handleParameter(Parameter parameter) {
         var builder = ParameterDescriptor.builder()
@@ -37,28 +41,46 @@ public class ParameterDescriptor {
             .parameterType(parameter.getType());
 
         if (parameter.isAnnotationPresent(io.github.baevkir.sessionbot.annotation.Parameter.class)) {
-            var parameterAnnotation = parameter.getAnnotation(io.github.baevkir.sessionbot.annotation.Parameter.class);
-            var name = parameterAnnotation.value().isEmpty() ? parameter.getName() : parameterAnnotation.value();
-            var fullName = parameterAnnotation.displayName().isEmpty() ? parameter.getName() : parameterAnnotation.displayName();
-            builder
-                .annotated(true)
-                .name(name)
-                .displayName(fullName)
-                .required(parameterAnnotation.required())
-                .renderer(parameterAnnotation.rendering().name())
-                .rendererType(parameterAnnotation.rendering().type())
-                .options(getRenderingOptions(parameterAnnotation.rendering().options()))
-                .optionsProvider(parameterAnnotation.rendering().optionsProvider() == OptionsProvider.class
-                    ? null : parameterAnnotation.rendering().optionsProvider())
-                .onlyOptions(parameterAnnotation.rendering().onlyOptions());
-
+            answer(builder, parameter.getAnnotation(io.github.baevkir.sessionbot.annotation.Parameter.class),
+                parameter.getName());
         } else {
             builder.annotated(false)
                 .name(parameter.getName())
                 .displayName(parameter.getName())
                 .required(true);
+            if (ParameterRecord.isParameterRecord(parameter)) {
+                builder.parameterRecord(ParameterRecord.of(parameter.getType()));
+            }
         }
         return builder;
+    }
+
+    /** A record component as an answer parameter; without {@code @Parameter} it takes every default. */
+    public static ParameterDescriptor ofComponent(RecordComponent component) {
+        var annotation = component.getAnnotation(io.github.baevkir.sessionbot.annotation.Parameter.class);
+        if (annotation == null) {
+            annotation = MergedAnnotation.of(io.github.baevkir.sessionbot.annotation.Parameter.class).synthesize();
+        }
+        var builder = ParameterDescriptor.builder().parameterType(component.getType());
+        return answer(builder, annotation, component.getName()).build();
+    }
+
+    private static ParameterDescriptorBuilder answer(ParameterDescriptorBuilder builder,
+                                                     io.github.baevkir.sessionbot.annotation.Parameter parameterAnnotation,
+                                                     String declaredName) {
+        var name = parameterAnnotation.value().isEmpty() ? declaredName : parameterAnnotation.value();
+        var fullName = parameterAnnotation.displayName().isEmpty() ? declaredName : parameterAnnotation.displayName();
+        return builder
+            .annotated(true)
+            .name(name)
+            .displayName(fullName)
+            .required(parameterAnnotation.required())
+            .renderer(parameterAnnotation.rendering().name())
+            .rendererType(parameterAnnotation.rendering().type())
+            .options(getRenderingOptions(parameterAnnotation.rendering().options()))
+            .optionsProvider(parameterAnnotation.rendering().optionsProvider() == OptionsProvider.class
+                ? null : parameterAnnotation.rendering().optionsProvider())
+            .onlyOptions(parameterAnnotation.rendering().onlyOptions());
     }
 
     private static List<ParameterOption> getRenderingOptions(RenderingOption[] renderingOptions) {
