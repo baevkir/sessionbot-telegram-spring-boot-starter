@@ -1,6 +1,5 @@
 package io.github.baevkir.sessionbot.internal;
 
-import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import lombok.extern.slf4j.Slf4j;
 import org.reactivestreams.Publisher;
@@ -12,7 +11,6 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
 import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -41,9 +39,7 @@ public class ActionCommand extends DispatcherBotCommand {
         this.action = action;
         this.origin = action.type().getSimpleName() + " (handled by "
             + ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "." + method.getName() + ")";
-        this.parameterCount = (int) Arrays.stream(method.getParameters())
-            .filter(parameter -> parameter.isAnnotationPresent(Parameter.class))
-            .count();
+        this.parameterCount = AnswerParameters.count(method);
         this.applicationContext = applicationContext;
     }
 

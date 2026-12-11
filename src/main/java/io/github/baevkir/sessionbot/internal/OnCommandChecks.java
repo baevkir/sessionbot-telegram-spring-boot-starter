@@ -5,7 +5,6 @@ import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
-import io.github.baevkir.sessionbot.annotation.Parameter;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.util.StringUtils;
 
@@ -15,7 +14,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -78,10 +76,8 @@ final class OnCommandChecks {
 
     private static void checkParameterNames(Class<?> beanType, String name, Method method) {
         var names = new HashSet<String>();
-        Arrays.stream(method.getParameters())
-            .map(parameter -> parameter.getAnnotation(Parameter.class))
-            .filter(Objects::nonNull)
-            .map(Parameter::value)
+        AnswerParameters.of(method).stream()
+            .map(ParameterDescriptor::getName)
             .filter(parameterName -> !names.add(parameterName))
             .findFirst()
             .ifPresent(parameterName -> {
@@ -93,9 +89,7 @@ final class OnCommandChecks {
     private static void checkParameterCounts(Class<?> beanType, String name, List<Method> methods) {
         var byCount = new HashMap<Long, Method>();
         methods.forEach(method -> {
-            var count = Arrays.stream(method.getParameters())
-                .filter(parameter -> parameter.isAnnotationPresent(Parameter.class))
-                .count();
+            var count = (long) AnswerParameters.count(method);
             var other = byCount.putIfAbsent(count, method);
             if (other != null) {
                 throw new IllegalStateException(beanType.getSimpleName() + "." + other.getName() + " and "

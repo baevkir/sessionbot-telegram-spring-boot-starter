@@ -7,6 +7,7 @@ import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.fixtures.OrderCommand.Delivery;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -125,6 +126,25 @@ class CommandFallbackTest {
             .hasMessageContaining("note");
     }
 
+    @DisplayName("a fallback taking a parameter record fails startup")
+    @Test
+    void aFallbackTakingARecordFails() {
+        assertThatThrownBy(() -> new CommandsDispatcher(new RecordFallback(), context))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Command 'recorded', method stale")
+            .hasMessageContaining("@CommandFallback")
+            .hasMessageContaining("Delivery");
+    }
+
+    @DisplayName("a fallback taking a record without components fails startup too")
+    @Test
+    void aFallbackTakingAnEmptyRecordFails() {
+        assertThatThrownBy(() -> new CommandsDispatcher(new EmptyRecordFallback(), context))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Command 'empty', method stale")
+            .hasMessageContaining("Nothing");
+    }
+
     private static Optional<String> methodName(MethodMatcher matcher, String wire) {
         return matcher.getMatchingMethod(ConversationState.forCommand(Fixtures.buttonCommandWrapper(wire)))
             .map(method -> method.getMethod().getName());
@@ -198,5 +218,26 @@ class CommandFallbackTest {
         public SendMessage stale(@Parameter("note") String note) {
             return reply(note);
         }
+    }
+
+    @BotCommand("recorded")
+    public static class RecordFallback {
+
+        @CommandFallback
+        public SendMessage stale(Delivery delivery) {
+            return reply(delivery.street());
+        }
+    }
+
+    @BotCommand("empty")
+    public static class EmptyRecordFallback {
+
+        @CommandFallback
+        public SendMessage stale(Nothing nothing) {
+            return reply("stale");
+        }
+    }
+
+    public record Nothing() {
     }
 }

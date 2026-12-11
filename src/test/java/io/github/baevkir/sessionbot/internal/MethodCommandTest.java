@@ -115,6 +115,26 @@ class MethodCommandTest {
     }
 
     @Test
+    void aRecordIsAskedAndBuilt() {
+        var command = command("plan");
+        var conversation = ConversationState.forCommand(commandWrapper("/plan"));
+        assertThat(texts(process(command, conversation))).isNotEmpty().noneMatch(text -> text.startsWith("plan:"));
+        assertThat(conversation.getState()).isEqualTo(ContextState.progress);
+
+        conversation.addUpdate(wrap(messageUpdate(2, CHAT_ID, 101, "push")));
+        assertThat(texts(process(command, conversation))).isNotEmpty().noneMatch(text -> text.startsWith("plan:"));
+
+        conversation.addUpdate(wrap(messageUpdate(3, CHAT_ID, 102, "4")));
+        assertThat(texts(process(command, conversation))).containsExactly("plan:push/4");
+    }
+
+    @Test
+    void aTypedRecordRunsAtOnce() {
+        var conversation = ConversationState.forCommand(commandWrapper("/plan?push&4"));
+        assertThat(texts(process(command("plan"), conversation))).containsExactly("plan:push/4");
+    }
+
+    @Test
     void describesItselfFromItsAnnotations() {
         var start = command("start");
         assertThat(start.getCommandIdentifier()).isEqualTo("start");

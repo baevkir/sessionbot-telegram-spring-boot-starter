@@ -46,4 +46,47 @@ class ParameterDescriptorTest {
             new ParameterOption("s", "Small"),
             new ParameterOption("m", "m"));
     }
+
+    @Test
+    void aComponentWithoutAnnotationIsARequiredAnswerNamedAfterIt() {
+        var descriptor = ParameterDescriptor.ofComponent(Plain.class.getRecordComponents()[0]);
+
+        assertThat(descriptor.isAnnotated()).isTrue();
+        assertThat(descriptor.getName()).isEqualTo("title");
+        assertThat(descriptor.getDisplayName()).isEqualTo("title");
+        assertThat(descriptor.isRequired()).isTrue();
+        assertThat(descriptor.getRenderer()).isEqualTo("defaultParameterRenderer");
+        assertThat(descriptor.getParameterType()).isEqualTo(String.class);
+    }
+
+    @Test
+    void aComponentAnnotationIsRead() {
+        var descriptor = ParameterDescriptor.ofComponent(Annotated.class.getRecordComponents()[0]);
+
+        assertThat(descriptor.getName()).isEqualTo("who");
+        assertThat(descriptor.getDisplayName()).isEqualTo("Assignee");
+        assertThat(descriptor.isRequired()).isFalse();
+        assertThat(descriptor.isOnlyOptions()).isTrue();
+        assertThat(descriptor.getOptions()).containsExactly(new ParameterOption("me", "me"));
+    }
+
+    @Test
+    void aComponentAnnotationSurvivesAnExplicitConstructor() {
+        var descriptor = ParameterDescriptor.ofComponent(Explicit.class.getRecordComponents()[0]);
+
+        assertThat(descriptor.getName()).isEqualTo("code");
+    }
+
+    record Plain(String title) {
+    }
+
+    record Annotated(@Parameter(value = "who", displayName = "Assignee", required = false,
+        rendering = @Rendering(options = @RenderingOption("me"), onlyOptions = true)) String assignee) {
+    }
+
+    record Explicit(@Parameter("code") String value) {
+        Explicit(String value) {
+            this.value = value.trim();
+        }
+    }
 }

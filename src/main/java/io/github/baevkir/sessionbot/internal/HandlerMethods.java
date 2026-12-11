@@ -3,7 +3,6 @@ package io.github.baevkir.sessionbot.internal;
 import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
-import io.github.baevkir.sessionbot.annotation.Parameter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.aop.framework.autoproxy.AutoProxyUtils;
 import org.springframework.aop.scope.ScopedProxyUtils;
@@ -130,9 +129,7 @@ public class HandlerMethods implements SmartInitializingSingleton {
     }
 
     private static long parameterCount(Method method) {
-        return Arrays.stream(method.getParameters())
-            .filter(parameter -> parameter.isAnnotationPresent(Parameter.class))
-            .count();
+        return AnswerParameters.count(method);
     }
 
     private ActionCommand action(Object bean, Class<?> beanType, Method method, Map<Class<?>, String> handlers) {

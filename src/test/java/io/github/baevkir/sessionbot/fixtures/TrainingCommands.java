@@ -33,6 +33,11 @@ public class TrainingCommands {
         return reply("count:" + count);
     }
 
+    @OnCommand(value = "plan", description = "Plan")
+    public SendMessage plan(Plan plan) {
+        return reply("plan:" + plan.code() + "/" + plan.weeks());
+    }
+
     @OnCommand(value = "secret", hidden = true, ephemeral = true)
     public SendMessage secret() {
         return reply("secret");
@@ -40,5 +45,8 @@ public class TrainingCommands {
 
     private static SendMessage reply(String text) {
         return SendMessage.builder().chatId(Fixtures.CHAT_ID).text(text).build();
+    }
+
+    public record Plan(String code, Long weeks) {
     }
 }

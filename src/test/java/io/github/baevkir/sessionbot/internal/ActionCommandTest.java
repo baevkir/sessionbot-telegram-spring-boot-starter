@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.fixtures.BoardActions;
 import io.github.baevkir.sessionbot.fixtures.CountList;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
+import io.github.baevkir.sessionbot.fixtures.MoveList;
 import io.github.baevkir.sessionbot.fixtures.NamedList;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.fixtures.RenameList;
@@ -113,6 +114,29 @@ class ActionCommandTest {
     @Test
     void anUndecodableComponentIsStale() {
         assertStale(command("open", OpenBoard.class), "/sb?abc");
+    }
+
+    @Test
+    void aRecordIsAskedAfterTheComponents() {
+        var command = command("move", MoveList.class);
+        var conversation = ConversationState.forCommand(buttonCommandWrapper("/mv?7"));
+        assertThat(process(command, conversation)).isNotEmpty();
+        assertThat(conversation.getState()).isEqualTo(ContextState.progress);
+        assertThat(actions.calls()).isZero();
+
+        conversation.addUpdate(wrap(messageUpdate(2, CHAT_ID, 101, "Archive")));
+        assertThat(texts(process(command, conversation))).containsExactly("move:7:Archive");
+    }
+
+    @Test
+    void aTapWithTheRecordsAnswersRunsAtOnce() {
+        var conversation = ConversationState.forCommand(buttonCommandWrapper("/mv?7&Archive"));
+        assertThat(texts(process(command("move", MoveList.class), conversation))).containsExactly("move:7:Archive");
+    }
+
+    @Test
+    void answersBeyondComponentsAndRecordAreStale() {
+        assertStale(command("move", MoveList.class), "/mv?7&Archive&extra");
     }
 
     @Test

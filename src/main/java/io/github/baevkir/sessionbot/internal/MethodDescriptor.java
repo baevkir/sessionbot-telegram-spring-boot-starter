@@ -23,4 +23,9 @@ public class MethodDescriptor {
     public boolean isDefaultMethod() {
         return arguments.equals("");
     }
+
+    /** The parameters answered by the user, a parameter record's components in its place. */
+    public List<ParameterDescriptor> getAnswerParameters() {
+        return AnswerParameters.of(parameters);
+    }
 }

@@ -87,7 +87,8 @@ public class CommandsDispatcher {
     public static CommandsDispatcher forAction(Object bean, Method method, ActionType action,
                                                ApplicationContext applicationContext, boolean resolveBeans) {
         return new CommandsDispatcher(bean, action.key(), "", true, false,
-            MethodMatcher.forAction(bean, method, action.componentCount()), action, applicationContext, resolveBeans);
+            checked(action.key(), MethodMatcher.forAction(bean, method, action.componentCount())), action,
+            applicationContext, resolveBeans);
     }
 
     /** A command over the {@code @OnCommand} methods of one bean that share its name. */
@@ -127,6 +128,11 @@ public class CommandsDispatcher {
                     args.add(argument);
                     continue;
                 }
+                if (parameter.getParameterRecord() != null) {
+                    // built below, once each of its components has an answer
+                    args.add(null);
+                    continue;
+                }
 
                 if (action != null && action.type().equals(parameter.getParameterType())) {
                     args.add(action.decode(answers).orElseThrow(() -> new IllegalStateException(
@@ -164,6 +170,13 @@ public class CommandsDispatcher {
                     labels().missingParameter(context, escapedDisplayName(parameter, context)));
                 return invocationResult;
             }
+            var parameters = methodDescriptor.getParameters();
+            for (int i = 0; i < parameters.size(); i++) {
+                var parameterRecord = parameters.get(i).getParameterRecord();
+                if (parameterRecord != null) {
+                    args.set(i, build(parameterRecord, answers, methodDescriptor));
+                }
+            }
 
             if (!invocationResult.hasErrors()) {
                 invocationResult.invocation = Mono.fromSupplier(
@@ -197,9 +210,8 @@ public class CommandsDispatcher {
     public Mono<RejectedAnswer> rejectedAnswer(CommandContext context) {
         var answers = context.getAnswers();
         return Mono.justOrEmpty(methodMatcher.getMatchingMethod(context))
-            .flatMapMany(method -> Flux.fromIterable(method.getParameters())
-                .filter(parameter -> parameter.isAnnotated()
-                    && isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName()), parameter))
+            .flatMapMany(method -> Flux.fromIterable(method.getAnswerParameters())
+                .filter(parameter -> isChecked(answers, method.getPlaceholderIndexes().get(parameter.getName()), parameter))
                 .sort(Comparator.comparingInt(parameter -> method.getPlaceholderIndexes().get(parameter.getName())))
                 .concatMap(parameter -> rejected(method.getPlaceholderIndexes().get(parameter.getName()), parameter,
                     answers, context)))
@@ -216,6 +228,12 @@ public class CommandsDispatcher {
     }
 
     private static MethodMatcher checked(String commandId, MethodMatcher methodMatcher) {
+        // a record's own mistake first, which would otherwise read as a missing placeholder
+        methodMatcher.getMethods().forEach(method -> RecordChecks.check(commandId, method));
+        methodMatcher.getFallback().ifPresent(fallback -> {
+            RecordChecks.check(commandId, fallback);
+            RecordChecks.checkFallback(commandId, fallback);
+        });
         TemplateChecks.check(commandId, methodMatcher.getMethods());
         methodMatcher.getFallback().ifPresent(fallback -> TemplateChecks.checkFallback(commandId, fallback));
         return methodMatcher;
@@ -278,8 +296,7 @@ public class CommandsDispatcher {
      */
     private Optional<ParameterDescriptor> unanswered(CommandContext context, MethodDescriptor methodDescriptor,
                                                      List<String> answers) {
-        return methodDescriptor.getParameters().stream()
-            .filter(ParameterDescriptor::isAnnotated)
+        return methodDescriptor.getAnswerParameters().stream()
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
                 && !skipped(context, methodDescriptor, parameter))
             .min(Comparator.comparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
@@ -290,6 +307,14 @@ public class CommandsDispatcher {
         var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
         return !parameter.isRequired()
             && context.getCurrentUpdate().map(update -> update.getDynamicParams().canSkipAnswer(index)).orElse(false);
+    }
+
+    /** The record of its components' answers, a skipped one null; its constructor's exception is the command's. */
+    private Object build(ParameterRecord parameterRecord, List<String> answers, MethodDescriptor methodDescriptor) {
+        var values = parameterRecord.components().stream()
+            .<Object>map(component -> getArgument(answers, methodDescriptor, component).orElse(null))
+            .toList();
+        return parameterRecord.construct(values);
     }
 
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {

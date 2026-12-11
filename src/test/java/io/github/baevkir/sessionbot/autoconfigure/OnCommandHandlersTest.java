@@ -185,7 +185,7 @@ class OnCommandHandlersTest {
             var sent = ArgumentCaptor.forClass(SetMyCommands.class);
             verify(context.getBean(TelegramClient.class)).execute(sent.capture());
             assertThat(sent.getValue().getCommands()).extracting(command -> command.getCommand())
-                .containsExactly("help", "today", "train", "start", "count");
+                .containsExactly("help", "today", "train", "start", "count", "plan");
         });
     }
 

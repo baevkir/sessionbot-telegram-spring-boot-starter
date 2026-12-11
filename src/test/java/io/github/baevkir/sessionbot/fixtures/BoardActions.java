@@ -38,6 +38,11 @@ public class BoardActions {
         return reply(Fixtures.CHAT_ID + "", "named:" + action.name());
     }
 
+    @OnCallback
+    public SendMessage move(MoveList action, Target target) {
+        return reply(Fixtures.CHAT_ID + "", "move:" + action.listId() + ":" + target.board());
+    }
+
     public int calls() {
         return calls.get();
     }
@@ -45,5 +50,8 @@ public class BoardActions {
     private SendMessage reply(String chatId, String text) {
         calls.incrementAndGet();
         return SendMessage.builder().chatId(chatId).text(text).build();
+    }
+
+    public record Target(String board) {
     }
 }

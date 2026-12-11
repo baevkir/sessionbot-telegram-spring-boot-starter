@@ -276,6 +276,31 @@ class CommandsDispatcherTest {
     }
 
     @Nested
+    @DisplayName("parameter records")
+    class ParameterRecords {
+
+        @Test
+        void recordsBesideAParameterAreBuiltInPlace() {
+            var result = orderDispatcher.invoke(ctx("/order?send&DHL&Ann&Main&5"));
+            assertThat(result.hasErrors()).isFalse();
+            StepVerifier.create(result.getInvocation())
+                .assertNext(message -> assertThat(((SendMessage) message).getText()).isEqualTo("send:DHL/Ann/Main/5"))
+                .verifyComplete();
+        }
+
+        @Test
+        void aRecordsConstructorFailureIsTheCommandsError() {
+            var dispatcher = new CommandsDispatcher(new OrderCommand(), context);
+            var result = dispatcher.invoke(ctx("/order?deliver&Main&0"));
+            assertThat(result.getInvocationArgument()).isNull();
+            assertThat(result.getInvocationError()).isInstanceOf(BotCommandException.class);
+            assertThat(result.getInvocationError().getCause())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("house must be positive");
+        }
+    }
+
+    @Nested
     @DisplayName("options")
     class Options {
 

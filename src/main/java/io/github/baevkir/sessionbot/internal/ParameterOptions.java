@@ -35,10 +35,8 @@ public final class ParameterOptions {
                             ApplicationContext applicationContext, ObjectMapper mapper, boolean resolveBeans) {
         this.mapper = mapper;
         for (MethodDescriptor method : methods) {
-            for (ParameterDescriptor parameter : method.getParameters()) {
-                if (parameter.isAnnotated()) {
-                    check(commandId, method, parameter, applicationContext, resolveBeans);
-                }
+            for (ParameterDescriptor parameter : method.getAnswerParameters()) {
+                check(commandId, method, parameter, applicationContext, resolveBeans);
             }
         }
     }

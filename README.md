@@ -142,8 +142,9 @@ public Mono<Screen> stale(User from, CommandContext context) {
 }
 ```
 
-It takes what a `@CommandMethod` takes, except `@Parameter`s, since it has no template to bind them. It runs as
-the command's other methods do, after the guards, and the conversation ends with it. A command has at most one.
+It takes what a `@CommandMethod` takes, except `@Parameter`s and parameter records, since it has no template to
+bind them. It runs as the command's other methods do, after the guards, and the conversation ends with it. A
+command has at most one.
 Two of them, a method that is also a `@CommandMethod`, or a `@Parameter` on it fails startup.
 
 Inline-keyboard buttons carry their target command as a wire-format string built with
@@ -230,6 +231,63 @@ Any other answer that does not convert to its parameter's type (`abc` for a `Lon
 parse) is asked again too, saying to enter a valid value (label `param.invalid`). The same renderer prompts
 again, so a date picker or a yes/no keyboard is shown anew. A button whose value does not convert is the bot's
 own mistake, so it is also logged as a warning.
+
+### Parameter records
+
+A record can group a method's answers, with each one's `@Parameter` on its component instead of in a long
+signature:
+
+```java
+public record NewTask(
+    String title,                                             // a required answer named "title"
+    @Parameter(displayName = "{task.assignee:Assignee}",
+        rendering = @Rendering(optionsProvider = Members.class, onlyOptions = true)) String assignee,
+    @Parameter(required = false) LocalDate due) {}            // asked, with a skip button
+
+@Component
+public class TaskCommands {
+
+    @OnCommand(value = "task", description = "New task")
+    public Mono<Screen> create(NewTask task, User from) { ... }
+
+    @OnCallback                                               // asked after the action's components
+    public Mono<Response> copy(CopyTask action, NewTask task) { ... }
+}
+
+@BotCommand("order")
+public class OrderCommand {
+
+    public record Purchase(String product, @Parameter(required = false) Long count) {}
+
+    @CommandMethod(arguments = "buy&{product}&{count}")       // components bind by name
+    public Mono<SendMessage> buy(Purchase purchase) { ... }
+}
+```
+
+A parameter is such a record when its type is a record that is not a `@CallbackAction` and the parameter has no
+`@Parameter`; with one, the record stays a single answer, converted as before. A component without `@Parameter` is
+a required answer named and shown after the component, with the default renderer. The components take the
+record's place among the method's `@Parameter`s, in their declared order: a `@CommandMethod` binds each to its
+`{placeholder}` by name, and `@OnCommand` and `@OnCallback` ask them in that order, each counting as one
+`@Parameter`. Each is asked, checked against its options and asked again on its own, as a `@Parameter` is; a
+skipped optional component is `null`.
+
+The record is built through its canonical constructor once every component has its answer, so a compact
+constructor can check them together. An exception it throws is the command's error, passed to the
+`ErrorHandler`s as a `BotCommandException`; nothing is asked again.
+
+The answers of an `@OnCommand` or an `@OnCallback` travel in the order of its `@Parameter`s and record
+components, so reordering them, or a record's components, changes which answer a button already in a chat fills.
+
+Besides the template, options and `@OnCommand` checks, which apply to each component as to a `@Parameter`, these
+fail startup, naming the command and the method: a component and another answer of one name; an optional
+component of a primitive type (make it an `Integer`, …); a generic record; a component of an injected type
+(`User`, `Update`, `UpdateWrapper`, `DynamicParameters`, `CommandContext`), which belongs on the method; and a
+`@CommandFallback` taking a record.
+
+Records do not nest: a component that is itself a record is not expanded. Without `@Parameter` it fails startup;
+take that record as a parameter of the method instead. With `@Parameter` it is one answer, converted from its text
+like any other, so its type must convert from a string (a `String` `@JsonCreator`, say).
 
 ### The conversation: `CommandContext`
 
