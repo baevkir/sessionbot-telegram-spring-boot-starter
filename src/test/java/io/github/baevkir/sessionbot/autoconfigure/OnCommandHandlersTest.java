@@ -16,6 +16,7 @@ import io.github.baevkir.sessionbot.internal.RegisteredCommand;
 import io.github.baevkir.sessionbot.internal.TelegramUpdateHandler;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.context.assertj.AssertableApplicationContex
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
@@ -35,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.CHAT_ID;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.commandWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 
 class OnCommandHandlersTest {
 
@@ -151,6 +154,18 @@ class OnCommandHandlersTest {
         activeRunner.withBean(BoardActions.class).withBean(SbMethod.class)
             .run(context -> assertFails(context, "OpenBoard (handled by BoardActions.open)",
                 "the key 'sb' is taken by the command /sb"));
+    }
+
+    /** The runner's own polling application bean replaces BotRegistration, so the menu does not need it. */
+    @Test
+    void theDefaultMenuListsCommandMethods() {
+        activeRunner.withBean(TrainingCommands.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var sent = ArgumentCaptor.forClass(SetMyCommands.class);
+            verify(context.getBean(TelegramClient.class)).execute(sent.capture());
+            assertThat(sent.getValue().getCommands()).extracting(command -> command.getCommand())
+                .containsExactly("help", "today", "train", "start", "count");
+        });
     }
 
     private static List<String> identifiers(CommandsFactory commands) {

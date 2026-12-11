@@ -14,6 +14,7 @@ import io.github.baevkir.sessionbot.internal.ResponseExecutor;
 import io.github.baevkir.sessionbot.internal.ScreenRenderer;
 import io.github.baevkir.sessionbot.screen.ScreenSender;
 import io.github.baevkir.sessionbot.internal.CommandsSessionBot;
+import io.github.baevkir.sessionbot.internal.DefaultMenu;
 import io.github.baevkir.sessionbot.FileDownloader;
 import io.github.baevkir.sessionbot.GetUpdatesFactory;
 import io.github.baevkir.sessionbot.InboundUpdateBus;
@@ -193,15 +194,20 @@ public class SessionBotAutoConfiguration {
 
     @Bean
     public CommandsSessionBot bot(
-            CommandsFactory commandsFactory,
             ErrorHandlerFactory errorHandler,
             MessageExecutor messageExecutor,
             OutboundMessageBus outboundMessageBus,
             TelegramUpdateHandler telegramUpdateHandler,
             InboundUpdateBus inboundUpdateBus,
             SessionBotProperties properties) {
-        return new CommandsSessionBot(commandsFactory, errorHandler, messageExecutor,
+        return new CommandsSessionBot(errorHandler, messageExecutor,
             outboundMessageBus, telegramUpdateHandler, inboundUpdateBus, properties.getMaxConcurrentChats());
+    }
+
+    /** Sent once the context has started, so it lists the {@code @OnCommand} methods. */
+    @Bean
+    public DefaultMenu sessionbotDefaultMenu(CommandsFactory commandsFactory, MessageExecutor messageExecutor) {
+        return new DefaultMenu(commandsFactory, messageExecutor);
     }
 
 

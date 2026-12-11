@@ -8,7 +8,6 @@ import io.github.baevkir.sessionbot.OutboundMessageBus;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.longpolling.util.DefaultLongPollingUpdateConsumer;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
-import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
@@ -21,14 +20,13 @@ import jakarta.annotation.PreDestroy;
 /**
  * Reactive long-polling coordinator. Incoming updates are pushed to an {@link InboundUpdateBus},
  * whose per-chat {@link ChatUpdateStream}s are dispatched through a {@link TelegramUpdateHandler};
- * out-of-band messages from the {@link OutboundMessageBus} and the startup command list are executed
- * through a {@link MessageExecutor}; updates that name no chat are handled on their own. Four independent
- * subscriptions are disposed on shutdown.
+ * out-of-band messages from the {@link OutboundMessageBus} are executed through a {@link MessageExecutor};
+ * updates that name no chat are handled on their own. Three independent subscriptions are disposed on
+ * shutdown. The default command menu is {@link DefaultMenu}'s.
  */
 @Slf4j
 public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
 
-    private final CommandsFactory commandsFactory;
     private final ErrorHandlerFactory errorHandler;
     private final MessageExecutor messageExecutor;
     private final OutboundMessageBus outboundMessageBus;
@@ -38,7 +36,6 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
     private final Disposable.Composite subscriptions = Disposables.composite();
 
     public CommandsSessionBot(
-        CommandsFactory commandsFactory,
         ErrorHandlerFactory errorHandler,
         MessageExecutor messageExecutor,
         OutboundMessageBus outboundMessageBus,
@@ -46,7 +43,6 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
         InboundUpdateBus inboundUpdateBus,
         int maxConcurrentChats
     ) {
-        this.commandsFactory = commandsFactory;
         this.errorHandler = errorHandler;
         this.messageExecutor = messageExecutor;
         this.outboundMessageBus = outboundMessageBus;
@@ -57,13 +53,6 @@ public class CommandsSessionBot extends DefaultLongPollingUpdateConsumer {
 
     @PostConstruct
     public void init() {
-        var setMyCommands = Flux.fromIterable(CommandMenus.defaultCommands(commandsFactory.getCommands()))
-            .collectList()
-            .map(commands -> SetMyCommands.builder().commands(commands).build())
-            .subscribe(messageExecutor::execute, error -> log.error("Bot pipeline terminated unexpectedly", error));
-
-        subscriptions.add(setMyCommands);
-
         subscriptions.add(
             inboundUpdateBus.updates()
                 .flatMap(this::handleChat, maxConcurrentChats)
