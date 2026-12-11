@@ -10,9 +10,10 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
 
 /**
- * Registers the bot for long polling once the context has started, after the {@code @OnCallback}
- * handlers are registered, so the first update finds every action. It unregisters the bot when the
- * context stops, before any bean is destroyed, so no update arrives after the bot's pipeline is gone.
+ * Registers the bot for long polling once the context has started, after the {@code @OnCommand} and
+ * {@code @OnCallback} methods are registered, so the first update finds every command and action. It
+ * unregisters the bot when the context stops, before any bean is destroyed, so no update arrives after the
+ * bot's pipeline is gone.
  */
 @Slf4j
 public class BotRegistration implements SmartLifecycle {

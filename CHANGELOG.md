@@ -2,6 +2,23 @@
 
 ## 0.9.0 — unreleased
 
+### Added
+
+- `@OnCommand("name")` makes a command of a method on any bean (#69), as `@OnCallback` does for an action, with
+  `description`, `hidden` and `ephemeral` as on `@BotCommand`. The methods of one bean that share a name are one
+  command, told apart by their number of `@Parameter`s, so `/start` and a deep link's `/start CODE` can be two
+  methods. A button with more answers than the most `@Parameter`s, left from an older command, starts it afresh.
+  It is listed after the `@BotCommand`s, in declaration order, and guards on the bean's class apply; a subclass that
+  overrides the method keeps the command. A bad name, two methods with the same number of `@Parameter`s, two
+  `@Parameter`s of one name, methods that disagree on `hidden`, `ephemeral` or the description, a command in the
+  menu without a description, or a name already taken fails startup, without a token too.
+
+### Changed
+
+- The default command menu is sent once the context has started instead of when the bot bean is created (#69), so
+  it lists the `@OnCommand` commands. Set a per-chat menu with `CommandMenuService` after the start as well, on
+  `ApplicationReadyEvent` say: one set from a `@PostConstruct` lacks them.
+
 ## 0.8.0 — 2026-12-11
 
 ### Added

@@ -43,7 +43,7 @@ import java.util.Locale;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -92,7 +92,7 @@ class CommandsSessionBotTest {
     private CommandsSessionBot bot(InboundUpdateBus bus) {
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         var updateHandler = new TelegramUpdateHandler(commandsFactory, ALLOW, executor, List.of(), List.of(), List.of(), List.of(), List.of());
-        return new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
+        return new CommandsSessionBot(errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
     }
 
     private static Update update(int updateId) {
@@ -104,7 +104,7 @@ class CommandsSessionBotTest {
         var updateHandler = new TelegramUpdateHandler(commandsFactory, auth, executor, documentHandlers, List.of(), List.of(), List.of(), List.of());
         var inboundUpdateBus = new SinkInboundUpdateBus(Duration.ofMinutes(30));
         return new CommandsSessionBot(
-            commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler,
+            errorHandlerFactory, executor, outboundMessageBus, updateHandler,
             inboundUpdateBus, 256);
     }
 
@@ -150,7 +150,7 @@ class CommandsSessionBotTest {
             List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()), List.of(inline), List.of());
-        var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler,
+        var bot = new CommandsSessionBot(errorHandlerFactory, executor, outboundMessageBus, updateHandler,
             new SinkInboundUpdateBus(Duration.ofMinutes(30)), 256);
         bot.init();
         try {
@@ -186,7 +186,7 @@ class CommandsSessionBotTest {
             List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()), List.of(inline), List.of());
-        var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
+        var bot = new CommandsSessionBot(errorHandlerFactory, executor, outboundMessageBus, updateHandler, bus, 256);
 
         bot.consume(Fixtures.inlineQueryUpdate(1, "milk"));
         bot.consume(update(2));
@@ -239,11 +239,11 @@ class CommandsSessionBotTest {
     @Test
     void consumeEndToEnd() throws Exception {
         var bot = bot(ALLOW);
-        bot.init(); // wires the reactive pipeline and emits SetMyCommands
+        bot.init(); // wires the reactive pipeline
         bot.consume(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?buy"));
 
-        // SetMyCommands at startup + the executed prompt from the in-progress command.
-        verify(telegramClient, timeout(2000).atLeast(2)).execute(any(BotApiMethod.class));
+        // The executed prompt from the in-progress command.
+        verify(telegramClient, timeout(2000).atLeast(1)).execute(any(BotApiMethod.class));
     }
 
     @DisplayName("a chat whose handler errors does not terminate the updates subscription (failure isolation)")
@@ -256,8 +256,8 @@ class CommandsSessionBotTest {
         long otherChat = Fixtures.CHAT_ID + 1;
         bot.consume(Fixtures.messageUpdate(2, otherChat, 200, "anything"));
 
-        // SetMyCommands + the auth error message + chat B's help response all execute.
-        verify(telegramClient, timeout(5000).atLeast(3)).execute(any(BotApiMethod.class));
+        // The auth error message + chat B's help response all execute.
+        verify(telegramClient, timeout(5000).atLeast(2)).execute(any(BotApiMethod.class));
     }
 
     @DisplayName("a member's failure in a group is answered, and the other members' conversations go on")
@@ -273,7 +273,7 @@ class CommandsSessionBotTest {
         var updateHandler = new TelegramUpdateHandler(commandsFactory, refusingAlice, executor, List.of(), List.of(),
             List.of(), List.of(), List.of(), new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()),
             Fixtures.BOT_USERNAME);
-        var bot = new CommandsSessionBot(commandsFactory, errorHandlerFactory, executor, outboundMessageBus,
+        var bot = new CommandsSessionBot(errorHandlerFactory, executor, outboundMessageBus,
             updateHandler, new SinkInboundUpdateBus(Duration.ofMinutes(30)), 256);
         bot.init();
 
@@ -302,8 +302,8 @@ class CommandsSessionBotTest {
         bot.consume(Fixtures.documentUpdate(1, Fixtures.CHAT_ID, 100, "data.csv"));
 
         var executed = ArgumentCaptor.forClass(BotApiMethod.class);
-        // SetMyCommands at startup + the error handler's reply for the failed document import.
-        verify(telegramClient, timeout(2000).atLeast(2)).execute(executed.capture());
+        // The error handler's reply for the failed document import.
+        verify(telegramClient, timeout(2000).atLeast(1)).execute(executed.capture());
         assertThat(executed.getAllValues())
             .anyMatch(m -> m instanceof SendMessage && "Something went wrong. Please try again later.".equals(((SendMessage) m).getText()));
     }
@@ -317,8 +317,8 @@ class CommandsSessionBotTest {
         outboundMessageBus.send(SendMessage.builder()
             .chatId(String.valueOf(Fixtures.CHAT_ID)).text("out-of-band").build());
 
-        // SetMyCommands + the out-of-band SendMessage.
-        verify(telegramClient, timeout(5000).atLeast(2)).execute(any(BotApiMethod.class));
+        // The out-of-band SendMessage.
+        verify(telegramClient, timeout(5000).atLeast(1)).execute(any(BotApiMethod.class));
     }
 
     private static io.github.baevkir.sessionbot.i18n.BotLabels testLabels() {
@@ -337,9 +337,9 @@ class CommandsSessionBotTest {
         bot.shutdown();
 
         // After disposal, a freshly consumed update is dropped by the (disposed) updates
-        // subscription; only the synchronous startup SetMyCommands ever executed.
+        // subscription, so nothing executes.
         bot.consume(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 300, "/order?buy"));
-        verify(telegramClient, atMost(1)).execute(any(BotApiMethod.class));
+        verify(telegramClient, never()).execute(any(BotApiMethod.class));
     }
 
     /** Records what it is given; throws for the update id it is told to refuse. */

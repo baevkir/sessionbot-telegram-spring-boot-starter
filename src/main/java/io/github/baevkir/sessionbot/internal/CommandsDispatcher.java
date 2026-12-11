@@ -90,6 +90,14 @@ public class CommandsDispatcher {
             MethodMatcher.forAction(bean, method, action.componentCount()), action, applicationContext, resolveBeans);
     }
 
+    /** A command over the {@code @OnCommand} methods of one bean that share its name. */
+    public static CommandsDispatcher forCommand(Object bean, String name, String description, boolean hidden,
+                                                boolean ephemeral, List<Method> methods,
+                                                ApplicationContext applicationContext, boolean resolveBeans) {
+        return new CommandsDispatcher(bean, name, description, hidden, ephemeral,
+            checked(name, MethodMatcher.forCommand(bean, methods)), null, applicationContext, resolveBeans);
+    }
+
     public InvocationResult invoke(CommandContext context) {
         var invocationResult = new InvocationResult();
         log.debug("Invoking command '{}' with answers {}", commandId, context.getAnswers());

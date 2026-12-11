@@ -52,26 +52,23 @@ public class MethodMatcher {
      * each {@code @Parameter} in declaration order, so the parameters are asked for after the components.
      */
     public static MethodMatcher forAction(Object bean, Method method, int componentCount) {
-        var template = new ArrayList<>(Collections.nCopies(componentCount, PLACEHOLDER_START + PLACEHOLDER_FINISH));
-        var placeholders = new HashMap<String, Integer>();
-        var parameters = Arrays.stream(method.getParameters())
-            .map(ParameterDescriptor::handleParameter)
-            .map(ParameterDescriptor.ParameterDescriptorBuilder::build)
-            .toList();
-        parameters.stream().filter(ParameterDescriptor::isAnnotated).forEach(parameter -> {
-            placeholders.put(parameter.getName(), template.size());
-            template.add(PLACEHOLDER_START + parameter.getName() + PLACEHOLDER_FINISH);
-        });
-        var descriptor = MethodDescriptor.builder()
-            .method(AopUtils.selectInvocableMethod(method, bean.getClass()))
-            .arguments(String.join(CommandConstants.PARAMETER_SEPARATOR, template))
-            .template(List.copyOf(template))
-            .placeholderIndexes(placeholders)
-            .parameters(parameters)
-            .build();
+        var descriptor = generated(bean, method, componentCount);
         var methods = new LinkedHashMap<String, MethodDescriptor>();
         methods.put(descriptor.getArguments(), descriptor);
         return new MethodMatcher(methods, null);
+    }
+
+    /**
+     * The {@code @OnCommand} methods of one command: each one's template is a placeholder for each of its
+     * {@code @Parameter}s in declaration order. No two may take the same number of them.
+     */
+    public static MethodMatcher forCommand(Object bean, List<Method> methods) {
+        var descriptors = new LinkedHashMap<String, MethodDescriptor>();
+        methods.forEach(method -> {
+            var descriptor = generated(bean, method, 0);
+            descriptors.put(descriptor.getArguments(), descriptor);
+        });
+        return new MethodMatcher(descriptors, null);
     }
 
     /** The {@code @CommandMethod}s, the fallback not among them. */
@@ -99,6 +96,27 @@ public class MethodMatcher {
             .max(Comparator.comparingInt(Tuple2::getT1))
             .map(Tuple2::getT2)
             .or(this::getFallback);
+    }
+
+    /** A method's generated template: {@code componentCount} bare placeholders, then one per {@code @Parameter}. */
+    private static MethodDescriptor generated(Object bean, Method method, int componentCount) {
+        var template = new ArrayList<>(Collections.nCopies(componentCount, PLACEHOLDER_START + PLACEHOLDER_FINISH));
+        var placeholders = new HashMap<String, Integer>();
+        var parameters = Arrays.stream(method.getParameters())
+            .map(ParameterDescriptor::handleParameter)
+            .map(ParameterDescriptor.ParameterDescriptorBuilder::build)
+            .toList();
+        parameters.stream().filter(ParameterDescriptor::isAnnotated).forEach(parameter -> {
+            placeholders.put(parameter.getName(), template.size());
+            template.add(PLACEHOLDER_START + parameter.getName() + PLACEHOLDER_FINISH);
+        });
+        return MethodDescriptor.builder()
+            .method(AopUtils.selectInvocableMethod(method, bean.getClass()))
+            .arguments(String.join(CommandConstants.PARAMETER_SEPARATOR, template))
+            .template(List.copyOf(template))
+            .placeholderIndexes(placeholders)
+            .parameters(parameters)
+            .build();
     }
 
     private static MethodDescriptor describe(Object command, Method method, String arguments) {
