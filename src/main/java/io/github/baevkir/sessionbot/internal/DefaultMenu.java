@@ -41,4 +41,10 @@ public class DefaultMenu implements SmartLifecycle {
     public boolean isRunning() {
         return running;
     }
+
+    /** A paused context keeps its menu, so restarting it, as Spring's test context cache does, sends none. */
+    @Override
+    public boolean isPauseable() {
+        return false;
+    }
 }

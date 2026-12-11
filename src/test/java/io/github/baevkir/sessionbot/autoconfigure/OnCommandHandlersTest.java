@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
+import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.fixtures.BoardActions;
 import io.github.baevkir.sessionbot.fixtures.TrainingCommands;
 import io.github.baevkir.sessionbot.guard.CommandGuard;
@@ -68,6 +69,26 @@ class OnCommandHandlersTest {
                 assertThat(identifiers(context.getBean(CommandsFactory.class)))
                     .containsExactly("help", "order", "zeta", "alpha", "mid", "beta");
             });
+    }
+
+    /** Their names and counts give both one place; the command name orders them, as no JVM keeps their order. */
+    @Test
+    void overloadsInOnePlaceAreOrderedByCommandName() {
+        activeRunner.withBean(Overloads.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(identifiers(context.getBean(CommandsFactory.class))).containsExactly("help", "aa", "zz");
+        });
+    }
+
+    @Test
+    void anOverriddenCommandMethodKeepsItsCommand() {
+        activeRunner.withBean(OverridingCommands.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var command = context.getBean(CommandsFactory.class).getCommand("base");
+            assertThat(command).isInstanceOf(MethodCommand.class);
+            var conversation = ConversationState.forCommand(commandWrapper("/base"));
+            assertThat(texts(Flux.from(command.process(conversation)))).containsExactly("overridden");
+        });
     }
 
     @Test
@@ -227,6 +248,35 @@ class OnCommandHandlersTest {
         @OnCommand(value = "mid", description = "Mid")
         public SendMessage mid() {
             return reply("mid");
+        }
+    }
+
+    public static class Overloads {
+
+        @OnCommand(value = "zz", description = "Zz")
+        public SendMessage pick(@Parameter("word") String word) {
+            return reply("zz");
+        }
+
+        @OnCommand(value = "aa", description = "Aa")
+        public SendMessage pick(@Parameter("number") Long number) {
+            return reply("aa");
+        }
+    }
+
+    public static class BaseCommands {
+
+        @OnCommand(value = "base", description = "Base")
+        public SendMessage base() {
+            return reply("base");
+        }
+    }
+
+    public static class OverridingCommands extends BaseCommands {
+
+        @Override
+        public SendMessage base() {
+            return reply("overridden");
         }
     }
 

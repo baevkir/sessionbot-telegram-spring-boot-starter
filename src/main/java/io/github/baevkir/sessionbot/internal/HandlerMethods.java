@@ -72,7 +72,7 @@ public class HandlerMethods implements SmartInitializingSingleton {
                 continue;
             }
             var commandMethods = MethodIntrospector.selectMethods(beanType,
-                (MethodIntrospector.MetadataLookup<OnCommand>) method -> method.getAnnotation(OnCommand.class));
+                (MethodIntrospector.MetadataLookup<OnCommand>) MethodCommand::declaration);
             var actionMethods = MethodIntrospector.selectMethods(beanType,
                 (MethodIntrospector.MetadataLookup<OnCallback>)
                     method -> AnnotatedElementUtils.findMergedAnnotation(method, OnCallback.class));
@@ -103,6 +103,7 @@ public class HandlerMethods implements SmartInitializingSingleton {
         Comparator<Method> declarationOrder = Comparator
             .comparingInt((Method method) -> position(declared, method))
             .thenComparing(Method::getName)
+            .thenComparing((Method method) -> commandMethods.get(method).value())
             .thenComparingLong(HandlerMethods::parameterCount);
         return commandMethods.entrySet().stream()
             .sorted(Map.Entry.comparingByKey(declarationOrder))

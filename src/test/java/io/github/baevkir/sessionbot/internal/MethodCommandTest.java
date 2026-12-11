@@ -85,7 +85,18 @@ class MethodCommandTest {
         assertThat(texts(process(command("today"), today))).containsExactly("today:tester");
 
         var start = ConversationState.forCommand(buttonCommandWrapper("/start?a&b"));
-        assertThat(texts(process(command("start"), start))).containsExactly("start:a");
+        assertThat(texts(process(command("start"), start))).containsExactly("start");
+    }
+
+    @Test
+    void anOldButtonOfACommandWithParametersAsksAfresh() {
+        var command = command("train");
+        var conversation = ConversationState.forCommand(buttonCommandWrapper("/train?buy&old"));
+        assertThat(texts(process(command, conversation))).isNotEmpty().noneMatch(text -> text.startsWith("train:"));
+        assertThat(conversation.getState()).isEqualTo(ContextState.progress);
+
+        conversation.addUpdate(wrap(messageUpdate(2, CHAT_ID, 101, "push")));
+        assertThat(texts(process(command, conversation))).containsExactly("train:push");
     }
 
     @Test

@@ -6,13 +6,16 @@ import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.util.StringUtils;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -28,10 +31,13 @@ final class OnCommandChecks {
 
     /** Fails with an {@link IllegalStateException} naming the method when the command is misdeclared. */
     static void check(Class<?> beanType, String name, List<Method> methods) {
-        var declarations = methods.stream().map(method -> method.getAnnotation(OnCommand.class)).toList();
+        var declarations = methods.stream().map(MethodCommand::declaration).toList();
         var hidden = declarations.getFirst().hidden();
         checkName(beanType, name, methods.getFirst(), hidden);
-        methods.forEach(method -> checkRole(beanType, name, method));
+        methods.forEach(method -> {
+            checkRole(beanType, name, method);
+            checkParameterNames(beanType, name, method);
+        });
         checkParameterCounts(beanType, name, methods);
         checkAgreement(beanType, name, methods, declarations);
         if (!hidden && declarations.stream().map(OnCommand::description).noneMatch(StringUtils::hasText)) {
@@ -55,7 +61,7 @@ final class OnCommandChecks {
 
     private static void checkRole(Class<?> beanType, String name, Method method) {
         OTHER_ROLES.stream()
-            .filter(method::isAnnotationPresent)
+            .filter(role -> AnnotatedElementUtils.hasAnnotation(method, role))
             .findFirst()
             .ifPresent(role -> {
                 throw misdeclared(beanType, name, method, "it is also a @" + role.getSimpleName()
@@ -67,6 +73,20 @@ final class OnCommandChecks {
             .ifPresent(action -> {
                 throw misdeclared(beanType, name, method, "it takes the @CallbackAction record "
                     + action.getSimpleName() + "; a tap on an action is handled by an @OnCallback method");
+            });
+    }
+
+    private static void checkParameterNames(Class<?> beanType, String name, Method method) {
+        var names = new HashSet<String>();
+        Arrays.stream(method.getParameters())
+            .map(parameter -> parameter.getAnnotation(Parameter.class))
+            .filter(Objects::nonNull)
+            .map(Parameter::value)
+            .filter(parameterName -> !names.add(parameterName))
+            .findFirst()
+            .ifPresent(parameterName -> {
+                throw misdeclared(beanType, name, method, "it takes two @Parameters named '" + parameterName
+                    + "'; give each its own name");
             });
     }
 

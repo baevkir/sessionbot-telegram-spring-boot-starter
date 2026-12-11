@@ -280,8 +280,9 @@ a method with more `@Parameter`s than another is reached only by a button carryi
 method is picked again on each update: a rejected answer is asked again with those after it dropped, so with
 `x(a)` and `x(a, b)` a button `/x?BAD&v` ends in `x(a)`. A flow like that is better served by an action (below).
 
-Answers beyond the most `@Parameter`s any of the command's methods takes are dropped, and the command runs:
-`/today kitchen` runs `today`, and a button left from when the name was a `@BotCommand` opens the command afresh.
+More answers than the most `@Parameter`s any of the command's methods takes are all dropped, and the command
+starts afresh: `/today kitchen` runs `today`, and a button left from when the name was a `@BotCommand` runs or asks
+as `/name` would, never with a value meant for the old command.
 
 The menu lists `/help`, the `@BotCommand`s, then the `@OnCommand` commands: beans in the order the context
 registered them, each bean's commands in the order its methods are declared. The default menu is sent once the
@@ -292,7 +293,7 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
 - a name that is empty or holds whitespace or one of `/@?&#:%`, or, unless `hidden`, is not 1 to 32 lowercase
   Latin letters, digits or underscores, as Telegram's menu requires;
 - a name taken by `/help`, a `@BotCommand` or another bean's `@OnCommand`, or used as an action key;
-- two methods of one command with the same number of `@Parameter`s;
+- two methods of one command with the same number of `@Parameter`s, or a method with two `@Parameter`s of one name;
 - methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
   or the same on each);
 - a command in the menu without a description, since Telegram refuses the whole menu for it: give one, or

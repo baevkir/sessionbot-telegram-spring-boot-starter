@@ -63,10 +63,13 @@ is re-asked with those after it dropped (`DispatcherBotCommand.reask`), so with 
 of which one extends the other, reached by a button, which an action does better; keeping the picked method for the
 whole conversation would need `ConversationState` to remember it.
 
-**Extra answers are dropped.** Answers beyond the most `@Parameter`s any of the command's methods takes are dropped
-before a method is picked, and the method runs: `/rooms kitchen` opens the rooms, and a button sent when the name
-was a `@BotCommand` (`/admin?module&5&mcp&on`) opens the command afresh, so the `stale` catch-alls are not needed.
-A typed command carries at most one answer (`MessageDescriptor.parseTyped`), a button any number.
+**Extra answers are dropped.** When there are more answers than the most `@Parameter`s any of the command's
+methods takes, all of them are dropped before a method is picked, and the command starts afresh: `/rooms kitchen`
+opens the rooms, and a button sent when the name was a `@BotCommand` (`/admin?module&5&mcp&on`) opens the command
+afresh, so the `stale` catch-alls are not needed. A typed command carries at most one answer
+(`MessageDescriptor.parseTyped`), a button any number, so only a button made for an older command has too many;
+keeping its first answers would run the command with a value meant for the old one (the owner's call after the
+final review).
 
 **As any command.** It is another `RegisteredCommand` (a `DispatcherBotCommand` over a `CommandsDispatcher` built
 for the methods, as `ActionCommand` is for an action): shown in `/help`, the default menu and `CommandMenuService`'s
@@ -105,7 +108,7 @@ online and offline (`CommandChecks` runs the same pass with `resolveBeans` false
    `description` or `hidden = true`. Only the raw string is checked; a `{key:default}` label resolves per locale
    later. (`@BotCommand` has the same trap; #130 deals with it apart, since a check there changes existing bots.)
 6. A method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
-   record.
+   record, or two `@Parameter`s of one name.
 7. What `ParameterOptions` and `TemplateChecks` already check for a command's methods.
 
 ## Goals, non-goals, anti-goals

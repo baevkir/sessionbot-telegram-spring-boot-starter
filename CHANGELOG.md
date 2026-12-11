@@ -7,10 +7,11 @@
 - `@OnCommand("name")` makes a command of a method on any bean (#69), as `@OnCallback` does for an action, with
   `description`, `hidden` and `ephemeral` as on `@BotCommand`. The methods of one bean that share a name are one
   command, told apart by their number of `@Parameter`s, so `/start` and a deep link's `/start CODE` can be two
-  methods. Answers beyond the most `@Parameter`s are dropped and the command runs. It is listed after the
-  `@BotCommand`s, in declaration order, and guards on the bean's class apply. A bad name, two methods with the same
-  number of `@Parameter`s, methods that disagree on `hidden`, `ephemeral` or the description, a command in the menu
-  without a description, or a name already taken fails startup, without a token too.
+  methods. A button with more answers than the most `@Parameter`s, left from an older command, starts it afresh.
+  It is listed after the `@BotCommand`s, in declaration order, and guards on the bean's class apply; a subclass that
+  overrides the method keeps the command. A bad name, two methods with the same number of `@Parameter`s, two
+  `@Parameter`s of one name, methods that disagree on `hidden`, `ephemeral` or the description, a command in the
+  menu without a description, or a name already taken fails startup, without a token too.
 
 ### Changed
 

@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.annotation.Parameter;
 import org.reactivestreams.Publisher;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
@@ -14,8 +15,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The {@code @OnCommand} methods of one bean that share a name, as one command. Answers beyond the most
- * {@code @Parameter}s any of them takes, from a typed command or an older button, are dropped, so the command runs.
+ * The {@code @OnCommand} methods of one bean that share a name, as one command. More answers than the most
+ * {@code @Parameter}s any of them takes come from a typed command or a button made for an older command, so they
+ * are all dropped and the command starts afresh.
  */
 public class MethodCommand extends DispatcherBotCommand {
     private final String origin;
@@ -37,7 +39,7 @@ public class MethodCommand extends DispatcherBotCommand {
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
         if (conversation.getAnswers().size() > mostParameters) {
-            conversation.dropAnswersFrom(mostParameters);
+            conversation.dropAnswersFrom(0);
         }
         return super.process(conversation);
     }
@@ -47,11 +49,16 @@ public class MethodCommand extends DispatcherBotCommand {
         return origin;
     }
 
+    /** The method's {@code @OnCommand}, found as for {@code @OnCallback}: on an overridden method too. */
+    static OnCommand declaration(Method method) {
+        return AnnotatedElementUtils.findMergedAnnotation(method, OnCommand.class);
+    }
+
     private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods,
                                                  ApplicationContext applicationContext, boolean resolveBeans) {
         // before the dispatcher, whose matcher cannot hold two methods with one number of @Parameters
         OnCommandChecks.check(ClassUtils.getUserClass(AopUtils.getTargetClass(bean)), name, methods);
-        var declarations = methods.stream().map(method -> method.getAnnotation(OnCommand.class)).toList();
+        var declarations = methods.stream().map(MethodCommand::declaration).toList();
         var description = declarations.stream()
             .map(OnCommand::description)
             .filter(StringUtils::hasText)

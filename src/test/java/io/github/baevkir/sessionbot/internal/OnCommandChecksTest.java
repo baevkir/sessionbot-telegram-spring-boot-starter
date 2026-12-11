@@ -60,6 +60,12 @@ class OnCommandChecksTest {
     }
 
     @Test
+    void twoParametersOfOneNameFail() {
+        assertFails(new TwoParametersOneName(), "plan", "TwoParametersOneName.plan (@OnCommand /plan)",
+            "two @Parameters named 'code'");
+    }
+
+    @Test
     void methodsDisagreeingOnHiddenFail() {
         assertFails(new HiddenOnOne(), "list", "HiddenOnOne", "hidden");
     }
@@ -160,6 +166,12 @@ class OnCommandChecksTest {
 
         @OnCommand("pick")
         public void second(@Parameter("second") String second) {
+        }
+    }
+
+    public static class TwoParametersOneName {
+        @OnCommand(value = "plan", description = "Plan")
+        public void plan(@Parameter("code") String first, @Parameter("code") String second) {
         }
     }
 
