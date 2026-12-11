@@ -12,6 +12,13 @@
   overrides the method keeps the command. A bad name, two methods with the same number of `@Parameter`s, two
   `@Parameter`s of one name, methods that disagree on `hidden`, `ephemeral` or the description, a command in the
   menu without a description, or a name already taken fails startup, without a token too.
+- Parameter records (#138): a method may take a record in place of its `@Parameter`s, each component an answer
+  with its own `@Parameter` (name, display name, renderer, options) on the component, or every default without
+  one. The components are bound, asked, checked and asked again one by one in `@CommandMethod`, `@OnCommand` and
+  `@OnCallback` methods, and the record is built through its canonical constructor once each has its answer; an
+  exception it throws goes to the `ErrorHandler`s. A record with `@Parameter`, or a `@CallbackAction`, stays one
+  value. A component and another answer of one name, an optional primitive component, a generic record, a
+  component of an injected type, or a `@CommandFallback` taking a record fails startup.
 
 ### Changed
 
