@@ -31,8 +31,7 @@ final class TemplateChecks {
 
     /** Fails when the fallback has a {@code @Parameter}, which no template could bind. */
     static void checkFallback(String commandId, MethodDescriptor fallback) {
-        fallback.getParameters().stream()
-            .filter(ParameterDescriptor::isAnnotated)
+        fallback.getAnswerParameters().stream()
             .map(ParameterDescriptor::getName)
             .findFirst()
             .ifPresent(name -> {
@@ -43,8 +42,7 @@ final class TemplateChecks {
 
     private static void checkParameters(String commandId, MethodDescriptor method) {
         var placeholders = method.getPlaceholderIndexes().keySet();
-        method.getParameters().stream()
-            .filter(ParameterDescriptor::isAnnotated)
+        method.getAnswerParameters().stream()
             .map(ParameterDescriptor::getName)
             .filter(name -> !placeholders.contains(name))
             .findFirst()

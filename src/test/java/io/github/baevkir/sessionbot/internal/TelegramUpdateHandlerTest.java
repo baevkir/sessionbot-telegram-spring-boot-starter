@@ -457,6 +457,49 @@ class TelegramUpdateHandlerTest {
             .verifyComplete();
     }
 
+    @DisplayName("a record's components are asked in turn and the record is built from the answers")
+    @Test
+    void aRecordsComponentsAreAskedInTurn() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?deliver")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "Main")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "12")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("'street'"))
+            .expectNextMatches(text -> text.contains("'house'"))
+            .expectNext("deliver:Main/12")
+            .verifyComplete();
+    }
+
+    @DisplayName("a component's answer that does not convert is asked again for that component")
+    @Test
+    void anUnconvertibleComponentIsAskedAgain() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?deliver&Main")),
+            Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "abc")),
+            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "12")));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("'house'"))
+            .expectNextMatches(text -> text.contains("Please enter a valid value for the field 'house'"))
+            .expectNext("deliver:Main/12")
+            .verifyComplete();
+    }
+
+    @DisplayName("a skipped optional component is null in the record")
+    @Test
+    void aSkippedOptionalComponentIsNull() {
+        var updates = Flux.just(
+            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?deliver&Main")),
+            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, CommandBuilder.create().skipAnswer(2).build())));
+
+        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+            .expectNextMatches(text -> text.contains("'house'"))
+            .expectNext("deliver:Main/null")
+            .verifyComplete();
+    }
+
     @DisplayName("an answer outside the options in the opening command is asked again")
     @Test
     void anInvalidAnswerInTheOpeningCommandIsAskedAgain() {

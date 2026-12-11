@@ -1,7 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.annotation.OnCommand;
-import io.github.baevkir.sessionbot.annotation.Parameter;
 import org.reactivestreams.Publisher;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.ApplicationContext;
@@ -11,7 +10,6 @@ import org.springframework.util.StringUtils;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -70,8 +68,6 @@ public class MethodCommand extends DispatcherBotCommand {
     }
 
     private static int parameterCount(Method method) {
-        return (int) Arrays.stream(method.getParameters())
-            .filter(parameter -> parameter.isAnnotationPresent(Parameter.class))
-            .count();
+        return AnswerParameters.count(method);
     }
 }

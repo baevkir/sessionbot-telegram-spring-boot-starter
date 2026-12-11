@@ -104,6 +104,11 @@ public class OrderCommand {
         return SendMessage.builder().chatId(chatId).text("pack:" + shown + "/" + weight).build();
     }
 
+    @CommandMethod(arguments = "deliver&{street}&{house}")
+    public SendMessage deliver(Delivery delivery, String chatId) {
+        return SendMessage.builder().chatId(chatId).text("deliver:" + delivery.street() + "/" + delivery.house()).build();
+    }
+
     @CommandMethod(arguments = "empty&{choice}")
     public SendMessage empty(@Parameter(value = "choice",
         rendering = @Rendering(optionsProvider = NoOptions.class, onlyOptions = true)) String choice, String chatId) {
@@ -119,5 +124,13 @@ public class OrderCommand {
     public enum Tone {
         @JsonProperty("warm") WARM,
         @JsonProperty("cool") COOL
+    }
+
+    public record Delivery(String street, @Parameter(required = false) Long house) {
+        public Delivery {
+            if (house != null && house <= 0) {
+                throw new IllegalArgumentException("house must be positive");
+            }
+        }
     }
 }

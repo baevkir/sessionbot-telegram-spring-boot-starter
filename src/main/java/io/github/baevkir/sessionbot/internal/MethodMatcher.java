@@ -98,7 +98,7 @@ public class MethodMatcher {
             .or(this::getFallback);
     }
 
-    /** A method's generated template: {@code componentCount} bare placeholders, then one per {@code @Parameter}. */
+    /** A method's generated template: {@code componentCount} bare placeholders, then one per answer parameter. */
     private static MethodDescriptor generated(Object bean, Method method, int componentCount) {
         var template = new ArrayList<>(Collections.nCopies(componentCount, PLACEHOLDER_START + PLACEHOLDER_FINISH));
         var placeholders = new HashMap<String, Integer>();
@@ -106,7 +106,7 @@ public class MethodMatcher {
             .map(ParameterDescriptor::handleParameter)
             .map(ParameterDescriptor.ParameterDescriptorBuilder::build)
             .toList();
-        parameters.stream().filter(ParameterDescriptor::isAnnotated).forEach(parameter -> {
+        AnswerParameters.of(parameters).forEach(parameter -> {
             placeholders.put(parameter.getName(), template.size());
             template.add(PLACEHOLDER_START + parameter.getName() + PLACEHOLDER_FINISH);
         });
