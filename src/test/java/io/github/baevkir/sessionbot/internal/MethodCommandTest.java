@@ -125,7 +125,9 @@ class MethodCommandTest {
     }
 
     private static List<PartialBotApiMethod<?>> process(MethodCommand command, ConversationState conversation) {
-        return Flux.from(command.process(conversation)).<PartialBotApiMethod<?>>map(method -> method).collectList().block();
+        return Flux.from(command.process(conversation)).<PartialBotApiMethod<?>>map(method -> method)
+            .collectList()
+            .block();
     }
 
     private static List<String> texts(List<PartialBotApiMethod<?>> results) {

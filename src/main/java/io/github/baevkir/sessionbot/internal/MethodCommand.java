@@ -42,13 +42,15 @@ public class MethodCommand extends DispatcherBotCommand {
         return super.process(conversation);
     }
 
-    /** The command and its first method, e.g. {@code TrainingCommands.train (@OnCommand /train)}, for startup messages. */
+    /** Its first method and name, e.g. {@code TrainingCommands.train (@OnCommand /train)}, for startup messages. */
     public String origin() {
         return origin;
     }
 
     private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods,
                                                  ApplicationContext applicationContext, boolean resolveBeans) {
+        // before the dispatcher, whose matcher cannot hold two methods with one number of @Parameters
+        OnCommandChecks.check(ClassUtils.getUserClass(AopUtils.getTargetClass(bean)), name, methods);
         var declarations = methods.stream().map(method -> method.getAnnotation(OnCommand.class)).toList();
         var description = declarations.stream()
             .map(OnCommand::description)
