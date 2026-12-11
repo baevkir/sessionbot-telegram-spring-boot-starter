@@ -1,0 +1,68 @@
+package io.github.baevkir.sessionbot.internal;
+
+import io.github.baevkir.sessionbot.annotation.OnCommand;
+import io.github.baevkir.sessionbot.annotation.Parameter;
+import org.reactivestreams.Publisher;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.context.ApplicationContext;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.StringUtils;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * The {@code @OnCommand} methods of one bean that share a name, as one command. Answers beyond the most
+ * {@code @Parameter}s any of them takes, from a typed command or an older button, are dropped, so the command runs.
+ */
+public class MethodCommand extends DispatcherBotCommand {
+    private final String origin;
+    private final int mostParameters;
+
+    /**
+     * {@code methods} are the bean class's own {@code @OnCommand(name)} methods; they are invoked through
+     * {@code bean}, so its proxies apply.
+     */
+    public MethodCommand(Object bean, String name, List<Method> methods, ApplicationContext applicationContext,
+                         boolean resolveBeans) {
+        super(bean, dispatcher(bean, name, methods, applicationContext, resolveBeans), applicationContext,
+            resolveBeans);
+        this.origin = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "."
+            + methods.getFirst().getName() + " (@OnCommand /" + name + ")";
+        this.mostParameters = methods.stream().mapToInt(MethodCommand::parameterCount).max().orElse(0);
+    }
+
+    @Override
+    public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
+        if (conversation.getAnswers().size() > mostParameters) {
+            conversation.dropAnswersFrom(mostParameters);
+        }
+        return super.process(conversation);
+    }
+
+    /** The command and its first method, e.g. {@code TrainingCommands.train (@OnCommand /train)}, for startup messages. */
+    public String origin() {
+        return origin;
+    }
+
+    private static CommandsDispatcher dispatcher(Object bean, String name, List<Method> methods,
+                                                 ApplicationContext applicationContext, boolean resolveBeans) {
+        var declarations = methods.stream().map(method -> method.getAnnotation(OnCommand.class)).toList();
+        var description = declarations.stream()
+            .map(OnCommand::description)
+            .filter(StringUtils::hasText)
+            .findFirst()
+            .orElse("");
+        var first = declarations.getFirst();
+        return CommandsDispatcher.forCommand(bean, name, description, first.hidden(), first.ephemeral(), methods,
+            applicationContext, resolveBeans);
+    }
+
+    private static int parameterCount(Method method) {
+        return (int) Arrays.stream(method.getParameters())
+            .filter(parameter -> parameter.isAnnotationPresent(Parameter.class))
+            .count();
+    }
+}
