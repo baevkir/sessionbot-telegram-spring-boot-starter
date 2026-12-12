@@ -30,7 +30,10 @@ public interface CommandContext {
     /** The command name, or {@code null} for a bare update. */
     String getCommand();
 
-    /** The answers collected so far, including those the latest update carries; unmodifiable. */
+    /**
+     * The answers collected so far by template position, including those the latest update carries; a position not
+     * answered yet is {@code null}. Unmodifiable.
+     */
     List<String> getAnswers();
 
     /** The update that opened the context: the command, or the bare update itself. */

@@ -114,7 +114,7 @@ final class GroupChats {
     }
 
     /** The replied-to message's ref; empty for one Telegram's data cannot make, such as an ephemeral id alone. */
-    private static Optional<MessageRef> repliedToRef(Message repliedTo) {
+    static Optional<MessageRef> repliedToRef(Message repliedTo) {
         try {
             return Optional.of(MessageRef.of(repliedTo));
         } catch (IllegalArgumentException unknown) {
@@ -123,7 +123,7 @@ final class GroupChats {
     }
 
     /** The tapped message's ref; empty when it has none, or one Telegram's data cannot make. */
-    private static Optional<MessageRef> tappedPrompt(UpdateWrapper update) {
+    static Optional<MessageRef> tappedPrompt(UpdateWrapper update) {
         try {
             return TappedMessages.refOf(update);
         } catch (IllegalArgumentException unknown) {

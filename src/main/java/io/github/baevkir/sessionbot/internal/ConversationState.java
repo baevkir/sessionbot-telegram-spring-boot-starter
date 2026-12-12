@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * The library's mutable side of a {@link CommandContext}: one chat's fold state and its
@@ -25,10 +26,17 @@ public final class ConversationState implements CommandContext {
     private final UpdateWrapper openingUpdate;
     private final boolean command;
     private final List<UpdateWrapper> updates = new ArrayList<>();
+    /** By template position, {@code null} where none is given yet; never ends with {@code null}. */
     private final List<String> answers = new ArrayList<>();
     private final List<Message> questionMessages = new ArrayList<>();
+    /** The prompts by the order they were first sent, an edit in place adding none. */
+    private final List<Prompt> prompts = new ArrayList<>();
     private ContextState state = ContextState.open;
     private boolean pendingAnswersCommitted;
+    /** The parameter the current step asks, recorded on each prompt it sends; {@code null} for none. */
+    private AskedParameter asking;
+    /** The position the current update asks again; {@code null} for none. */
+    private Integer requestedPosition;
 
     private ConversationState(UpdateWrapper openingUpdate, boolean command) {
         this.openingUpdate = openingUpdate;
@@ -43,7 +51,8 @@ public final class ConversationState implements CommandContext {
     public static ConversationState forCommand(UpdateWrapper commandUpdate) {
         Assert.isTrue(commandUpdate.isCommand(), "Context should be created only for command.");
         var conversation = new ConversationState(commandUpdate, true);
-        conversation.answers.addAll(commandUpdate.getAnswers());
+        put(conversation.answers, commandUpdate.getDynamicParams().getAnswerPosition().orElse(0),
+            commandUpdate.getAnswers());
         return conversation;
     }
 
@@ -70,11 +79,21 @@ public final class ConversationState implements CommandContext {
         return command ? openingUpdate.getCommand() : null;
     }
 
+    /** The committed answers, with the latest update's at the position it addresses. */
     @Override
     public List<String> getAnswers() {
+        var pending = getPendingArguments();
+        if (pending.isEmpty()) {
+            return getCommittedAnswers();
+        }
         var result = new ArrayList<>(answers);
-        result.addAll(getPendingArguments());
-        return Collections.unmodifiableList(result);
+        put(result, pendingPosition(), pending);
+        return trimmed(result);
+    }
+
+    /** The answers without the latest update's, which are not written yet. */
+    public List<String> getCommittedAnswers() {
+        return trimmed(answers);
     }
 
     @Override
@@ -118,6 +137,71 @@ public final class ConversationState implements CommandContext {
         return command && state != ContextState.close;
     }
 
+    /** The prompt the current update taps or replies to, if it is one of the conversation's. */
+    public Optional<Prompt> answeredPrompt() {
+        return getCurrentUpdate().flatMap(ConversationState::targetRef)
+            .flatMap(ref -> prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst());
+    }
+
+    /** The prompt sent last as a new message. */
+    public Optional<Prompt> latestPrompt() {
+        return prompts.isEmpty() ? Optional.empty() : Optional.of(prompts.getLast());
+    }
+
+    /** The parameter the current step asks; {@code null} when it asks none. */
+    public ConversationState asking(AskedParameter asked) {
+        this.asking = asked;
+        return this;
+    }
+
+    /** Puts {@code values} from {@code position} on, replacing what is there; the latest update's answers are used up. */
+    public ConversationState write(int position, List<String> values) {
+        put(answers, position, values);
+        trimTail(answers);
+        pendingAnswersCommitted = true;
+        return this;
+    }
+
+    /** All the answers at once; the latest update's answers are used up. */
+    public ConversationState replaceAnswers(List<String> replacement) {
+        answers.clear();
+        answers.addAll(replacement);
+        trimTail(answers);
+        pendingAnswersCommitted = true;
+        return this;
+    }
+
+    /** The latest update's answers are not written. */
+    public ConversationState dropPending() {
+        pendingAnswersCommitted = true;
+        return this;
+    }
+
+    public ConversationState clearAnswer(int position) {
+        if (position < answers.size()) {
+            answers.set(position, null);
+            trimTail(answers);
+        }
+        return this;
+    }
+
+    /** Drops every answer, the latest update's too. */
+    public ConversationState clearAnswers() {
+        answers.clear();
+        pendingAnswersCommitted = true;
+        return this;
+    }
+
+    /** Asks the parameter at {@code position} in this step, even if it is answered. */
+    public ConversationState requestAsk(int position) {
+        this.requestedPosition = position;
+        return this;
+    }
+
+    public OptionalInt getRequestedPosition() {
+        return requestedPosition == null ? OptionalInt.empty() : OptionalInt.of(requestedPosition);
+    }
+
     /** Whether {@code prompt} is one of the conversation's question messages. */
     public boolean asked(MessageRef prompt) {
         return questionMessages.stream().anyMatch(question -> prompt.equals(refOf(question)));
@@ -145,12 +229,9 @@ public final class ConversationState implements CommandContext {
     public ConversationState commitPendingAnswers(boolean canSkipAnswer) {
         var pending = getPendingArguments();
         if (pending.isEmpty() && canSkipAnswer) {
-            answers.add("");
-        } else {
-            answers.addAll(pending);
+            return write(pendingPosition(), List.of(""));
         }
-        pendingAnswersCommitted = true;
-        return this;
+        return write(pendingPosition(), pending);
     }
 
     /** Commits the pending answers, then drops the answer at {@code index} and the ones after it, so they are asked again. */
@@ -159,13 +240,18 @@ public final class ConversationState implements CommandContext {
         while (answers.size() > index) {
             answers.removeLast();
         }
+        trimTail(answers);
         return this;
     }
 
-    /** Appends {@code filler} to the committed answers, before any pending ones, until there are {@code count}. */
+    /** Puts {@code filler} at each committed position below {@code count} that has no answer. */
     public ConversationState fillAnswers(int count, String filler) {
-        while (answers.size() < count) {
-            answers.add(filler);
+        for (int i = 0; i < count; i++) {
+            if (i >= answers.size()) {
+                answers.add(filler);
+            } else if (answers.get(i) == null) {
+                answers.set(i, filler);
+            }
         }
         return this;
     }
@@ -174,6 +260,7 @@ public final class ConversationState implements CommandContext {
         Assert.isTrue(!update.isCommand(), "Command should create new context");
         updates.add(update);
         pendingAnswersCommitted = false;
+        requestedPosition = null;
         return this;
     }
 
@@ -184,13 +271,19 @@ public final class ConversationState implements CommandContext {
     public ConversationState refresh(UpdateWrapper update) {
         var refreshed = forCommand(openingUpdate);
         refreshed.questionMessages.addAll(questionMessages);
+        refreshed.prompts.addAll(prompts);
         refreshed.updates.addAll(updates);
         return refreshed.addUpdate(update);
     }
 
+    /** Records a message the current step sent; a new one is a prompt for the parameter the step asks. */
     public ConversationState addQuestionMessage(Message message) {
         Objects.requireNonNull(message, "Message is null");
         questionMessages.add(message);
+        var ref = refOf(message);
+        if (ref != null && prompts.stream().noneMatch(prompt -> prompt.ref().equals(ref))) {
+            prompts.add(new Prompt(ref, asking));
+        }
         return this;
     }
 
@@ -213,11 +306,69 @@ public final class ConversationState implements CommandContext {
         return getCurrentUpdate().map(UpdateWrapper::getAnswers).orElse(List.of());
     }
 
+    /**
+     * Where the latest update's answers go: its {@code #at}, else the prompt it answers, else the latest prompt, else
+     * the first position without an answer.
+     */
+    private int pendingPosition() {
+        var explicit = getCurrentUpdate().map(update -> update.getDynamicParams().getAnswerPosition())
+            .orElse(OptionalInt.empty());
+        if (explicit.isPresent()) {
+            return explicit.getAsInt();
+        }
+        var answered = answeredPrompt();
+        if (answered.isPresent()) {
+            return answered.get().asked() == null ? firstGap() : answered.get().asked().position();
+        }
+        return latestPrompt().map(Prompt::asked).map(AskedParameter::position).orElseGet(this::firstGap);
+    }
+
+    private int firstGap() {
+        var gap = answers.indexOf(null);
+        return gap < 0 ? answers.size() : gap;
+    }
+
+    private static Optional<MessageRef> targetRef(UpdateWrapper update) {
+        var telegramUpdate = update.getUpdate();
+        if (telegramUpdate.hasCallbackQuery()) {
+            return GroupChats.tappedPrompt(update);
+        }
+        if (telegramUpdate.hasMessage() && telegramUpdate.getMessage().getReplyToMessage() != null) {
+            return GroupChats.repliedToRef(telegramUpdate.getMessage().getReplyToMessage());
+        }
+        return Optional.empty();
+    }
+
+    private static void put(List<String> target, int position, List<String> values) {
+        while (target.size() < position + values.size()) {
+            target.add(null);
+        }
+        for (int i = 0; i < values.size(); i++) {
+            target.set(position + i, values.get(i));
+        }
+    }
+
+    private static List<String> trimmed(List<String> list) {
+        var copy = new ArrayList<>(list);
+        trimTail(copy);
+        return Collections.unmodifiableList(copy);
+    }
+
+    private static void trimTail(List<String> list) {
+        while (!list.isEmpty() && list.getLast() == null) {
+            list.removeLast();
+        }
+    }
+
     private static MessageRef refOf(Message question) {
         try {
             return MessageRef.of(question);
         } catch (IllegalArgumentException unknown) {
             return null;
         }
+    }
+
+    /** A prompt the conversation sent, and the parameter it asks; {@code asked} is {@code null} when it asks none. */
+    public record Prompt(MessageRef ref, AskedParameter asked) {
     }
 }

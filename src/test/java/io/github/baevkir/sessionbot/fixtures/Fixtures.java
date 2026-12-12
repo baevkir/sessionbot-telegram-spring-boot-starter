@@ -195,6 +195,13 @@ public final class Fixtures {
         return update;
     }
 
+    /** A message in the private chat {@code chatId} replying to the bot's message {@code repliedToMessageId}. */
+    public static Update replyUpdate(int updateId, long chatId, int messageId, String text, int repliedToMessageId) {
+        var update = messageUpdate(updateId, chatId, messageId, text);
+        update.getMessage().setReplyToMessage(message(chatId, repliedToMessageId, "prompt"));
+        return update;
+    }
+
     /** A message-based update carrying a document and no text. */
     public static Update documentUpdate(int updateId, long chatId, int messageId, String fileName) {
         var document = new Document();
