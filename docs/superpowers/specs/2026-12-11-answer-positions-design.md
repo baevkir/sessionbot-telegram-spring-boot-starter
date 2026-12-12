@@ -1,6 +1,6 @@
 # Answers addressed by position
 
-Date: 2026-12-11 · Status: approved by the owner · Milestone 0.9.0 · Issue #139
+Date: 2026-12-11 · Status: approved by the owner · Milestone 0.10.0 · Issue #139
 
 ## Intent
 
@@ -127,7 +127,7 @@ A bot that answers in order sees no change: positions then always equal the end 
 - A template whose placeholder without `@Parameter` comes before an asked one no longer shifts the answer into the
   wrong slot.
 
-Each change goes into the 0.9.0 CHANGELOG.
+Each change goes into the 0.10.0 CHANGELOG.
 
 ## Approaches
 
