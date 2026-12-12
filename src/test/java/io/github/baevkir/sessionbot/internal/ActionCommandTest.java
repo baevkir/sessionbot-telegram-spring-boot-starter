@@ -112,6 +112,11 @@ class ActionCommandTest {
     }
 
     @Test
+    void anOpeningTapWithAPositionIsStale() {
+        assertStale(command("move", MoveList.class), "/mv?7#at:1");
+    }
+
+    @Test
     void anUndecodableComponentIsStale() {
         assertStale(command("open", OpenBoard.class), "/sb?abc");
     }

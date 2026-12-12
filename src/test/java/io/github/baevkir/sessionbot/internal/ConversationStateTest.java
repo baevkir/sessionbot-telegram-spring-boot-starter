@@ -295,36 +295,24 @@ class ConversationStateTest {
     }
 
     @Test
-    @DisplayName("commitPendingAnswers folds the pending answers in once, then getPendingArguments is empty")
-    void commitPendingAnswersFoldsAndClearsPending() {
+    @DisplayName("write puts the pending answers in once, then getPendingArguments is empty")
+    void writeUsesUpThePendingAnswers() {
         var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?buy"));
         context.addUpdate(Fixtures.answerWrapper(2, 100, "book"));
         assertThat(context.getPendingArguments()).containsExactly("book");
 
-        context.commitPendingAnswers(false);
+        context.write(1, context.getPendingArguments());
 
         assertThat(context.getPendingArguments()).isEmpty();
         assertThat(context.getAnswers()).containsExactly("buy", "book");
     }
 
     @Test
-    @DisplayName("commitPendingAnswers adds one empty answer when nothing is pending and skipping is allowed")
-    void commitPendingAnswersAddsEmptyAnswerWhenSkipped() {
-        var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?note&hello"));
-        context.addUpdate(Fixtures.answerWrapper(2, 100, "#skip:2"));
-        assertThat(context.getPendingArguments()).isEmpty();
-
-        context.commitPendingAnswers(true);
-
-        assertThat(context.getAnswers()).containsExactly("note", "hello", "");
-    }
-
-    @Test
-    @DisplayName("addUpdate after a commit starts a fresh pending batch for the new update")
-    void addUpdateAfterCommitStartsNewPendingBatch() {
+    @DisplayName("addUpdate after a write starts a fresh pending batch for the new update")
+    void addUpdateAfterAWriteStartsNewPendingBatch() {
         var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?buy"));
         context.addUpdate(Fixtures.answerWrapper(2, 100, "book"));
-        context.commitPendingAnswers(false);
+        context.write(1, context.getPendingArguments());
 
         context.addUpdate(Fixtures.answerWrapper(3, 101, "pen"));
 
@@ -379,14 +367,14 @@ class ConversationStateTest {
     }
 
     @Test
-    @DisplayName("dropAnswersFrom commits the pending answers, then drops the answer at the index and the ones after it")
-    void dropAnswersFromCommitsPendingAndTruncates() {
+    @DisplayName("clearAnswers drops every answer, the pending ones too")
+    void clearAnswersDropsThePendingOnesToo() {
         var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?size&xl&a"))
             .addUpdate(Fixtures.answerWrapper(2, 101, "b"));
 
-        context.dropAnswersFrom(1);
+        context.clearAnswers();
 
-        assertThat(context.getAnswers()).containsExactly("size");
+        assertThat(context.getAnswers()).isEmpty();
         assertThat(context.getPendingArguments()).isEmpty();
     }
 

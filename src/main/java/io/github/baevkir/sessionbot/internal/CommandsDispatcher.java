@@ -100,6 +100,11 @@ public class CommandsDispatcher {
     }
 
     public InvocationResult invoke(CommandContext context) {
+        return invoke(context, OptionalInt.empty());
+    }
+
+    /** Invokes the matched method, or asks the parameter at {@code requestedPosition}, else the first one missing. */
+    public InvocationResult invoke(CommandContext context, OptionalInt requestedPosition) {
         var invocationResult = new InvocationResult();
         log.debug("Invoking command '{}' with answers {}", commandId, context.getAnswers());
 
@@ -161,12 +166,14 @@ public class CommandsDispatcher {
 
             }
 
-            var unanswered = unanswered(context, methodDescriptor, answers);
+            var unanswered = requested(methodDescriptor, requestedPosition)
+                .or(() -> unanswered(context, methodDescriptor, answers));
             if (unanswered.isPresent()) {
                 var parameter = unanswered.get();
-                log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
-                invocationResult.invocationArgument = prompt(parameter,
-                    methodDescriptor.getPlaceholderIndexes().get(parameter.getName()), context,
+                var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
+                log.debug("Asking '{}' of command '{}'", parameter.getName(), commandId);
+                invocationResult.askedParameter = new AskedParameter(parameter.getName(), index);
+                invocationResult.invocationArgument = prompt(parameter, index, context,
                     labels().missingParameter(context, escapedDisplayName(parameter, context)));
                 return invocationResult;
             }
@@ -201,6 +208,56 @@ public class CommandsDispatcher {
         }
 
         return invocationResult;
+    }
+
+    /**
+     * Writes the latest update's answers at the position they address, or records the position an update without
+     * answers asks again. A position past the command's templates, or a prompt whose parameter the matched method no
+     * longer has, writes nothing. A skip button's empty answer is left by {@link #leaveSkipped}.
+     */
+    public void place(ConversationState conversation) {
+        var update = conversation.getCurrentUpdate();
+        if (update.isEmpty()) {
+            return;
+        }
+        var params = update.get().getDynamicParams();
+        var pending = conversation.getPendingArguments();
+        var current = methodMatcher.matching(conversation.getCommittedAnswers());
+        var target = target(conversation, params, current);
+        if (pending.isEmpty()) {
+            // a refresh asks as a fresh command does, and a skip leaves its answer once the step ran
+            if (params.needRefreshContext() || skipIndex(params).isPresent()) {
+                conversation.dropPending();
+            } else {
+                var asksAgain = params.getAnswerPosition().isPresent()
+                    || conversation.answeredPrompt().map(ConversationState.Prompt::asked).isPresent();
+                if (asksAgain && target.isPresent()) {
+                    conversation.requestAsk(target.getAsInt());
+                }
+                conversation.dropPending();
+            }
+            return;
+        }
+        if (target.isEmpty()) {
+            log.debug("Command '{}': the answers {} address no position it has, so they are dropped", commandId, pending);
+            conversation.dropPending();
+            return;
+        }
+        conversation.write(target.getAsInt(), pending);
+    }
+
+    /**
+     * After a step of a skip button, leaves the empty answer at the index it skips, so that parameter is not asked
+     * again. The step itself saw no answer there, so its optional parameter was {@code null}.
+     */
+    public void leaveSkipped(ConversationState conversation) {
+        if (conversation.getCurrentUpdate().isEmpty() || !conversation.getCurrentUpdate().get().getAnswers().isEmpty()) {
+            return;
+        }
+        var skip = skipIndex(conversation.getCurrentUpdate().get().getDynamicParams());
+        if (skip.isPresent() && skip.getAsInt() < methodMatcher.longestTemplate()) {
+            conversation.write(skip.getAsInt(), List.of(""));
+        }
     }
 
     /**
@@ -244,6 +301,53 @@ public class CommandsDispatcher {
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
         Assert.notNull(botCommand, () -> commandType.getName() + " is not annotated with @BotCommand");
         return botCommand;
+    }
+
+    /** Where the latest update's answers go, by the order of the rules; empty when they go nowhere. */
+    private OptionalInt target(ConversationState conversation, DynamicParameters params,
+                               Optional<MethodDescriptor> current) {
+        var explicit = params.getAnswerPosition();
+        if (explicit.isPresent()) {
+            if (explicit.getAsInt() >= methodMatcher.longestTemplate()) {
+                log.debug("Command '{}' has no position {}", commandId, explicit.getAsInt());
+                return OptionalInt.empty();
+            }
+            return explicit;
+        }
+        var answered = conversation.answeredPrompt();
+        if (answered.isPresent()) {
+            var asked = answered.get().asked();
+            return asked == null ? OptionalInt.of(conversation.firstGap()) : positionOf(asked, current);
+        }
+        return conversation.latestPrompt().map(ConversationState.Prompt::asked)
+            .map(asked -> positionOf(asked, current))
+            .orElseGet(() -> OptionalInt.of(conversation.firstGap()));
+    }
+
+    /** The asked parameter's position in the matched method; empty when that method has no parameter of its name. */
+    private OptionalInt positionOf(AskedParameter asked, Optional<MethodDescriptor> current) {
+        if (current.isEmpty()) {
+            return OptionalInt.of(asked.position());
+        }
+        var index = current.get().getPlaceholderIndexes().get(asked.name());
+        if (index == null) {
+            log.debug("Command '{}': the prompt for '{}' is stale", commandId, asked.name());
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of(index);
+    }
+
+    private static OptionalInt skipIndex(DynamicParameters params) {
+        var skip = params.getParam(CommandConstants.SKIP_ANSWER_DYNAMIC_PARAM);
+        if (skip == null) {
+            return OptionalInt.empty();
+        }
+        try {
+            var index = Integer.parseInt(skip);
+            return index < 0 ? OptionalInt.empty() : OptionalInt.of(index);
+        } catch (NumberFormatException ex) {
+            return OptionalInt.empty();
+        }
     }
 
     /** The answer's rejection: outside the parameter's options first, else not converting to its type. */
@@ -300,6 +404,17 @@ public class CommandsDispatcher {
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
                 && !skipped(context, methodDescriptor, parameter))
             .min(Comparator.comparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
+    }
+
+    /** The answer parameter at {@code position}, when one was asked for. */
+    private static Optional<ParameterDescriptor> requested(MethodDescriptor methodDescriptor, OptionalInt position) {
+        if (position.isEmpty()) {
+            return Optional.empty();
+        }
+        return methodDescriptor.getAnswerParameters().stream()
+            .filter(parameter -> Objects.equals(methodDescriptor.getPlaceholderIndexes().get(parameter.getName()),
+                position.getAsInt()))
+            .findFirst();
     }
 
     private static boolean skipped(CommandContext context, MethodDescriptor methodDescriptor,
@@ -402,6 +517,8 @@ public class CommandsDispatcher {
         private Method invocationMethod;
         private final List<Object> commandArguments = new ArrayList<>();
         private Throwable invocationError;
+        /** The parameter a prompting step asks; {@code null} for the prompt when no method matches. */
+        private AskedParameter askedParameter;
 
         public boolean hasErrors() {
             return invocationError != null;

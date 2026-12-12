@@ -202,6 +202,12 @@ public final class ConversationState implements CommandContext {
         return requestedPosition == null ? OptionalInt.empty() : OptionalInt.of(requestedPosition);
     }
 
+    /** The first position without an answer: the end of the answers when there is no gap. */
+    public int firstGap() {
+        var gap = answers.indexOf(null);
+        return gap < 0 ? answers.size() : gap;
+    }
+
     /** Whether {@code prompt} is one of the conversation's question messages. */
     public boolean asked(MessageRef prompt) {
         return questionMessages.stream().anyMatch(question -> prompt.equals(refOf(question)));
@@ -218,29 +224,6 @@ public final class ConversationState implements CommandContext {
 
     public ConversationState close() {
         state = ContextState.close;
-        return this;
-    }
-
-    /**
-     * Folds {@link #getPendingArguments()} into the committed answers: the pending answers themselves
-     * when there are any, else a single empty answer when {@code canSkipAnswer} allows skipping.
-     * Afterward {@link #getPendingArguments()} returns an empty list until the next {@link #addUpdate}.
-     */
-    public ConversationState commitPendingAnswers(boolean canSkipAnswer) {
-        var pending = getPendingArguments();
-        if (pending.isEmpty() && canSkipAnswer) {
-            return write(pendingPosition(), List.of(""));
-        }
-        return write(pendingPosition(), pending);
-    }
-
-    /** Commits the pending answers, then drops the answer at {@code index} and the ones after it, so they are asked again. */
-    public ConversationState dropAnswersFrom(int index) {
-        commitPendingAnswers(false);
-        while (answers.size() > index) {
-            answers.removeLast();
-        }
-        trimTail(answers);
         return this;
     }
 
@@ -276,14 +259,23 @@ public final class ConversationState implements CommandContext {
         return refreshed.addUpdate(update);
     }
 
-    /** Records a message the current step sent; a new one is a prompt for the parameter the step asks. */
+    /**
+     * Records a message the current step sent or edited as a prompt for the parameter the step asks. An edit that
+     * asks what the prompt asked already leaves it where it was, so it does not become the latest.
+     */
     public ConversationState addQuestionMessage(Message message) {
         Objects.requireNonNull(message, "Message is null");
         questionMessages.add(message);
         var ref = refOf(message);
-        if (ref != null && prompts.stream().noneMatch(prompt -> prompt.ref().equals(ref))) {
-            prompts.add(new Prompt(ref, asking));
+        if (ref == null) {
+            return this;
         }
+        var known = prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst();
+        if (known.isPresent() && Objects.equals(known.get().asked(), asking)) {
+            return this;
+        }
+        known.ifPresent(prompts::remove);
+        prompts.add(new Prompt(ref, asking));
         return this;
     }
 
@@ -296,8 +288,8 @@ public final class ConversationState implements CommandContext {
     }
 
     /**
-     * The answers the latest update carries, not yet folded into {@link #getAnswers()}'s committed part.
-     * Empty once {@link #commitPendingAnswers} has run for this update, until the next {@link #addUpdate}.
+     * The answers the latest update carries, not yet written into the committed ones. Empty once they are written
+     * or dropped, until the next {@link #addUpdate}.
      */
     public List<String> getPendingArguments() {
         if (pendingAnswersCommitted) {
@@ -321,11 +313,6 @@ public final class ConversationState implements CommandContext {
             return answered.get().asked() == null ? firstGap() : answered.get().asked().position();
         }
         return latestPrompt().map(Prompt::asked).map(AskedParameter::position).orElseGet(this::firstGap);
-    }
-
-    private int firstGap() {
-        var gap = answers.indexOf(null);
-        return gap < 0 ? answers.size() : gap;
     }
 
     private static Optional<MessageRef> targetRef(UpdateWrapper update) {

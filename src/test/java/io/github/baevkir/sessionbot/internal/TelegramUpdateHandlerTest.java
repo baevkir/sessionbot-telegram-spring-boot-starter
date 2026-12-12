@@ -24,6 +24,7 @@ import io.github.baevkir.sessionbot.handler.TextHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import java.util.function.Function;
 import org.telegram.telegrambots.meta.api.methods.AnswerInlineQuery;
@@ -919,21 +920,6 @@ class TelegramUpdateHandlerTest {
             .expectErrorMatches(error -> error instanceof BotCommandException command
                 && command.getContext() != null && error.getCause() instanceof IllegalStateException)
             .verify();
-    }
-
-    @DisplayName("an answer rejected in the middle is asked again, and so are the answers after it")
-    @Test
-    void aRejectionInTheMiddleAsksForTheLaterAnswersAgain() {
-        var updates = Flux.just(
-            Fixtures.wrap(Fixtures.messageUpdate(1, Fixtures.CHAT_ID, 100, "/order?book&p9&3")),
-            Fixtures.wrap(Fixtures.callbackUpdate(2, Fixtures.CHAT_ID, 999, "p1")),
-            Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 101, "4")));
-
-        StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
-            .expectNextMatches(text -> text.contains("choose one of the options"))
-            .expectNextMatches(text -> text.contains("qty"))
-            .expectNext("book:p1/4")
-            .verifyComplete();
     }
 
     @DisplayName("a provider with no options leaves the parameter unanswerable: no buttons, every answer asked again")
@@ -2077,5 +2063,179 @@ class TelegramUpdateHandlerTest {
         StepVerifier.create(handler.handleUpdates(typed("борщ")))
             .verifyComplete();
         assertThat(seen.get()).isEqualTo(SignalType.ON_COMPLETE);
+    }
+
+    @Nested
+    @DisplayName("answers by position")
+    class AnswersByPosition {
+
+        @BeforeEach
+        void promptsGetIdsFrom1001() throws Exception {
+            var ids = new AtomicInteger(1000);
+            Mockito.when(telegramClient.execute(any(BotApiMethod.class))).thenAnswer(call ->
+                call.getArgument(0) instanceof SendMessage
+                    ? Fixtures.message(Fixtures.CHAT_ID, ids.incrementAndGet(), "sent")
+                    : Boolean.TRUE);
+        }
+
+        @Test
+        void aTapOnAnOlderPromptChangesItsAnswer() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note"),
+                typedAt(2, "first"),
+                tapOn(3, 1001, "changed"),
+                typedAt(4, "second"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("optional"))
+                .expectNextMatches(asks("optional"))
+                .expectNext("note:changed/second")
+                .verifyComplete();
+        }
+
+        @Test
+        void aReplyToAnOlderPromptChangesItsAnswer() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note"),
+                typedAt(2, "first"),
+                Fixtures.wrap(Fixtures.replyUpdate(3, Fixtures.CHAT_ID, 103, "changed", 1001)),
+                typedAt(4, "second"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("optional"))
+                .expectNextMatches(asks("optional"))
+                .expectNext("note:changed/second")
+                .verifyComplete();
+        }
+
+        @Test
+        void anAtButtonAnswersItsPosition() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note"),
+                tapOn(2, 555, CommandBuilder.create().at(2).addAnswer("later").build()),
+                typedAt(3, "first"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("required"))
+                .expectNext("note:first/later")
+                .verifyComplete();
+        }
+
+        @Test
+        void anAtButtonWithoutAnAnswerAsksItsPositionAgain() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note&first"),
+                tapOn(2, 555, CommandBuilder.create().at(1).build()),
+                typedAt(3, "changed"),
+                typedAt(4, "second"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("optional"))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("optional"))
+                .expectNext("note:changed/second")
+                .verifyComplete();
+        }
+
+        @Test
+        void aTapWithoutAnswersOnAnOlderPromptAsksItsParameter() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note"),
+                typedAt(2, "first"),
+                tapOn(3, 1001, CommandBuilder.create().addParam("page", "2").build()),
+                typedAt(4, "changed"),
+                typedAt(5, "second"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("optional"))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("optional"))
+                .expectNext("note:changed/second")
+                .verifyComplete();
+        }
+
+        @Test
+        void aRejectedAnswerIsAskedAloneKeepingTheOthers() {
+            var updates = Flux.just(typedAt(1, "/order?book&nope&3"), typedAt(2, "p1"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(text -> text.contains("choose one of the options for the field 'plan'"))
+                .expectNext("book:p1/3")
+                .verifyComplete();
+        }
+
+        @Test
+        void anAtBeyondTheTemplatesIsIgnored() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note"),
+                tapOn(2, 555, CommandBuilder.create().at(9).addAnswer("x").build()),
+                typedAt(3, "first"),
+                typedAt(4, "second"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("required"))
+                .expectNextMatches(asks("optional"))
+                .expectNext("note:first/second")
+                .verifyComplete();
+        }
+
+        @Test
+        void anOpeningTapsPositionLeavesAGapTheNextAnswerFills() {
+            var updates = Flux.just(tapOn(1, 555, "/order?pen#at:1"), typedAt(2, "buy"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(text -> text.contains("are not supported for command order"))
+                .expectNext("buy:pen")
+                .verifyComplete();
+        }
+
+        @Test
+        void aSkipOnAnOlderPromptSkipsItsOwnParameter() {
+            var updates = Flux.just(
+                typedAt(1, "/order?pack"),
+                typedAt(2, "box"),
+                tapOn(3, 1001, CommandBuilder.create().skipAnswer(1).build()),
+                typedAt(4, "5"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("label"))
+                .expectNextMatches(asks("weight"))
+                .expectNextMatches(asks("weight"))
+                .expectNext("pack:-/5")
+                .verifyComplete();
+        }
+
+        @Test
+        void aRecordComponentChangesThroughItsOlderPrompt() {
+            var updates = Flux.just(
+                typedAt(1, "/order?deliver"),
+                typedAt(2, "Main"),
+                tapOn(3, 1001, "Elm"),
+                typedAt(4, "12"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("street"))
+                .expectNextMatches(asks("house"))
+                .expectNextMatches(asks("house"))
+                .expectNext("deliver:Elm/12")
+                .verifyComplete();
+        }
+
+        private static UpdateWrapper typedAt(int updateId, String text) {
+            return Fixtures.wrap(Fixtures.messageUpdate(updateId, Fixtures.CHAT_ID, 100 + updateId, text));
+        }
+
+        private static UpdateWrapper tapOn(int updateId, int messageId, String data) {
+            return Fixtures.wrap(Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, data));
+        }
+
+        private static Predicate<String> asks(String field) {
+            return text -> text.contains("'" + field + "'");
+        }
     }
 }
