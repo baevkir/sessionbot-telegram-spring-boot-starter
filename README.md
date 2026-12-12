@@ -166,6 +166,10 @@ characters. Two exceptions: an answer-only button (no `command(...)`) whose firs
 empty answers are dropped on the way back in, since they are joined and split with the same `&`
 separator.
 
+Besides answers, a button can carry control parameters after `#`: `#skip:<index>` (`skipAnswer(index)`), the skip
+button of an optional parameter, and `#at:<position>` (`at(position)`), the template position its answers start
+at (see [Answers by position](#answers-by-position)).
+
 Every button tap is answered, which stops the spinner Telegram shows on the button: once the tap has been
 handled, or after `sessionbot.telegram.callback-answer-timeout` (3 s) if that takes longer. To show a toast
 or an alert, a command returns its own `AnswerCallbackQuery` for the tap that ran it before that timeout;
@@ -288,6 +292,34 @@ component of a primitive type (make it an `Integer`, …); a generic record; a c
 Records do not nest: a component that is itself a record is not expanded. Without `@Parameter` it fails startup;
 take that record as a parameter of the method instead. With `@Parameter` it is one answer, converted from its text
 like any other, so its type must convert from a string (a `String` `@JsonCreator`, say).
+
+### Answers by position
+
+Each answer has a position: its place in the method's template, or for `@OnCommand` and `@OnCallback`, in the order
+of their `@Parameter`s (after an action's components). A prompt remembers the parameter it asks, so its answer goes
+to that position however far the conversation has gone:
+
+- A tap on an older prompt's button, or a reply to it, changes that answer and keeps the others; the question the
+  command waits on is then sent again. Text typed without a reply answers the latest question.
+- A button names a position itself with `CommandBuilder.at(position)`: its answers fill that position and the
+  ones after it. Without answers, it asks that position again, which makes an "Edit" button:
+
+  ```java
+  CommandBuilder.create().at(1).addAnswer("p2").build()   // answers the second position with "p2"
+  CommandBuilder.create().at(1).build()                   // asks the second position again
+  ```
+
+- An answer outside its options, or one that does not convert, is asked again on its own; the answers after it
+  stay.
+- Changing a literal of the template picks the method of the new one. With `book&{plan}&{qty}` and `plan&{plan}`,
+  turning `book` into `plan` keeps the `plan` answer, since the new method has a placeholder of that name, and
+  drops `qty`; a prompt of the old branch then answers nothing.
+- `getAnswers()` holds `null` at a position not answered yet, as when a later position is answered first; there is
+  none after the last answer.
+
+A position past every template of the command, or a tap on a prompt whose parameter the current method no longer
+has, is ignored. An `@OnCallback` action's components always start at position 0, so a tap on its button that
+carries a position is out of date.
 
 ### The conversation: `CommandContext`
 
