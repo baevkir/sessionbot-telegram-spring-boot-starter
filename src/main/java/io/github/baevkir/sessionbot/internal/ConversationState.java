@@ -23,6 +23,9 @@ import java.util.OptionalInt;
  */
 public final class ConversationState implements CommandContext {
 
+    /** Past any template: an {@code #at} beyond it is dropped before the command's templates are known. */
+    private static final int MAX_POSITION = 1024;
+
     private final UpdateWrapper openingUpdate;
     private final boolean command;
     private final List<UpdateWrapper> updates = new ArrayList<>();
@@ -51,8 +54,10 @@ public final class ConversationState implements CommandContext {
     public static ConversationState forCommand(UpdateWrapper commandUpdate) {
         Assert.isTrue(commandUpdate.isCommand(), "Context should be created only for command.");
         var conversation = new ConversationState(commandUpdate, true);
-        put(conversation.answers, commandUpdate.getDynamicParams().getAnswerPosition().orElse(0),
-            commandUpdate.getAnswers());
+        var position = commandUpdate.getDynamicParams().getAnswerPosition().orElse(0);
+        if (position <= MAX_POSITION) {
+            put(conversation.answers, position, commandUpdate.getAnswers());
+        }
         return conversation;
     }
 
@@ -86,8 +91,12 @@ public final class ConversationState implements CommandContext {
         if (pending.isEmpty()) {
             return getCommittedAnswers();
         }
+        var position = pendingPosition();
+        if (position > MAX_POSITION) {
+            return getCommittedAnswers();
+        }
         var result = new ArrayList<>(answers);
-        put(result, pendingPosition(), pending);
+        put(result, position, pending);
         return trimmed(result);
     }
 
@@ -299,14 +308,17 @@ public final class ConversationState implements CommandContext {
     }
 
     /**
-     * Where the latest update's answers go: its {@code #at}, else the prompt it answers, else the latest prompt, else
-     * the first position without an answer.
+     * Where the latest update's answers go: its {@code #at}, else the first position without an answer for a refresh,
+     * else the prompt it answers, else the latest prompt, else the first position without an answer.
      */
     private int pendingPosition() {
         var explicit = getCurrentUpdate().map(update -> update.getDynamicParams().getAnswerPosition())
             .orElse(OptionalInt.empty());
         if (explicit.isPresent()) {
             return explicit.getAsInt();
+        }
+        if (getCurrentUpdate().map(update -> update.getDynamicParams().needRefreshContext()).orElse(false)) {
+            return firstGap();
         }
         var answered = answeredPrompt();
         if (answered.isPresent()) {
@@ -327,6 +339,9 @@ public final class ConversationState implements CommandContext {
     }
 
     private static void put(List<String> target, int position, List<String> values) {
+        if (values.isEmpty()) {
+            return;
+        }
         while (target.size() < position + values.size()) {
             target.add(null);
         }
