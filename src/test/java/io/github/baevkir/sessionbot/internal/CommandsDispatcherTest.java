@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.error.BotCommandException;
 import io.github.baevkir.sessionbot.fixtures.BadInjectionCommand;
 import io.github.baevkir.sessionbot.fixtures.EchoCommand;
@@ -377,6 +378,42 @@ class CommandsDispatcherTest {
                 throw new IllegalStateException("Not an amount: " + text);
             }
             return new Amount(new BigDecimal(text));
+        }
+    }
+
+    @Nested
+    @DisplayName("changing a fork's literal")
+    class Forks {
+
+        @Test
+        void aForkCarriesAnswersByName() {
+            assertThat(placed("/order?book&p1&3", CommandBuilder.create().at(0).addAnswer("plan").build()))
+                .containsExactly("plan", "p1");
+        }
+
+        @Test
+        void aForkDropsWhatTheNewBranchHasNot() {
+            assertThat(placed("/order?note&first", CommandBuilder.create().at(0).addAnswer("buy").build()))
+                .containsExactly("buy");
+        }
+
+        @Test
+        void aForkWithoutAMatchingMethodKeepsOnlyThePrefix() {
+            assertThat(placed("/order?note&first", CommandBuilder.create().at(0).addAnswer("nothing").build()))
+                .containsExactly("nothing");
+        }
+
+        @Test
+        void theSameLiteralIsNoFork() {
+            assertThat(placed("/order?note&first", CommandBuilder.create().at(0).addAnswer("note").build()))
+                .containsExactly("note", "first");
+        }
+
+        private List<String> placed(String opening, String wire) {
+            var conversation = Fixtures.contextFor(opening);
+            conversation.addUpdate(Fixtures.answerWrapper(2, 555, wire));
+            orderDispatcher.place(conversation);
+            return conversation.getAnswers();
         }
     }
 }

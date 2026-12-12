@@ -2226,6 +2226,22 @@ class TelegramUpdateHandlerTest {
                 .verifyComplete();
         }
 
+        @Test
+        void aPromptOfTheOldBranchIsStale() {
+            var updates = Flux.just(
+                typedAt(1, "/order?note&first"),
+                tapOn(2, 555, CommandBuilder.create().at(0).addAnswer("buy").build()),
+                tapOn(3, 1001, "x"),
+                typedAt(4, "pen"));
+
+            StepVerifier.create(texts(handler(ALLOW).handleUpdates(updates)))
+                .expectNextMatches(asks("optional"))
+                .expectNextMatches(asks("product"))
+                .expectNextMatches(asks("product"))
+                .expectNext("buy:pen")
+                .verifyComplete();
+        }
+
         private static UpdateWrapper typedAt(int updateId, String text) {
             return Fixtures.wrap(Fixtures.messageUpdate(updateId, Fixtures.CHAT_ID, 100 + updateId, text));
         }

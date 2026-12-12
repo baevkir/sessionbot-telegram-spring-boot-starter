@@ -243,7 +243,12 @@ public class CommandsDispatcher {
             conversation.dropPending();
             return;
         }
-        conversation.write(target.getAsInt(), pending);
+        var position = target.getAsInt();
+        if (current.isPresent() && forks(current.get(), position, pending, conversation.getCommittedAnswers())) {
+            branch(conversation, current.get(), position, pending);
+            return;
+        }
+        conversation.write(position, pending);
     }
 
     /**
@@ -335,6 +340,66 @@ public class CommandsDispatcher {
             return OptionalInt.empty();
         }
         return OptionalInt.of(index);
+    }
+
+    /** Whether the answer at {@code position} changes a literal of the matched method's template. */
+    private static boolean forks(MethodDescriptor current, int position, List<String> pending, List<String> committed) {
+        var template = current.getTemplate();
+        if (position >= template.size() || MethodMatcher.isPlaceHolder(template.get(position))) {
+            return false;
+        }
+        return position >= committed.size() || !Objects.equals(committed.get(position), pending.getFirst());
+    }
+
+    /**
+     * Starts the branch a changed literal leads to: the literals stay, and each answer of the old branch moves to the
+     * new branch's placeholder of its name; the rest is dropped.
+     */
+    private void branch(ConversationState conversation, MethodDescriptor current, int position, List<String> pending) {
+        var committed = conversation.getCommittedAnswers();
+        var written = new ArrayList<>(committed);
+        for (int i = 0; i < pending.size(); i++) {
+            putAt(written, position + i, pending.get(i));
+        }
+        var end = position + pending.size();
+        var literals = new ArrayList<>(written.subList(0, end));
+        for (int i = end; i < written.size(); i++) {
+            putAt(literals, i, isLiteral(current, i) ? written.get(i) : null);
+        }
+        while (literals.getLast() == null) {
+            literals.removeLast();
+        }
+        var next = methodMatcher.matching(literals);
+        if (next.isEmpty()) {
+            log.debug("Command '{}': no branch starts with {}", commandId, literals);
+            conversation.replaceAnswers(written.subList(0, end));
+            return;
+        }
+        var result = new ArrayList<>(written.subList(0, end));
+        for (int i = end; i < literals.size(); i++) {
+            putAt(result, i, isLiteral(next.get(), i) ? literals.get(i) : null);
+        }
+        current.getPlaceholderIndexes().forEach((name, index) -> {
+            var nextIndex = next.get().getPlaceholderIndexes().get(name);
+            if (index > position && index < committed.size() && committed.get(index) != null
+                && nextIndex != null && nextIndex >= end) {
+                putAt(result, nextIndex, committed.get(index));
+            }
+        });
+        conversation.replaceAnswers(result);
+        log.debug("Command '{}': new branch {} → {}", commandId, current.getArguments(), next.get().getArguments());
+    }
+
+    private static boolean isLiteral(MethodDescriptor method, int index) {
+        var template = method.getTemplate();
+        return index < template.size() && !MethodMatcher.isPlaceHolder(template.get(index));
+    }
+
+    private static void putAt(List<String> target, int index, String value) {
+        while (target.size() <= index) {
+            target.add(null);
+        }
+        target.set(index, value);
     }
 
     private static OptionalInt skipIndex(DynamicParameters params) {
