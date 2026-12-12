@@ -13,4 +13,5 @@ public interface CommandConstants {
 
     String REFRESH_CONTEXT_DYNAMIC_PARAM = "refreshContext";
     String SKIP_ANSWER_DYNAMIC_PARAM = "skip";
+    String ANSWER_POSITION_DYNAMIC_PARAM = "at";
 }

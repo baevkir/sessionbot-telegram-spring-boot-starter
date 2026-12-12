@@ -6,6 +6,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -137,6 +139,124 @@ class ConversationStateTest {
         }
     }
 
+    @Nested
+    @DisplayName("answers by position")
+    class Positions {
+
+        @Test
+        void aTapOnAnOlderPromptAnswersItsPosition() {
+            var conversation = noteConversation().addUpdate(Fixtures.answerWrapper(3, 1001, "changed"));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "changed");
+        }
+
+        @Test
+        void aReplyToAnOlderPromptAnswersItsPosition() {
+            var conversation = noteConversation()
+                .addUpdate(Fixtures.wrap(Fixtures.replyUpdate(3, Fixtures.CHAT_ID, 102, "changed", 1001)));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "changed");
+        }
+
+        @Test
+        void typedTextAnswersTheLatestPrompt() {
+            var conversation = noteConversation()
+                .addUpdate(Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "second")));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "first", "second");
+        }
+
+        @Test
+        void aTapOnAMessageThatIsNoPromptAnswersTheLatestPrompt() {
+            var conversation = noteConversation().addUpdate(Fixtures.answerWrapper(3, 555, "second"));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "first", "second");
+        }
+
+        @Test
+        void anAtComesBeforeThePrompt() {
+            var conversation = noteConversation().addUpdate(Fixtures.answerWrapper(3, 1001, "v#at:2"));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "first", "v");
+        }
+
+        @Test
+        void anEditedPromptDoesNotBecomeTheLatest() {
+            var conversation = noteConversation()
+                .asking(new AskedParameter("required", 1))
+                .addQuestionMessage(Fixtures.message(Fixtures.CHAT_ID, 1001, "edited"))
+                .addUpdate(Fixtures.wrap(Fixtures.messageUpdate(3, Fixtures.CHAT_ID, 102, "second")));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "first", "second");
+            assertThat(conversation.latestPrompt().map(ConversationState.Prompt::asked))
+                .contains(new AskedParameter("optional", 2));
+        }
+
+        @Test
+        void gapsAreNullAndTrailingGapsTrimmed() {
+            var conversation = noteConversation().write(4, List.of("x"));
+
+            assertThat(conversation.getAnswers()).containsExactly("note", "first", null, null, "x");
+            assertThat(conversation.clearAnswer(4).getAnswers()).containsExactly("note", "first");
+        }
+
+        @Test
+        void anOpeningTapsPositionShiftsItsAnswers() {
+            var conversation = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/order?pen#at:1"));
+
+            assertThat(conversation.getAnswers()).containsExactly(null, "pen");
+        }
+
+        @Test
+        void withoutAPositionedPromptAnswersFillTheFirstGap() {
+            var conversation = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/order?pen#at:1"))
+                .addUpdate(Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "buy")));
+
+            assertThat(conversation.getAnswers()).containsExactly("buy", "pen");
+        }
+
+        @Test
+        void fillAnswersFillsGapsBelowTheCount() {
+            var conversation = ConversationState.forCommand(Fixtures.buttonCommandWrapper("/mv?7#at:1"))
+                .fillAnswers(2, "null");
+
+            assertThat(conversation.getAnswers()).containsExactly("null", "7");
+        }
+
+        @Test
+        void aRefreshKeepsThePrompts() {
+            var conversation = noteConversation().refresh(Fixtures.answerWrapper(3, 1001, "#refreshContext"));
+
+            assertThat(conversation.answeredPrompt().map(ConversationState.Prompt::asked))
+                .contains(new AskedParameter("required", 1));
+        }
+
+        @Test
+        void ephemeralPromptsAreToldApart() {
+            var conversation = ConversationState.forCommand(
+                    Fixtures.wrap(Fixtures.groupEphemeralCommandUpdate(1, 7001, Fixtures.alice(), "/order?pair")))
+                .asking(new AskedParameter("left", 1))
+                .addQuestionMessage(Fixtures.groupEphemeralMessage(7, Fixtures.bot(), Fixtures.alice(), "left?"))
+                .asking(new AskedParameter("right", 2))
+                .addQuestionMessage(Fixtures.groupEphemeralMessage(8, Fixtures.bot(), Fixtures.alice(), "right?"))
+                .addUpdate(Fixtures.wrap(Fixtures.groupEphemeralTapUpdate(2, 7, Fixtures.alice(), "x")));
+
+            assertThat(conversation.answeredPrompt().map(ConversationState.Prompt::asked))
+                .contains(new AskedParameter("left", 1));
+        }
+
+        /** {@code /order?note} that asked {@code required} (prompt 1001), got "first", then asked {@code optional} (1002). */
+        private static ConversationState noteConversation() {
+            var conversation = ConversationState.forCommand(Fixtures.commandWrapper("/order?note"))
+                .asking(new AskedParameter("required", 1))
+                .addQuestionMessage(Fixtures.message(Fixtures.CHAT_ID, 1001, "q"))
+                .addUpdate(Fixtures.wrap(Fixtures.messageUpdate(2, Fixtures.CHAT_ID, 101, "first")));
+            return conversation.write(1, conversation.getPendingArguments())
+                .asking(new AskedParameter("optional", 2))
+                .addQuestionMessage(Fixtures.message(Fixtures.CHAT_ID, 1002, "q"));
+        }
+    }
+
     @Test
     @DisplayName("empty() has no command and no chat; forCommand() is open")
     void emptyAndCommandState() {
@@ -175,36 +295,24 @@ class ConversationStateTest {
     }
 
     @Test
-    @DisplayName("commitPendingAnswers folds the pending answers in once, then getPendingArguments is empty")
-    void commitPendingAnswersFoldsAndClearsPending() {
+    @DisplayName("write puts the pending answers in once, then getPendingArguments is empty")
+    void writeUsesUpThePendingAnswers() {
         var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?buy"));
         context.addUpdate(Fixtures.answerWrapper(2, 100, "book"));
         assertThat(context.getPendingArguments()).containsExactly("book");
 
-        context.commitPendingAnswers(false);
+        context.write(1, context.getPendingArguments());
 
         assertThat(context.getPendingArguments()).isEmpty();
         assertThat(context.getAnswers()).containsExactly("buy", "book");
     }
 
     @Test
-    @DisplayName("commitPendingAnswers adds one empty answer when nothing is pending and skipping is allowed")
-    void commitPendingAnswersAddsEmptyAnswerWhenSkipped() {
-        var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?note&hello"));
-        context.addUpdate(Fixtures.answerWrapper(2, 100, "#skip:2"));
-        assertThat(context.getPendingArguments()).isEmpty();
-
-        context.commitPendingAnswers(true);
-
-        assertThat(context.getAnswers()).containsExactly("note", "hello", "");
-    }
-
-    @Test
-    @DisplayName("addUpdate after a commit starts a fresh pending batch for the new update")
-    void addUpdateAfterCommitStartsNewPendingBatch() {
+    @DisplayName("addUpdate after a write starts a fresh pending batch for the new update")
+    void addUpdateAfterAWriteStartsNewPendingBatch() {
         var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?buy"));
         context.addUpdate(Fixtures.answerWrapper(2, 100, "book"));
-        context.commitPendingAnswers(false);
+        context.write(1, context.getPendingArguments());
 
         context.addUpdate(Fixtures.answerWrapper(3, 101, "pen"));
 
@@ -259,14 +367,14 @@ class ConversationStateTest {
     }
 
     @Test
-    @DisplayName("dropAnswersFrom commits the pending answers, then drops the answer at the index and the ones after it")
-    void dropAnswersFromCommitsPendingAndTruncates() {
+    @DisplayName("clearAnswers drops every answer, the pending ones too")
+    void clearAnswersDropsThePendingOnesToo() {
         var context = ConversationState.forCommand(Fixtures.commandWrapper("/order?size&xl&a"))
             .addUpdate(Fixtures.answerWrapper(2, 101, "b"));
 
-        context.dropAnswersFrom(1);
+        context.clearAnswers();
 
-        assertThat(context.getAnswers()).containsExactly("size");
+        assertThat(context.getAnswers()).isEmpty();
         assertThat(context.getPendingArguments()).isEmpty();
     }
 

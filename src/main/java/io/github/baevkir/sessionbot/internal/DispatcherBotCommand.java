@@ -55,6 +55,7 @@ public class DispatcherBotCommand implements RegisteredCommand {
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState commandContext) {
         Assert.isTrue(!ContextState.close.equals(commandContext.getState()), "Cannot process closed context");
         log.debug("Processing command '{}' (state={})", commandsDispatcher.getCommandId(), commandContext.getState());
+        commandsDispatcher.place(commandContext);
         // an answer outside its options, or one that does not convert, is asked again before anything runs; the
         // check may call a provider
         return commandsDispatcher.rejectedAnswer(commandContext)
@@ -91,19 +92,21 @@ public class DispatcherBotCommand implements RegisteredCommand {
 
     private Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState commandContext,
                                                               CommandsDispatcher.RejectedAnswer rejected) {
-        commandContext.dropAnswersFrom(rejected.index()).startProgress();
+        commandContext.clearAnswer(rejected.index())
+            .asking(new AskedParameter(rejected.parameter().getName(), rejected.index()))
+            .startProgress();
         return commandsDispatcher.reask(commandContext, rejected);
     }
 
     /** The regular flow: invoke the command, or prompt for what is missing, then close and clean up. */
     private Publisher<? extends PartialBotApiMethod<?>> dispatch(ConversationState commandContext) {
-        var invocationResult = commandsDispatcher.invoke(commandContext);
+        var invocationResult = commandsDispatcher.invoke(commandContext, commandContext.getRequestedPosition());
         if (invocationResult.hasErrors()) {
             return Mono.error(invocationResult.getInvocationError());
         }
-        commandContext.commitPendingAnswers(commandContext.getDynamicParams().canSkipAnswer(0));
+        commandsDispatcher.leaveSkipped(commandContext);
         if (invocationResult.getInvocationArgument() != null) {
-            commandContext.startProgress();
+            commandContext.asking(invocationResult.getAskedParameter()).startProgress();
             log.debug("Command '{}' needs more input, prompting user", commandsDispatcher.getCommandId());
             return invocationResult.getInvocationArgument();
         }

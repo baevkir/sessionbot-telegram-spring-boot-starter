@@ -53,6 +53,14 @@ class DynamicParametersTest {
     }
 
     @Test
+    void theAnswerPositionIsReadFromAt() {
+        assertThat(DynamicParameters.create(Map.of("at", "2")).getAnswerPosition()).hasValue(2);
+        assertThat(DynamicParameters.empty().getAnswerPosition()).isEmpty();
+        assertThat(DynamicParameters.create(Map.of("at", "x")).getAnswerPosition()).isEmpty();
+        assertThat(DynamicParameters.create(Map.of("at", "-1")).getAnswerPosition()).isEmpty();
+    }
+
+    @Test
     void needRefreshContextIsKeyPresence() {
         assertThat(DynamicParameters.create(Map.of("refreshContext", "")).needRefreshContext()).isTrue();
         assertThat(DynamicParameters.create(Map.of("x", "y")).needRefreshContext()).isFalse();

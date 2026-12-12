@@ -36,8 +36,8 @@ public class MethodCommand extends DispatcherBotCommand {
 
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
-        if (conversation.getAnswers().size() > mostParameters) {
-            conversation.dropAnswersFrom(0);
+        if (conversation.getCommittedAnswers().size() > mostParameters) {
+            conversation.clearAnswers();
         }
         return super.process(conversation);
     }

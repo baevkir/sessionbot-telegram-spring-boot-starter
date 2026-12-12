@@ -297,6 +297,19 @@ class TelegramUpdateHandlerGroupTest {
     }
 
     @Test
+    void aReplyToAnOlderOwnPromptChangesItsAnswer() throws Exception {
+        var updates = Flux.just(
+            wrap(groupMessageUpdate(1, 100, alice(), "/order?note")),
+            wrap(groupReplyUpdate(2, 101, alice(), "first", 500)),
+            wrap(groupReplyUpdate(3, 102, alice(), "changed", 500)),
+            wrap(groupReplyUpdate(4, 103, alice(), "second", 502)));
+
+        StepVerifier.create(handler().handleUpdates(updates)).thenConsumeWhile(sent -> true).verifyComplete();
+
+        assertThat(sentMessages().getLast().getText()).isEqualTo("note:changed/second");
+    }
+
+    @Test
     void aCompletedConversationDeletesOnlyItsPromptsOnce() throws Exception {
         var updates = Flux.just(
             wrap(groupMessageUpdate(1, 100, alice(), "/order?buy")),

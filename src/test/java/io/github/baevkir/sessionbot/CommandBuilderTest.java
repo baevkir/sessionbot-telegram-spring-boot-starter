@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CommandBuilderTest {
 
@@ -67,6 +68,17 @@ class CommandBuilderTest {
         @Test
         void skipAnswerCarriesIndex() {
             assertThat(CommandBuilder.create().skipAnswer(3).build()).isEqualTo("#skip:3");
+        }
+
+        @Test
+        void atAddressesThePosition() {
+            assertThat(CommandBuilder.create().at(2).addAnswer("2026-12-24").build()).isEqualTo("2026-12-24#at:2");
+            assertThat(CommandBuilder.create().at(2).build()).isEqualTo("#at:2");
+        }
+
+        @Test
+        void aNegativePositionFails() {
+            assertThatThrownBy(() -> CommandBuilder.create().at(-1)).isInstanceOf(IllegalArgumentException.class);
         }
 
         @Test

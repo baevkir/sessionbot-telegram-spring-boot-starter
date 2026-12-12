@@ -46,7 +46,9 @@ public class ActionCommand extends DispatcherBotCommand {
     @Override
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState conversation) {
         var tapped = conversation.getCommandUpdate().getAnswers();
-        if (tapped.size() > action.componentCount() + parameterCount || action.decode(tapped).isEmpty()) {
+        // an action's components start at 0, so a button that moves them is not one this handler built
+        var moved = conversation.getCommandUpdate().getDynamicParams().getAnswerPosition().isPresent();
+        if (moved || tapped.size() > action.componentCount() + parameterCount || action.decode(tapped).isEmpty()) {
             return stale(conversation, tapped);
         }
         // components appended since the button was built are null, so a typed reply never fills one

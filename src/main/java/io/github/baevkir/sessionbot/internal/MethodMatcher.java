@@ -82,20 +82,28 @@ public class MethodMatcher {
 
     /** The method whose template matches the answers best, else the fallback. */
     public Optional<MethodDescriptor> getMatchingMethod(CommandContext commandContext) {
+        return matching(commandContext.getAnswers()).or(this::getFallback);
+    }
+
+    /** The method whose template matches {@code answers} best, never the fallback. */
+    public Optional<MethodDescriptor> matching(List<String> answers) {
         var defaultMethod = invokerMethods.get("");
-        var arguments = commandContext.getAnswers();
-        if (defaultMethod != null && arguments.isEmpty()) {
+        if (defaultMethod != null && answers.isEmpty()) {
             return Optional.of(defaultMethod);
         }
 
         return invokerMethods.values()
             .stream()
-            .filter(methodDescriptor -> arguments.size() <= methodDescriptor.getTemplate().size())
-            .map(methodDescriptor -> Tuples.of(getMatchingScore(methodDescriptor.getTemplate(), arguments), methodDescriptor))
+            .filter(methodDescriptor -> answers.size() <= methodDescriptor.getTemplate().size())
+            .map(methodDescriptor -> Tuples.of(getMatchingScore(methodDescriptor.getTemplate(), answers), methodDescriptor))
             .filter(tuple -> tuple.getT1() != Integer.MIN_VALUE)
             .max(Comparator.comparingInt(Tuple2::getT1))
-            .map(Tuple2::getT2)
-            .or(this::getFallback);
+            .map(Tuple2::getT2);
+    }
+
+    /** The number of parts of the command's longest template. */
+    public int longestTemplate() {
+        return invokerMethods.values().stream().mapToInt(method -> method.getTemplate().size()).max().orElse(0);
     }
 
     /** A method's generated template: {@code componentCount} bare placeholders, then one per answer parameter. */

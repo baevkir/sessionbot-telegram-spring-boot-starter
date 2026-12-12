@@ -2,6 +2,23 @@
 
 ## 0.10.0 — unreleased
 
+### Added
+
+- Answers addressed by position (#139). A prompt remembers the parameter it asks, so a tap on an older prompt's
+  button, or a reply to it, changes that answer and keeps the others, and the current question is sent again.
+  `CommandBuilder.at(position)` (`#at:<position>`) makes a button whose answers start at a template position, or,
+  without answers, one that asks that position again. Changing a literal of the template picks the method of the
+  new one, keeping the answers whose names it shares.
+
+### Changed
+
+- A tap on an older prompt changes that prompt's answer. It was taken as the answer to the current question, which
+  was a bug.
+- A rejected answer no longer drops the answers after it: it is asked again on its own.
+- `CommandContext.getAnswers()` may contain `null`, at a position not answered yet.
+- A template whose placeholder without `@Parameter` comes before an asked one no longer shifts the answer into the
+  wrong slot.
+
 ## 0.9.0 — 2026-12-12
 
 ### Added

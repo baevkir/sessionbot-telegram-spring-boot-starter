@@ -94,6 +94,14 @@ public class CommandBuilder {
         return addParam(SKIP_ANSWER_DYNAMIC_PARAM, String.valueOf(index));
     }
 
+    /** The template position the button's answers start at; without answers, the position to ask again. */
+    public CommandBuilder at(int position) {
+        if (position < 0) {
+            throw new IllegalArgumentException("An answer position is not negative, but " + position + " is");
+        }
+        return addParam(ANSWER_POSITION_DYNAMIC_PARAM, String.valueOf(position));
+    }
+
     public String build() {
         StringBuilder result = new StringBuilder();
         if (StringUtils.hasLength(command)) {

@@ -100,6 +100,11 @@ public class CommandsDispatcher {
     }
 
     public InvocationResult invoke(CommandContext context) {
+        return invoke(context, OptionalInt.empty());
+    }
+
+    /** Invokes the matched method, or asks the parameter at {@code requestedPosition}, else the first one missing. */
+    public InvocationResult invoke(CommandContext context, OptionalInt requestedPosition) {
         var invocationResult = new InvocationResult();
         log.debug("Invoking command '{}' with answers {}", commandId, context.getAnswers());
 
@@ -161,12 +166,14 @@ public class CommandsDispatcher {
 
             }
 
-            var unanswered = unanswered(context, methodDescriptor, answers);
+            var unanswered = requested(methodDescriptor, requestedPosition)
+                .or(() -> unanswered(context, methodDescriptor, answers));
             if (unanswered.isPresent()) {
                 var parameter = unanswered.get();
-                log.debug("Parameter '{}' missing for command '{}', rendering prompt", parameter.getName(), commandId);
-                invocationResult.invocationArgument = prompt(parameter,
-                    methodDescriptor.getPlaceholderIndexes().get(parameter.getName()), context,
+                var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
+                log.debug("Asking '{}' of command '{}'", parameter.getName(), commandId);
+                invocationResult.askedParameter = new AskedParameter(parameter.getName(), index);
+                invocationResult.invocationArgument = prompt(parameter, index, context,
                     labels().missingParameter(context, escapedDisplayName(parameter, context)));
                 return invocationResult;
             }
@@ -201,6 +208,71 @@ public class CommandsDispatcher {
         }
 
         return invocationResult;
+    }
+
+    /**
+     * Writes the latest update's answers at the position they address, or records the position an update without
+     * answers asks again. A position no method of the command takes, or a prompt whose parameter no method has there,
+     * writes nothing. A skip button clears its answer; its empty answer is left by {@link #leaveSkipped}.
+     */
+    public void place(ConversationState conversation) {
+        var update = conversation.getCurrentUpdate();
+        if (update.isEmpty()) {
+            ignoreOpeningOutOfRange(conversation);
+            return;
+        }
+        var params = update.get().getDynamicParams();
+        var pending = conversation.getPendingArguments();
+        var committed = conversation.getCommittedAnswers();
+        var current = methodMatcher.matching(committed);
+        if (pending.isEmpty()) {
+            var skip = skipIndex(params);
+            if (skip.isPresent()) {
+                // the step sees the skipped parameter unanswered; leaveSkipped writes its empty answer afterwards
+                conversation.clearAnswer(skip.getAsInt());
+            } else if (!params.needRefreshContext()) {
+                var target = target(conversation, params, current, pending);
+                var asksAgain = params.getAnswerPosition().isPresent()
+                    || conversation.answeredPrompt().map(ConversationState.Prompt::asked).isPresent();
+                if (asksAgain && target.isPresent()) {
+                    conversation.requestAsk(target.getAsInt());
+                }
+            }
+            conversation.dropPending();
+            return;
+        }
+        var target = target(conversation, params, current, pending);
+        if (target.isEmpty()) {
+            log.debug("Command '{}': the answers {} address no position it has, so they are dropped", commandId, pending);
+            conversation.dropPending();
+            return;
+        }
+        var position = target.getAsInt();
+        if (current.isPresent() && forks(current.get(), position, pending, committed)) {
+            branch(conversation, current.get(), position, pending);
+            return;
+        }
+        if (params.getAnswerPosition().isPresent() && current.isPresent() && !fits(committed, position, pending)) {
+            log.debug("Command '{}' has no method taking {} at position {}", commandId, pending, position);
+            conversation.dropPending();
+            return;
+        }
+        conversation.write(position, pending);
+    }
+
+    /**
+     * After a step of a skip button, leaves the empty answer at the index it skips, so that parameter is not asked
+     * again. The step itself saw no answer there, so its optional parameter was {@code null}.
+     */
+    public void leaveSkipped(ConversationState conversation) {
+        if (conversation.getCurrentUpdate().isEmpty() || !conversation.getCurrentUpdate().get().getAnswers().isEmpty()) {
+            return;
+        }
+        var skip = skipIndex(conversation.getCurrentUpdate().get().getDynamicParams());
+        if (skip.isPresent() && skip.getAsInt() < methodMatcher.longestTemplate()
+            && fits(conversation.getCommittedAnswers(), skip.getAsInt(), List.of(""))) {
+            conversation.write(skip.getAsInt(), List.of(""));
+        }
     }
 
     /**
@@ -244,6 +316,149 @@ public class CommandsDispatcher {
         var botCommand = AnnotatedElementUtils.findMergedAnnotation(commandType, BotCommand.class);
         Assert.notNull(botCommand, () -> commandType.getName() + " is not annotated with @BotCommand");
         return botCommand;
+    }
+
+    /** An opening command's {@code #at} past every template is ignored, as a later update's is. */
+    private void ignoreOpeningOutOfRange(ConversationState conversation) {
+        var position = conversation.getCommandUpdate().getDynamicParams().getAnswerPosition();
+        if (position.isPresent() && position.getAsInt() >= methodMatcher.longestTemplate()) {
+            log.debug("Command '{}' has no position {}", commandId, position.getAsInt());
+            conversation.clearAnswers();
+        }
+    }
+
+    /** Where the latest update's answers go, by the order of the rules; empty when they go nowhere. */
+    private OptionalInt target(ConversationState conversation, DynamicParameters params,
+                               Optional<MethodDescriptor> current, List<String> pending) {
+        var explicit = params.getAnswerPosition();
+        if (explicit.isPresent()) {
+            if (explicit.getAsInt() >= methodMatcher.longestTemplate()) {
+                log.debug("Command '{}' has no position {}", commandId, explicit.getAsInt());
+                return OptionalInt.empty();
+            }
+            return explicit;
+        }
+        if (params.needRefreshContext()) {
+            // the refreshed conversation starts from the opening command, so an older prompt's position is gone
+            return OptionalInt.of(conversation.firstGap());
+        }
+        var committed = conversation.getCommittedAnswers();
+        var answered = conversation.answeredPrompt();
+        if (answered.isPresent()) {
+            var asked = answered.get().asked();
+            return asked == null ? OptionalInt.of(conversation.firstGap())
+                : positionOf(asked, current, committed, pending);
+        }
+        return conversation.latestPrompt().map(ConversationState.Prompt::asked)
+            .map(asked -> positionOf(asked, current, committed, pending))
+            .orElseGet(() -> OptionalInt.of(conversation.firstGap()));
+    }
+
+    /**
+     * The asked parameter's position in the matched method; empty when that method has no parameter of its name, and
+     * no method takes the answers at the asked position under that name either.
+     */
+    private OptionalInt positionOf(AskedParameter asked, Optional<MethodDescriptor> current, List<String> committed,
+                                   List<String> pending) {
+        if (current.isEmpty()) {
+            return OptionalInt.of(asked.position());
+        }
+        var index = current.get().getPlaceholderIndexes().get(asked.name());
+        if (index != null) {
+            return OptionalInt.of(index);
+        }
+        // clearing a rejected last answer can leave a shorter method matched: the method that asked takes it back
+        var asker = pending.isEmpty() ? Optional.<MethodDescriptor>empty()
+            : methodMatcher.matching(placed(committed, asked.position(), pending));
+        if (asker.map(method -> Objects.equals(method.getPlaceholderIndexes().get(asked.name()), asked.position()))
+            .orElse(false)) {
+            return OptionalInt.of(asked.position());
+        }
+        log.debug("Command '{}': the prompt for '{}' is stale", commandId, asked.name());
+        return OptionalInt.empty();
+    }
+
+    /** Whether some method of the command takes {@code values} written from {@code position} on. */
+    private boolean fits(List<String> committed, int position, List<String> values) {
+        return methodMatcher.matching(placed(committed, position, values)).isPresent();
+    }
+
+    /** Whether the answer at {@code position} changes a literal of the matched method's template. */
+    private static boolean forks(MethodDescriptor current, int position, List<String> pending, List<String> committed) {
+        var template = current.getTemplate();
+        if (position >= template.size() || MethodMatcher.isPlaceHolder(template.get(position))) {
+            return false;
+        }
+        return position >= committed.size() || !Objects.equals(committed.get(position), pending.getFirst());
+    }
+
+    /**
+     * Starts the branch a changed literal leads to: the literals stay, and each answer of the old branch moves to the
+     * new branch's placeholder of its name; the rest is dropped.
+     */
+    private void branch(ConversationState conversation, MethodDescriptor current, int position, List<String> pending) {
+        var committed = conversation.getCommittedAnswers();
+        var written = placed(committed, position, pending);
+        var end = position + pending.size();
+        var literals = new ArrayList<>(written.subList(0, end));
+        for (int i = end; i < written.size(); i++) {
+            putAt(literals, i, isLiteral(current, i) ? written.get(i) : null);
+        }
+        while (literals.getLast() == null) {
+            literals.removeLast();
+        }
+        var next = methodMatcher.matching(literals);
+        if (next.isEmpty()) {
+            log.debug("Command '{}': no branch starts with {}", commandId, literals);
+            conversation.replaceAnswers(written.subList(0, end));
+            return;
+        }
+        var result = new ArrayList<>(written.subList(0, end));
+        for (int i = end; i < literals.size(); i++) {
+            putAt(result, i, isLiteral(next.get(), i) ? literals.get(i) : null);
+        }
+        current.getPlaceholderIndexes().forEach((name, index) -> {
+            var nextIndex = next.get().getPlaceholderIndexes().get(name);
+            if (index > position && index < committed.size() && committed.get(index) != null
+                && nextIndex != null && nextIndex >= end) {
+                putAt(result, nextIndex, committed.get(index));
+            }
+        });
+        conversation.replaceAnswers(result);
+        log.debug("Command '{}': new branch {} → {}", commandId, current.getArguments(), next.get().getArguments());
+    }
+
+    private static boolean isLiteral(MethodDescriptor method, int index) {
+        var template = method.getTemplate();
+        return index < template.size() && !MethodMatcher.isPlaceHolder(template.get(index));
+    }
+
+    private static List<String> placed(List<String> committed, int position, List<String> values) {
+        var result = new ArrayList<>(committed);
+        for (int i = 0; i < values.size(); i++) {
+            putAt(result, position + i, values.get(i));
+        }
+        return result;
+    }
+
+    private static void putAt(List<String> target, int index, String value) {
+        while (target.size() <= index) {
+            target.add(null);
+        }
+        target.set(index, value);
+    }
+
+    private static OptionalInt skipIndex(DynamicParameters params) {
+        var skip = params.getParam(CommandConstants.SKIP_ANSWER_DYNAMIC_PARAM);
+        if (skip == null) {
+            return OptionalInt.empty();
+        }
+        try {
+            var index = Integer.parseInt(skip);
+            return index < 0 ? OptionalInt.empty() : OptionalInt.of(index);
+        } catch (NumberFormatException ex) {
+            return OptionalInt.empty();
+        }
     }
 
     /** The answer's rejection: outside the parameter's options first, else not converting to its type. */
@@ -300,6 +515,17 @@ public class CommandsDispatcher {
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
                 && !skipped(context, methodDescriptor, parameter))
             .min(Comparator.comparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
+    }
+
+    /** The answer parameter at {@code position}, when one was asked for. */
+    private static Optional<ParameterDescriptor> requested(MethodDescriptor methodDescriptor, OptionalInt position) {
+        if (position.isEmpty()) {
+            return Optional.empty();
+        }
+        return methodDescriptor.getAnswerParameters().stream()
+            .filter(parameter -> Objects.equals(methodDescriptor.getPlaceholderIndexes().get(parameter.getName()),
+                position.getAsInt()))
+            .findFirst();
     }
 
     private static boolean skipped(CommandContext context, MethodDescriptor methodDescriptor,
@@ -380,7 +606,8 @@ public class CommandsDispatcher {
 
     private MethodDescriptor findInvokerMethod(CommandContext commandContext, InvocationResult invocationResult) {
         return methodMatcher.getMatchingMethod(commandContext).orElseGet(() -> {
-            var options = String.join(CommandConstants.PARAMETER_SEPARATOR, commandContext.getAnswers());
+            var options = String.join(CommandConstants.PARAMETER_SEPARATOR,
+                commandContext.getAnswers().stream().filter(Objects::nonNull).toList());
             log.debug("No method matched command '{}' with answers {}, rendering options prompt", commandContext.getCommand(), commandContext.getAnswers());
             invocationResult.invocationArgument = getDefaultRenderer().render(
                 ParameterRequest.builder()
@@ -402,6 +629,8 @@ public class CommandsDispatcher {
         private Method invocationMethod;
         private final List<Object> commandArguments = new ArrayList<>();
         private Throwable invocationError;
+        /** The parameter a prompting step asks; {@code null} for the prompt when no method matches. */
+        private AskedParameter askedParameter;
 
         public boolean hasErrors() {
             return invocationError != null;

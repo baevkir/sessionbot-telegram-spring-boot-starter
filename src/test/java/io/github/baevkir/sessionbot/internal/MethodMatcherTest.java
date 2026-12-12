@@ -7,6 +7,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -102,5 +104,18 @@ class MethodMatcherTest {
                 .hasMessageContaining("DuplicateCommand")
                 .hasMessageContaining("buy&{x}");
         }
+    }
+
+    @Test
+    void matchingNeverGivesTheFallback() {
+        var matcher = MethodMatcher.create(new CommandFallbackTest.NoDefaultCommand());
+
+        assertThat(matcher.matching(List.of("unknown"))).isEmpty();
+        assertThat(matcher.getMatchingMethod(contextWith("/nodefault?unknown"))).isPresent();
+    }
+
+    @Test
+    void theLongestTemplateCountsItsParts() {
+        assertThat(orderMatcher.longestTemplate()).isEqualTo(5);
     }
 }

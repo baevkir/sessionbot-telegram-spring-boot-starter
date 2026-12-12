@@ -7,6 +7,7 @@ import lombok.Getter;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 
 import static io.github.baevkir.sessionbot.internal.CommandConstants.*;
 
@@ -37,6 +38,20 @@ public class DynamicParameters {
 
     public boolean needRefreshContext() {
         return params.containsKey(REFRESH_CONTEXT_DYNAMIC_PARAM);
+    }
+
+    /** The position an {@code #at} button addresses; empty without one, or when it is no non-negative number. */
+    public OptionalInt getAnswerPosition() {
+        var position = params.get(ANSWER_POSITION_DYNAMIC_PARAM);
+        if (position == null) {
+            return OptionalInt.empty();
+        }
+        try {
+            var parsed = Integer.parseInt(position);
+            return parsed < 0 ? OptionalInt.empty() : OptionalInt.of(parsed);
+        } catch (NumberFormatException ex) {
+            return OptionalInt.empty();
+        }
     }
 
     public boolean canSkipAnswer(int index) {
