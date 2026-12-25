@@ -657,7 +657,7 @@ class CardFormsTest {
         return Boolean.TRUE;
     }
 
-    private static String describe(PartialBotApiMethod<?> call) {
+    static String describe(PartialBotApiMethod<?> call) {
         return switch (call) {
             case SendMessage send -> "send: " + lines(send.getText()) + buttons(send.getReplyMarkup());
             case EditMessageText edit -> "edit " + edit.getMessageId() + ": " + lines(edit.getText())

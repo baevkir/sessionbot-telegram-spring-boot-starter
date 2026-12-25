@@ -326,6 +326,28 @@ public class CommandsDispatcher {
     }
 
     /**
+     * Writes answers given by name, as {@code Response.start} gives them, each at its placeholder in the method taking
+     * most of the names; a name that method does not take is dropped with a WARN.
+     */
+    public void placeNamed(ConversationState conversation, Map<String, String> answers) {
+        var placeholders = methodMatcher.getMethods().stream()
+            .max(Comparator.comparingLong(method -> answers.keySet().stream()
+                .filter(method.getPlaceholderIndexes()::containsKey)
+                .count()))
+            .map(MethodDescriptor::getPlaceholderIndexes)
+            .orElse(Map.of());
+        answers.forEach((name, value) -> {
+            var position = placeholders.get(name);
+            if (position == null) {
+                log.warn("Command '{}' takes no answer '{}'; Response.start dropped it in chat {}", commandId, name,
+                    conversation.getChatId());
+            } else {
+                conversation.write(position, List.of(value));
+            }
+        });
+    }
+
+    /**
      * Writes the latest update's answers at the position they address, or records the position an update without
      * answers asks again. A position no method of the command takes, or a prompt whose parameter no method has there,
      * writes nothing. A skip button clears its answer; its empty answer is left by {@link #leaveSkipped}.

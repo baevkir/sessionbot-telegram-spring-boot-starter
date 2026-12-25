@@ -2,10 +2,12 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.guard.CommandGuard;
 import org.reactivestreams.Publisher;
+import org.slf4j.LoggerFactory;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.User;
 
 import java.util.List;
+import java.util.Map;
 
 
 public interface RegisteredCommand {
@@ -43,6 +45,14 @@ public interface RegisteredCommand {
      */
     default List<CommandGuard> guards() {
         return List.of();
+    }
+
+    /** Writes answers given by name, as {@code Response.start} gives them, into a conversation it opens; none here. */
+    default void placeNamed(ConversationState conversation, Map<String, String> answers) {
+        if (!answers.isEmpty()) {
+            LoggerFactory.getLogger(RegisteredCommand.class).warn("Command '{}' takes no answers by name; {} dropped "
+                + "in chat {}", getCommandIdentifier(), answers.keySet(), conversation.getChatId());
+        }
     }
 
     /**

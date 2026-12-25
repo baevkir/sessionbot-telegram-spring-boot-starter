@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -81,6 +82,14 @@ public final class Response {
         return of(new Remove(Arrays.asList(messages)));
     }
 
+    /**
+     * Opens the command as if the member typed it, with these answers given by name (a path for a card's field), after
+     * the response's other steps. Only a bare handler's response opens it; any other drops it with a WARN.
+     */
+    public static Response start(String command, Map<String, String> answers) {
+        return of(new Start(command, answers));
+    }
+
     /** No step, for a response that only answers the tap. */
     public static Response empty() {
         return EMPTY;
@@ -120,7 +129,7 @@ public final class Response {
 
     /** One thing a response does. */
     public sealed interface Step permits OnCard, Send, SendEphemeral, OnCardEphemeral, Edit, DeleteCard, Delete, Show,
-        Remove {
+        Remove, Start {
     }
 
     public record OnCard(Screen screen) implements Step {
@@ -172,6 +181,13 @@ public final class Response {
     public record Remove(List<MessageRef> messages) implements Step {
         public Remove {
             messages = List.copyOf(messages);
+        }
+    }
+
+    public record Start(String command, Map<String, String> answers) implements Step {
+        public Start {
+            Objects.requireNonNull(command, "command");
+            answers = Map.copyOf(answers);
         }
     }
 

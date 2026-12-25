@@ -17,6 +17,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -63,6 +64,11 @@ public class DispatcherBotCommand implements RegisteredCommand {
             .switchIfEmpty(commandsDispatcher.cardConditions(commandContext)
                 .then(Mono.fromSupplier(() -> dispatch(commandContext))))
             .flatMapMany(Flux::from);
+    }
+
+    @Override
+    public void placeNamed(ConversationState conversation, Map<String, String> answers) {
+        commandsDispatcher.placeNamed(conversation, answers);
     }
 
     @Override
