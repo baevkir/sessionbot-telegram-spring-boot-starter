@@ -176,6 +176,47 @@ class CardFormsTest {
         assertThat(described.getLast()).startsWith("send: Please provide the field 'Due'. (Format: DATE)");
     }
 
+    @Test
+    void aTapMovesTheTick() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "dad#at:1&form")))
+            .containsExactly("send: " + CARD, "edit 1001: " + CARD.replace("Who: Me", "Who: Dad")
+                .replace("✓ Me=me#at:1&form, Dad=dad#at:1&form", "Me=me#at:1&form, ✓ Dad=dad#at:1&form"));
+    }
+
+    @Test
+    void noneClearsAnOptionalField() {
+        var weekly = CARD.replace("Every: —", "Every: Weekly")
+            .replace("✓ —=#form&skip:2, Daily=1#at:2&form, Weekly=7#at:2&form",
+                "—=#form&skip:2, Daily=1#at:2&form, ✓ Weekly=7#at:2&form");
+
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "7#at:2&form"), tap(3, 1001, "#form&skip:2")))
+            .containsExactly("send: " + CARD, "edit 1001: " + weekly, "edit 1001: " + CARD);
+    }
+
+    @Test
+    void aBooleanButtonFlipsIt() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "false#at:4&form")))
+            .containsExactly("send: " + CARD, "edit 1001: " + CARD.replace("Notify: Yes", "Notify: No")
+                .replace("✓ Notify=false#at:4&form", "Notify=true#at:4&form"));
+    }
+
+    @Test
+    void aTapDoesNotRunTheMethod() {
+        assertThat(run(Fixtures.commandWrapper("/add?Milk"), tap(2, 1001, "dad#at:1&form")))
+            .hasSize(2)
+            .noneMatch(call -> call.contains("saved"));
+    }
+
+    @Test
+    void anOptionOutsideAnOnlyOptionsFieldIsClearedWithoutAPrompt() {
+        assertThat(run(Fixtures.commandWrapper("/size"), tap(2, 1001, "xl#at:0&form")))
+            .containsExactly(
+                "send: Size / Size: Small | ✓ Small=s#at:0&form, Medium=m#at:0&form, 💾 Save=#form:save,"
+                    + " ✖ Cancel=#form:cancel",
+                "edit 1001: Size / Size: — | Small=s#at:0&form, Medium=m#at:0&form, 💾 Save=#form:save,"
+                    + " ✖ Cancel=#form:cancel");
+    }
+
     private void start(Locale locale) {
         springContext = new AnnotationConfigApplicationContext();
         if (locale != null) {
@@ -224,7 +265,7 @@ class CardFormsTest {
             command(new EditCommands(), "create"), command(new EditCommands(), "grandma"),
             command(new EditCommands(), "nextyear"), command(new OtherCommands(), "grouped"),
             command(new OtherCommands(), "uktask"), command(new OtherCommands(), "broken"),
-            command(new OtherCommands(), "ask")));
+            command(new OtherCommands(), "ask"), command(new OtherCommands(), "size")));
         var commandsFactory = new CommandsFactory(new HelpCommand(commands, labels), commands);
         commandsFactory.start();
         errorHandlerFactory = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
@@ -359,6 +400,12 @@ class CardFormsTest {
     public record BrokenTask(@Parameter(displayName = "Title") String title) {
     }
 
+    @Form(layout = Form.Layout.CARD, title = "Size")
+    public record Sized(@Parameter(displayName = "Size", rendering = @Rendering(onlyOptions = true, options = {
+        @RenderingOption(value = "s", displayValue = "Small"), @RenderingOption(value = "m", displayValue = "Medium")}))
+                        @Default("s") String size) {
+    }
+
     @Form
     public record Questions(@Parameter(displayName = "Title") String title,
                             @Parameter(displayName = "Due") LocalDate due) {
@@ -467,6 +514,11 @@ class CardFormsTest {
         @OnCommand(value = "broken", description = "A broken task")
         public SendMessage broken(BrokenTask task, String chatId) {
             return sent(chatId, "saved " + task);
+        }
+
+        @OnCommand(value = "size", description = "Pick a size")
+        public SendMessage size(Sized sized, String chatId) {
+            return sent(chatId, "saved " + sized);
         }
 
         @OnCommand(value = "ask", description = "Ask each field")

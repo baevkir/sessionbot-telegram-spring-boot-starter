@@ -358,11 +358,17 @@ public class CommandsDispatcher {
 
     /**
      * Asks again for a parameter whose answer was rejected, with a hint saying why; a form field in a new message that
-     * replaces the one showing it.
+     * replaces the one showing it, a card's field on the card drawn again.
      */
     public Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState context, RejectedAnswer rejected) {
         log.debug("Answer for '{}' of command '{}' is {}, asking again", rejected.parameter().getName(), commandId,
             rejected.anOption() ? "not one of its options" : "not a valid value");
+        var card = rejected.method().formOf(rejected.parameter()).filter(form -> form.card().isPresent());
+        if (card.isPresent()) {
+            // the card asks no single field
+            context.asking(null);
+            return cardStep.show(context, rejected.method(), card.get());
+        }
         var field = escapedDisplayName(rejected.parameter(), context);
         var text = rejected.anOption() ? labels().notAnOption(context, field) : labels().invalidAnswer(context, field);
         if (rejected.method().formOf(rejected.parameter()).isPresent()) {
