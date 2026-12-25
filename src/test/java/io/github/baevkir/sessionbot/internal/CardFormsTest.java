@@ -42,8 +42,11 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -479,6 +482,49 @@ class CardFormsTest {
         assertThat(described.getFirst()).startsWith("send: Sum / Milk for me |").doesNotContain("Title:");
     }
 
+    @Test
+    void aCardsTapAfterARestartIsExpired() {
+        run(Fixtures.commandWrapper("/add"));
+        calls.clear();
+
+        assertThat(run(tap(2, 1001, "dad#at:1&form"))).containsExactly("keyboard 1001");
+        assertThat(tapAnswers()).containsExactly("This form has expired, start again");
+    }
+
+    @Test
+    void aRenderersTapOnAnExpiredCardIsExpired() {
+        assertThat(run(tapOn(2, 1001, "2026-12-31", "2026-12-31", "#form:back"))).containsExactly("keyboard 1001");
+        assertThat(tapAnswers()).containsExactly("This form has expired, start again");
+    }
+
+    @Test
+    void aTapOnACardAnotherCommandReplacedIsExpired() {
+        var described = run(Fixtures.commandWrapper("/add"), Fixtures.commandWrapper("/addto"),
+            tap(3, 1001, "dad#at:1&form"));
+
+        assertThat(described).hasSize(3);
+        assertThat(described.get(1)).startsWith("send: Please provide the field 'list'.");
+        assertThat(described.get(2)).isEqualTo("keyboard 1001");
+        assertThat(tapAnswers()).containsExactly("This form has expired, start again");
+    }
+
+    @Test
+    void aSecondSaveIsExpired() {
+        assertThat(run(Fixtures.commandWrapper("/add?Milk"), tap(2, 1001, "#form:save")))
+            .filteredOn(call -> call.startsWith("send: saved")).hasSize(1);
+        calls.clear();
+
+        // the first Save ended the chat's stream, so the next tap comes to a new one
+        assertThat(run(tap(3, 1001, "#form:save"))).containsExactly("keyboard 1001");
+        assertThat(tapAnswers()).containsExactly("This form has expired, start again");
+    }
+
+    @Test
+    void aPlainStaleTapIsUnchanged() {
+        assertThat(run(tap(2, 1001, "#at:1"))).doesNotContain("keyboard 1001");
+        assertThat(tapAnswers()).doesNotContain("This form has expired, start again");
+    }
+
     private void start(Locale locale) {
         springContext = new AnnotationConfigApplicationContext();
         if (locale != null) {
@@ -638,6 +684,18 @@ class CardFormsTest {
 
     static UpdateWrapper tap(int updateId, int messageId, String data) {
         return Fixtures.answerWrapper(updateId, messageId, data);
+    }
+
+    /** A tap on message {@code messageId}, whose keyboard holds a button carrying each of {@code buttons}. */
+    static UpdateWrapper tapOn(int updateId, int messageId, String data, String... buttons) {
+        var update = Fixtures.callbackUpdate(updateId, Fixtures.CHAT_ID, messageId, data);
+        var rows = Arrays.stream(buttons)
+            .map(button -> InlineKeyboardButton.builder().text(button).callbackData(button).build())
+            .map(InlineKeyboardRow::new)
+            .toList();
+        ((Message) update.getCallbackQuery().getMessage())
+            .setReplyMarkup(InlineKeyboardMarkup.builder().keyboard(rows).build());
+        return Fixtures.wrap(update);
     }
 
     static UpdateWrapper reply(int updateId, int repliedToMessageId, String text) {

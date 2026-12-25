@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.baevkir.sessionbot.CommandBuilder;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.TelegramHtml;
+import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.error.BotCommandException;
 import io.github.baevkir.sessionbot.form.FormContext;
@@ -20,6 +21,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeral
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
@@ -35,6 +37,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -65,6 +68,30 @@ final class CardStep {
         this.applicationContext = applicationContext;
         this.prompter = prompter;
         this.action = action;
+    }
+
+    /**
+     * Whether a tap is a card's: its data carries the form marker, or the tapped message's keyboard holds a button
+     * whose data does, as a renderer's keyboard on the card holds Back. A tap that starts a command is no card's.
+     */
+    static boolean isCardTap(UpdateWrapper update) {
+        if (!update.getUpdate().hasCallbackQuery() || update.isCommand()) {
+            return false;
+        }
+        if (update.getDynamicParams().hasParam(CommandConstants.FORM_DYNAMIC_PARAM)) {
+            return true;
+        }
+        return update.getCallbackMessage()
+            .filter(Message.class::isInstance)
+            .map(tapped -> ((Message) tapped).getReplyMarkup())
+            .filter(keyboard -> keyboard.getKeyboard() != null)
+            .filter(keyboard -> keyboard.getKeyboard().stream()
+                .flatMap(List::stream)
+                .map(InlineKeyboardButton::getCallbackData)
+                .filter(Objects::nonNull)
+                .anyMatch(data -> MessageDescriptor.parse(data).getDynamicParams()
+                    .hasParam(CommandConstants.FORM_DYNAMIC_PARAM)))
+            .isPresent();
     }
 
     /** Opens the card on its first call, writing its starting values, and sends it; a later call edits it. */

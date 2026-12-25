@@ -60,7 +60,10 @@ final class GroupChats {
             if (update.isCommand()) {
                 return Route.OPEN;
             }
-            return owner.isPresent() ? Route.CONTINUE : Route.STALE;
+            if (owner.isPresent()) {
+                return Route.CONTINUE;
+            }
+            return CardStep.isCardTap(update) ? Route.EXPIRED : Route.STALE;
         }
         if (update.isCommand()) {
             // a command that names no bot may be meant for another one
@@ -195,6 +198,8 @@ final class GroupChats {
         NOT_YOURS,
         /** An answer tap on a message no open conversation asked. */
         STALE,
+        /** A card's tap that no member's open conversation shows. */
+        EXPIRED,
         /** A command for another bot, or a reply to another member's prompt. */
         IGNORE,
         /** Not addressed to the bot: only the update handlers see it. */

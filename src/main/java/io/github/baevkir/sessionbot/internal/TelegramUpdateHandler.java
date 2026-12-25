@@ -452,6 +452,9 @@ public class TelegramUpdateHandler {
                 .map(results -> new DispatchOutcome(false, results));
         }
         if (!GroupChats.isGroup(update.getChatType())) {
+            if (CardStep.isCardTap(update) && !conversations.of(null).ownsCardTap(update)) {
+                return expiredCardTap(update);
+            }
             // any chat but a group has one conversation, whoever sends: its close ends the chat's stream
             var context = refusedByCard(conversations.of(null), update)
                 ? ConversationState.forBareUpdate(update)
@@ -478,6 +481,7 @@ public class TelegramUpdateHandler {
             case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, failed);
             case NOT_YOURS -> refusedTap(update, labels()::notYours);
             case STALE -> refusedTap(update, labels()::staleAction);
+            case EXPIRED -> expiredCardTap(update);
             case IGNORE -> {
                 log.debug("Ignoring update {} in chat {}: it is meant for another bot or member",
                     update.getUpdate().getUpdateId(), update.getChatId());
@@ -674,6 +678,21 @@ public class TelegramUpdateHandler {
             .text(text.apply(CommandContext.of(update.getUpdate())))
             .build();
         return executed(Mono.just(answer))
+            .collectList()
+            .map(results -> new DispatchOutcome(false, results));
+    }
+
+    /**
+     * A card's tap that no open conversation owns, after a restart, the idle TTL, Save, Cancel or another command: it
+     * says the form expired and takes the keyboard off the tapped message, never folding.
+     */
+    private Mono<DispatchOutcome> expiredCardTap(UpdateWrapper update) {
+        log.debug("A tap on an expired card in chat {}", update.getChatId());
+        var keyboardDropped = Mono.fromCallable(() -> TappedMessages.refOf(update))
+            .flatMap(Mono::justOrEmpty)
+            .map(ref -> ref.editKeyboard(null));
+        return Flux.concat(refusedTap(update, labels()::formExpired).flatMapIterable(DispatchOutcome::results),
+                executed(keyboardDropped))
             .collectList()
             .map(results -> new DispatchOutcome(false, results));
     }

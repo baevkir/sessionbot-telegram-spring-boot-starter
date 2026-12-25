@@ -385,6 +385,17 @@ public final class ConversationState implements CommandContext {
         return this;
     }
 
+    /** Whether a card's tap is on this open conversation's card, or on the prompt of the field it asks. */
+    public boolean ownsCardTap(UpdateWrapper tap) {
+        if (!isOpen() || formCard == null) {
+            return false;
+        }
+        var asking = getCardAsks().flatMap(asked -> shownMessage(asked.name())).map(ConversationState::refOf);
+        return TappedMessages.refOf(tap)
+            .filter(tapped -> tapped.equals(formCard) || asking.filter(tapped::equals).isPresent())
+            .isPresent();
+    }
+
     /** The open card's context, as {@link FormContext#of} gives it; empty outside a card. */
     public Optional<FormContext> formContext() {
         return Optional.ofNullable(cardContext);

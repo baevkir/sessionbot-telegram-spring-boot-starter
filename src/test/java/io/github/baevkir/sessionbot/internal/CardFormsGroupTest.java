@@ -19,6 +19,7 @@ import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMet
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ForceReplyKeyboard;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -41,6 +42,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.alice;
+import static io.github.baevkir.sessionbot.fixtures.Fixtures.bob;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupMessageUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupReplyUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupTapUpdate;
@@ -100,6 +102,43 @@ class CardFormsGroupTest {
             .containsExactly(CARD, TITLE,
                 "edit 500: New task / Title: Milk / Who: Me / Every: — / Due: 25 Dec / Notify: Yes", "delete 501",
                 "delete 500");
+    }
+
+    @Test
+    void aCardInAGroupIsTheMembersOwn() {
+        assertThat(run(wrap(groupMessageUpdate(1, 100, alice(), "/add?Milk")),
+            wrap(groupTapUpdate(2, 500, bob(), "dad#at:1&form")),
+            wrap(groupTapUpdate(3, 500, alice(), "#form:save"))))
+            .containsExactly(CARD.replace("Title: —", "Title: Milk"),
+                "send: saved NewTask[title=Milk, assignee=me, days=null, due=2026-12-25, remind=true]", "delete 500");
+        assertThat(tapAnswers()).containsExactly("This question is for another member", null);
+    }
+
+    @Test
+    void aFormsTapNobodyOwnsInAGroupIsExpired() {
+        assertThat(run(wrap(groupTapUpdate(1, 500, alice(), "dad#at:1&form")))).containsExactly("keyboard 500");
+        assertThat(tapAnswers()).containsExactly("This form has expired, start again");
+    }
+
+    @Test
+    void aSecondSaveInAGroupIsExpired() {
+        assertThat(run(wrap(groupMessageUpdate(1, 100, alice(), "/add?Milk")),
+            wrap(groupTapUpdate(2, 500, alice(), "#form:save")),
+            wrap(groupTapUpdate(3, 500, alice(), "#form:save"))))
+            .containsExactly(CARD.replace("Title: —", "Title: Milk"),
+                "send: saved NewTask[title=Milk, assignee=me, days=null, due=2026-12-25, remind=true]", "delete 500",
+                "keyboard 500");
+        assertThat(tapAnswers()).containsExactly(null, "This form has expired, start again");
+    }
+
+    /** The texts the taps were answered with, {@code null} for an answer without one. */
+    private List<String> tapAnswers() {
+        synchronized (calls) {
+            return calls.stream()
+                .filter(AnswerCallbackQuery.class::isInstance)
+                .map(call -> ((AnswerCallbackQuery) call).getText())
+                .toList();
+        }
     }
 
     /**
@@ -162,6 +201,7 @@ class CardFormsGroupTest {
             };
             case EditMessageText edit -> "edit " + edit.getMessageId() + ": " + edit.getText().replace("\n", " / ");
             case DeleteMessage delete -> "delete " + delete.getMessageId();
+            case EditMessageReplyMarkup edit -> "keyboard " + edit.getMessageId();
             case AnswerCallbackQuery ignored -> null;
             case SendChatAction ignored -> null;
             default -> call.getClass().getSimpleName();
