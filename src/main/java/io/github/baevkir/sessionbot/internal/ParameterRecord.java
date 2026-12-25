@@ -88,8 +88,16 @@ record ParameterRecord(Class<?> type, List<ParameterDescriptor> components, Cons
 
     /** Builds the record, a card with every member shown; an exception of its constructor is rethrown as it is. */
     Object construct(List<Object> values) {
+        return construct(values, Set.of());
+    }
+
+    /**
+     * Builds the record, a card without the members at {@code hiddenPaths}; an exception of its constructor is rethrown
+     * as it is.
+     */
+    Object construct(List<Object> values, Set<String> hiddenPaths) {
         if (cardForm != null) {
-            return cardForm.construct(values, Set.of());
+            return cardForm.construct(values, hiddenPaths);
         }
         return instantiate(constructor, values);
     }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.form.FormContext;
 
+import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -12,16 +13,15 @@ final class CardContext implements FormContext {
 
     private final ConversationState conversation;
     private final MethodDescriptor method;
-    private final Set<String> hiddenPaths;
     private final ObjectMapper mapper;
     /** The {@code @OnCallback} method's action type; {@code null} for a command. */
     private final ActionType action;
+    /** The members the latest evaluation of the conditions hid, growing while one runs. */
+    private final Set<String> hiddenPaths = new LinkedHashSet<>();
 
-    CardContext(ConversationState conversation, MethodDescriptor method, Set<String> hiddenPaths, ObjectMapper mapper,
-                ActionType action) {
+    CardContext(ConversationState conversation, MethodDescriptor method, ObjectMapper mapper, ActionType action) {
         this.conversation = conversation;
         this.method = method;
-        this.hiddenPaths = hiddenPaths;
         this.mapper = mapper;
         this.action = action;
     }
@@ -42,7 +42,7 @@ final class CardContext implements FormContext {
     @Override
     public Optional<String> answer(String path) {
         var position = method.getPlaceholderIndexes().get(path);
-        if (position == null || hidden(path)) {
+        if (position == null || isHidden(path)) {
             return Optional.empty();
         }
         var answers = conversation.getCommittedAnswers();
@@ -56,9 +56,25 @@ final class CardContext implements FormContext {
             .map(answer -> mapper.convertValue(answer, type));
     }
 
+    MethodDescriptor method() {
+        return method;
+    }
+
     /** Whether the member at {@code path}, or a group it is in, is hidden. */
-    private boolean hidden(String path) {
-        return hiddenPaths.stream()
-            .anyMatch(hiddenPath -> path.equals(hiddenPath) || path.startsWith(hiddenPath + "."));
+    boolean isHidden(String path) {
+        return CardForm.isHidden(path, hiddenPaths);
+    }
+
+    Set<String> hiddenPaths() {
+        return Set.copyOf(hiddenPaths);
+    }
+
+    /** Starts an evaluation: every member reads its answer until a condition hides it. */
+    void showAll() {
+        hiddenPaths.clear();
+    }
+
+    void hide(String path) {
+        hiddenPaths.add(path);
     }
 }

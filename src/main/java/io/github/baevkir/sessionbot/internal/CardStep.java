@@ -7,6 +7,7 @@ import io.github.baevkir.sessionbot.TelegramHtml;
 import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.error.BotCommandException;
 import io.github.baevkir.sessionbot.form.FormContext;
+import io.github.baevkir.sessionbot.form.FormSummary;
 import io.github.baevkir.sessionbot.form.FormValue;
 import io.github.baevkir.sessionbot.form.FormValues;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
@@ -81,11 +82,27 @@ final class CardStep {
             .onErrorMap(error -> commandError(conversation, error));
     }
 
-    /** The names of the required fields without a value, which Save refuses. */
+    /** Evaluates the card's conditions, as before each drawing; Save reads what they hide. */
+    Mono<Void> evaluate(ConversationState conversation, MethodDescriptor method, ParameterRecord card) {
+        return Mono.defer(() -> conditions(contextOf(conversation, method), card.card().orElseThrow()))
+            .onErrorMap(error -> commandError(conversation, error));
+    }
+
+    /** The members the latest evaluation hid on the card of {@code method}. */
+    Set<String> hiddenPaths(ConversationState conversation, MethodDescriptor method) {
+        return conversation.getCardContext()
+            .filter(context -> context.method() == method)
+            .map(CardContext::hiddenPaths)
+            .orElse(Set.of());
+    }
+
+    /** The names of the visible required fields without a value, which Save refuses. */
     List<String> missing(ConversationState conversation, MethodDescriptor method, ParameterRecord card) {
         var fieldLabels = labels.get();
+        var hidden = hiddenPaths(conversation, method);
         return card.card().orElseThrow().fields().stream()
             .filter(ParameterDescriptor::isRequired)
+            .filter(field -> !CardForm.isHidden(field.getName(), hidden))
             .filter(field -> isNone(answerAt(conversation, method.getPlaceholderIndexes().get(field.getName()))))
             .map(field -> fieldLabels.resolve(field.getDisplayName(), conversation))
             .toList();
@@ -112,7 +129,7 @@ final class CardStep {
      * covers its fields whole, else the field's {@code @Default}.
      */
     private Mono<Void> open(ConversationState conversation, MethodDescriptor method, CardForm card) {
-        var context = new CardContext(conversation, method, Set.of(), mapper, action);
+        var context = contextOf(conversation, method);
         return recordOf(card.type().getAnnotation(Form.class).values(), context)
             .defaultIfEmpty(Source.NONE)
             .flatMap(source -> fill(conversation, method, card.members(), source, context))
@@ -164,14 +181,59 @@ final class CardStep {
         return Mono.<Object>from(values.values(context)).map(Source::covering);
     }
 
-    /** The card: its title, a line per field and the refusal if any, each field's rows, then Save and Cancel. */
+    /** The card's context, made when its card first shows. */
+    private CardContext contextOf(ConversationState conversation, MethodDescriptor method) {
+        return conversation.getCardContext()
+            .filter(context -> context.method() == method)
+            .orElseGet(() -> {
+                var context = new CardContext(conversation, method, mapper, action);
+                conversation.cardContext(context);
+                return context;
+            });
+    }
+
+    /** Each member's condition in declaration order, with what the conditions before it hid; Save reads the result. */
+    private Mono<Void> conditions(CardContext context, CardForm card) {
+        return Mono.fromRunnable(context::showAll).then(conditions(context, card.members()));
+    }
+
+    private Mono<Void> conditions(CardContext context, List<CardForm.Member> members) {
+        return Flux.fromIterable(members)
+            .concatMap(member -> shows(member, context).flatMap(shown -> {
+                if (!shown) {
+                    context.hide(member.path());
+                    return Mono.<Void>empty();
+                }
+                return member instanceof CardForm.Section section
+                    ? conditions(context, section.members())
+                    : Mono.<Void>empty();
+            }))
+            .then();
+    }
+
+    /** Whether the member shows: always without {@code @ShowWhen}, and hidden when its condition gives nothing. */
+    private Mono<Boolean> shows(CardForm.Member member, CardContext context) {
+        return member.showWhen()
+            .map(type -> Mono.from(applicationContext.getBean(type).test(context)).defaultIfEmpty(false))
+            .orElseGet(() -> Mono.just(true));
+    }
+
+    /**
+     * The card: its title, a line per visible field or the summary, the refusal if any, each visible field's rows,
+     * then Save and Cancel.
+     */
     private Flux<PartialBotApiMethod<?>> draw(ConversationState conversation, MethodDescriptor method, CardForm card,
                                               Optional<String> refusal) {
-        return Flux.fromIterable(card.fields())
-            .concatMap(field -> drawField(conversation, method, field))
-            .collectList()
-            .flatMapMany(drawn -> {
-                var text = text(conversation, card, drawn, refusal);
+        var context = contextOf(conversation, method);
+        return conditions(context, card)
+            .then(Flux.fromIterable(card.fields())
+                .filter(field -> !context.isHidden(field.getName()))
+                .concatMap(field -> drawField(conversation, method, field))
+                .collectList())
+            .zipWhen(drawn -> summary(conversation, card, context))
+            .flatMapMany(drawing -> {
+                var drawn = drawing.getT1();
+                var text = text(conversation, card, drawn, drawing.getT2(), refusal);
                 var keyboard = keyboard(conversation, drawn);
                 var openPrompt = conversation.getCardAsks().flatMap(asked -> promptOf(conversation, asked.name()));
                 conversation.cardAsks(null)
@@ -214,14 +276,30 @@ final class CardStep {
         });
     }
 
+    /** The summary bean's HTML, empty when it gives none; no summary when the form names no bean. */
+    private Mono<Optional<String>> summary(ConversationState conversation, CardForm card, CardContext context) {
+        var type = card.type().getAnnotation(Form.class).summary();
+        if (type == FormSummary.class) {
+            return Mono.just(Optional.empty());
+        }
+        return Mono.from(applicationContext.getBean(type).summary(context))
+            .map(summary -> labels.get().html(summary, conversation.getUser()))
+            .defaultIfEmpty("")
+            .map(Optional::of);
+    }
+
     private String text(ConversationState conversation, CardForm card, List<DrawnField> drawn,
-                        Optional<String> refusal) {
+                        Optional<String> summary, Optional<String> refusal) {
         var lines = new ArrayList<String>();
         var title = card.type().getAnnotation(Form.class).title();
         if (!title.isEmpty()) {
             lines.add(TelegramHtml.escape(labels.get().resolve(title, conversation)));
         }
-        drawn.forEach(field -> lines.add(field.line()));
+        summary.ifPresentOrElse(text -> {
+            if (!text.isEmpty()) {
+                lines.add(text);
+            }
+        }, () -> drawn.forEach(field -> lines.add(field.line())));
         refusal.ifPresent(lines::add);
         return String.join("\n", lines);
     }

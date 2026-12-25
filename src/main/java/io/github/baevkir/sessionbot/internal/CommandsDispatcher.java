@@ -129,6 +129,18 @@ public class CommandsDispatcher {
         return invoke(context, OptionalInt.empty());
     }
 
+    /** Before a card's Save, evaluates the card's conditions, so the step sees which members they hide. */
+    public Mono<Void> cardConditions(ConversationState context) {
+        return Mono.defer(() -> {
+            var cardContext = context.getCardContext();
+            if (cardContext.isEmpty() || cardEvent(context).filter(CommandConstants.FORM_SAVE::equals).isEmpty()) {
+                return Mono.empty();
+            }
+            var method = cardContext.get().method();
+            return method.getCard().map(card -> cardStep.evaluate(context, method, card)).orElseGet(Mono::empty);
+        });
+    }
+
     /** Invokes the matched method, or asks the parameter at {@code requestedPosition}, else the first one missing. */
     public InvocationResult invoke(ConversationState context, OptionalInt requestedPosition) {
         var invocationResult = new InvocationResult();
@@ -272,7 +284,10 @@ public class CommandsDispatcher {
                     continue;
                 }
                 try {
-                    args.set(i, build(parameterRecord, answers, methodDescriptor));
+                    var hidden = invocationResult.isCardSave()
+                        ? cardStep.hiddenPaths(context, methodDescriptor)
+                        : Set.<String>of();
+                    args.set(i, build(parameterRecord, answers, methodDescriptor, hidden));
                 } catch (RuntimeException ex) {
                     var refusal = Refusals.in(ex);
                     if (!invocationResult.isCardSave() || refusal.isEmpty()) {
@@ -802,11 +817,12 @@ public class CommandsDispatcher {
     }
 
     /** The record of its components' answers, a skipped one null; its constructor's exception is the command's. */
-    private Object build(ParameterRecord parameterRecord, List<String> answers, MethodDescriptor methodDescriptor) {
+    private Object build(ParameterRecord parameterRecord, List<String> answers, MethodDescriptor methodDescriptor,
+                         Set<String> hiddenPaths) {
         var values = parameterRecord.components().stream()
             .<Object>map(component -> getArgument(answers, methodDescriptor, component).orElse(null))
             .toList();
-        return parameterRecord.construct(values);
+        return parameterRecord.construct(values, hiddenPaths);
     }
 
     private Optional<?> getArgument(List<String> answers, MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {

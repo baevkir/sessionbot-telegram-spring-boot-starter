@@ -1,6 +1,7 @@
 package io.github.baevkir.sessionbot.form;
 
 import io.github.baevkir.sessionbot.CommandContext;
+import io.github.baevkir.sessionbot.internal.ConversationState;
 
 import java.util.Optional;
 
@@ -23,6 +24,6 @@ public interface FormContext {
 
     /** The card open in {@code context}; empty outside one. */
     static Optional<FormContext> of(CommandContext context) {
-        return Optional.empty();
+        return context instanceof ConversationState conversation ? conversation.formContext() : Optional.empty();
     }
 }

@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.UpdateWrapper;
 import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.Default;
@@ -10,17 +11,22 @@ import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Rendering;
 import io.github.baevkir.sessionbot.annotation.RenderingOption;
+import io.github.baevkir.sessionbot.annotation.ShowWhen;
 import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
 import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
+import io.github.baevkir.sessionbot.form.FormCondition;
 import io.github.baevkir.sessionbot.form.FormContext;
+import io.github.baevkir.sessionbot.form.FormSummary;
 import io.github.baevkir.sessionbot.form.FormValue;
 import io.github.baevkir.sessionbot.form.FormValues;
 import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.render.OptionsProvider;
+import io.github.baevkir.sessionbot.render.ParameterOption;
 import io.github.baevkir.sessionbot.screen.Response;
 import io.github.baevkir.sessionbot.screen.Screen;
 import io.github.baevkir.sessionbot.text.Text;
@@ -388,6 +394,91 @@ class CardFormsTest {
         assertThat(described.get(2)).isEqualTo("delete 1001");
     }
 
+    @Test
+    void aHiddenFieldIsNotOnTheCard() {
+        var described = run(Fixtures.commandWrapper("/plan?Milk"));
+
+        assertThat(described).hasSize(1);
+        assertThat(described.getFirst()).startsWith("send: Plan / Title: Milk / Who: Me / Every: Once |")
+            .doesNotContain("Anchor").doesNotContain("Amount");
+    }
+
+    @Test
+    void aTapThatMeetsAConditionShowsTheField() {
+        var described = run(Fixtures.commandWrapper("/plan?Milk"), tap(2, 1001, "7#at:2&form"));
+
+        assertThat(described).hasSize(2);
+        assertThat(described.get(1))
+            .startsWith("edit 1001: Plan / Title: Milk / Who: Me / Every: Weekly / Anchor: completion |")
+            .contains("Anchor=#at:3&form");
+    }
+
+    @Test
+    void aHiddenFieldIsNullAndKeepsItsAnswer() {
+        var described = run(Fixtures.commandWrapper("/plan?Milk"), tap(2, 1001, "7#at:2&form"),
+            tap(3, 1001, "0#at:2&form"), tap(4, 1001, "7#at:2&form"), tap(5, 1001, "0#at:2&form"),
+            tap(6, 1001, "#form:save"));
+
+        assertThat(described).hasSize(7);
+        assertThat(described.get(2)).doesNotContain("Anchor");
+        assertThat(described.get(3)).contains("Anchor: completion");
+        assertThat(described.subList(5, 7)).containsExactly(
+            "send: saved Planned[title=Milk, assignee=me, days=0, anchor=null, reward=null]", "delete 1001");
+    }
+
+    @Test
+    void aHiddenRequiredFieldDoesNotBlockSave() {
+        assertThat(run(Fixtures.commandWrapper("/plan?Milk"), tap(2, 1001, "#form:save")).subList(1, 3))
+            .containsExactly("send: saved Planned[title=Milk, assignee=me, days=0, anchor=null, reward=null]",
+                "delete 1001");
+    }
+
+    @Test
+    void aGroupIsASectionOfTheCard() {
+        var described = run(Fixtures.commandWrapper("/plan?Milk"), tap(2, 1001, "dad#at:1&form"));
+
+        assertThat(described).hasSize(2);
+        var card = described.get(1);
+        assertThat(card).startsWith("edit 1001: Plan / Title: Milk / Who: Dad / Every: Once / Amount: — |");
+        assertThat(card.indexOf("Weekly=7#at:2&form")).isLessThan(card.indexOf("Amount=#at:4&form"));
+        assertThat(card.indexOf("Amount=#at:4&form")).isLessThan(card.indexOf("💾 Save"));
+    }
+
+    @Test
+    void aHiddenGroupIsNull() {
+        assertThat(run(Fixtures.commandWrapper("/plan?Milk&me&0&completion&5"), tap(2, 1001, "#form:save")))
+            .contains("send: saved Planned[title=Milk, assignee=me, days=0, anchor=null, reward=null]");
+    }
+
+    @Test
+    void aShownGroupIsBuilt() {
+        assertThat(run(Fixtures.commandWrapper("/plan?Milk&dad&7&completion&5"), tap(2, 1001, "#form:save"))).contains(
+            "send: saved Planned[title=Milk, assignee=dad, days=7, anchor=completion, reward=Reward[amount=5]]");
+    }
+
+    @Test
+    void optionsMayDependOnAnotherField() {
+        var described = run(Fixtures.commandWrapper("/dated"), tap(2, 1001, "7#at:0&form"));
+
+        assertThat(described).hasSize(2);
+        assertThat(described.getFirst()).contains("Today=today#at:1&form, No date=none#at:1&form");
+        assertThat(described.get(1)).contains("Today=today#at:1&form").doesNotContain("No date");
+    }
+
+    @Test
+    void aConditionsErrorIsTheCommandsError() {
+        assertThat(run(Fixtures.commandWrapper("/faulty?Milk")))
+            .containsExactly("send: Something went wrong. Please try again later.");
+    }
+
+    @Test
+    void aSummaryReplacesTheLines() {
+        var described = run(Fixtures.commandWrapper("/summed?Milk"));
+
+        assertThat(described).hasSize(1);
+        assertThat(described.getFirst()).startsWith("send: Sum / Milk for me |").doesNotContain("Title:");
+    }
+
     private void start(Locale locale) {
         springContext = new AnnotationConfigApplicationContext();
         if (locale != null) {
@@ -402,6 +493,11 @@ class CardFormsTest {
         springContext.registerBean(WhenValues.class, WhenValues::new);
         springContext.registerBean(Broken.class, Broken::new);
         springContext.registerBean(FromAction.class, FromAction::new);
+        springContext.registerBean(Recurring.class, Recurring::new);
+        springContext.registerBean(ForDad.class, ForDad::new);
+        springContext.registerBean(Failing.class, Failing::new);
+        springContext.registerBean(StartOptions.class, StartOptions::new);
+        springContext.registerBean(Line.class, Line::new);
         telegramClient = mock(TelegramClient.class);
         try {
             when(telegramClient.execute(any(BotApiMethod.class)))
@@ -454,7 +550,9 @@ class CardFormsTest {
             command(new EditCommands(), "nextyear"), command(new OtherCommands(), "grouped"),
             command(new OtherCommands(), "uktask"), command(new OtherCommands(), "broken"),
             command(new OtherCommands(), "ask"), command(new OtherCommands(), "size"),
-            command(new OtherCommands(), "repeat")));
+            command(new OtherCommands(), "repeat"), command(new PlanCommands(), "plan"),
+            command(new PlanCommands(), "dated"), command(new PlanCommands(), "faulty"),
+            command(new PlanCommands(), "summed")));
         var commandsFactory = new CommandsFactory(new HelpCommand(commands, labels), commands);
         commandsFactory.start();
         try {
@@ -625,6 +723,44 @@ class CardFormsTest {
     public record TaskAction(int id) {
     }
 
+    @Form(layout = Form.Layout.CARD, title = "Plan")
+    public record Planned(
+        @Parameter(displayName = "Title") String title,
+        @Parameter(displayName = "Who", rendering = @Rendering(options = {
+            @RenderingOption(value = "me", displayValue = "Me"), @RenderingOption(value = "dad", displayValue = "Dad")}))
+        @Default("me") String assignee,
+        @Parameter(displayName = "Every", rendering = @Rendering(options = {
+            @RenderingOption(value = "0", displayValue = "Once"), @RenderingOption(value = "7", displayValue = "Weekly")}))
+        @Default("0") Integer days,
+        @Parameter(displayName = "Anchor") @Default("completion") @ShowWhen(Recurring.class) String anchor,
+        @ShowWhen(ForDad.class) Reward reward) {
+    }
+
+    public record Reward(@Parameter(displayName = "Amount") Integer amount) {
+    }
+
+    @Form(layout = Form.Layout.CARD, title = "Start")
+    public record Dated(
+        @Parameter(displayName = "Every", rendering = @Rendering(options = {
+            @RenderingOption(value = "0", displayValue = "Once"), @RenderingOption(value = "7", displayValue = "Weekly")}))
+        @Default("0") Integer days,
+        @Parameter(displayName = "Start", required = false,
+            rendering = @Rendering(optionsProvider = StartOptions.class)) String start) {
+    }
+
+    @Form(layout = Form.Layout.CARD, title = "Faulty")
+    public record Faulty(@Parameter(displayName = "Title") String title,
+                         @Parameter(displayName = "Note", required = false) @ShowWhen(Failing.class) String note) {
+    }
+
+    @Form(layout = Form.Layout.CARD, title = "Sum", summary = Line.class)
+    public record Summed(
+        @Parameter(displayName = "Title") String title,
+        @Parameter(displayName = "Who", rendering = @Rendering(options = {
+            @RenderingOption(value = "me", displayValue = "Me"), @RenderingOption(value = "dad", displayValue = "Dad")}))
+        @Default("me") String assignee) {
+    }
+
     @Form(layout = Form.Layout.CARD, title = "Task", values = FromAction.class)
     public record ActionTask(@Parameter(displayName = "Title") String title) {
     }
@@ -654,6 +790,51 @@ class CardFormsTest {
                 case "nextyear" -> Mono.just(new EditTask("Milk", "me", null, LocalDate.of(2027, 1, 3), true));
                 default -> Mono.empty();
             };
+        }
+    }
+
+    /** A task that repeats. */
+    public static class Recurring implements FormCondition {
+
+        @Override
+        public Mono<Boolean> test(FormContext form) {
+            return Mono.just(form.value("days", Integer.class).filter(days -> days != 0).isPresent());
+        }
+    }
+
+    public static class ForDad implements FormCondition {
+
+        @Override
+        public Mono<Boolean> test(FormContext form) {
+            return Mono.just(form.answer("assignee").filter("dad"::equals).isPresent());
+        }
+    }
+
+    public static class Failing implements FormCondition {
+
+        @Override
+        public Mono<Boolean> test(FormContext form) {
+            return Mono.error(new IllegalStateException("The store is down"));
+        }
+    }
+
+    /** "No date" only for a task done once. */
+    public static class StartOptions implements OptionsProvider {
+
+        @Override
+        public Flux<ParameterOption> options(CommandContext context) {
+            var once = FormContext.of(context).flatMap(form -> form.answer("days")).filter("0"::equals).isPresent();
+            var today = new ParameterOption("today", "Today");
+            return once ? Flux.just(today, new ParameterOption("none", "No date")) : Flux.just(today);
+        }
+    }
+
+    public static class Line implements FormSummary {
+
+        @Override
+        public Mono<Text> summary(FormContext form) {
+            var title = form.answer("title").orElse("—");
+            return Mono.just(Text.of(title + " for " + form.answer("assignee").orElse("—")));
         }
     }
 
@@ -767,6 +948,29 @@ class CardFormsTest {
         @OnCommand(value = "repeat", description = "Repeat a task")
         public SendMessage repeat(Repeat repeat, String chatId) {
             return sent(chatId, "saved " + repeat);
+        }
+    }
+
+    public static class PlanCommands {
+
+        @OnCommand(value = "plan", description = "Plan a task")
+        public SendMessage plan(Planned planned, String chatId) {
+            return sent(chatId, "saved " + planned);
+        }
+
+        @OnCommand(value = "dated", description = "Start a task")
+        public SendMessage dated(Dated dated, String chatId) {
+            return sent(chatId, "saved " + dated);
+        }
+
+        @OnCommand(value = "faulty", description = "A faulty task")
+        public SendMessage faulty(Faulty faulty, String chatId) {
+            return sent(chatId, "saved " + faulty);
+        }
+
+        @OnCommand(value = "summed", description = "A summed-up task")
+        public SendMessage summed(Summed summed, String chatId) {
+            return sent(chatId, "saved " + summed);
         }
     }
 

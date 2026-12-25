@@ -60,7 +60,8 @@ public class DispatcherBotCommand implements RegisteredCommand {
         // check may call a provider
         return commandsDispatcher.rejectedAnswer(commandContext)
             .<Publisher<? extends PartialBotApiMethod<?>>>map(rejected -> reask(commandContext, rejected))
-            .switchIfEmpty(Mono.fromSupplier(() -> dispatch(commandContext)))
+            .switchIfEmpty(commandsDispatcher.cardConditions(commandContext)
+                .then(Mono.fromSupplier(() -> dispatch(commandContext))))
             .flatMapMany(Flux::from);
     }
 

@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.DynamicParameters;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.form.FormContext;
 import org.springframework.util.Assert;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
@@ -58,6 +59,8 @@ public final class ConversationState implements CommandContext {
     private AskedParameter cardAsks;
     /** The card's visible required text fields, in member order, which a typed message may fill. */
     private List<AskedParameter> cardTextFields = List.of();
+    /** The card's context, which its beans read; {@code null} before a card shows. */
+    private CardContext cardContext;
     private ContextState state = ContextState.open;
     private boolean pendingAnswersCommitted;
     /** The parameter the current step asks, recorded on each prompt it sends; {@code null} for none. */
@@ -379,6 +382,20 @@ public final class ConversationState implements CommandContext {
 
     public ConversationState openCard() {
         cardOpened = true;
+        return this;
+    }
+
+    /** The open card's context, as {@link FormContext#of} gives it; empty outside a card. */
+    public Optional<FormContext> formContext() {
+        return Optional.ofNullable(cardContext);
+    }
+
+    Optional<CardContext> getCardContext() {
+        return Optional.ofNullable(cardContext);
+    }
+
+    ConversationState cardContext(CardContext context) {
+        cardContext = context;
         return this;
     }
 

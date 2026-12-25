@@ -48,6 +48,12 @@ final class CardForm {
         return component.getType().isRecord() && !component.isAnnotationPresent(Parameter.class);
     }
 
+    /** Whether the member at {@code path}, or a group it is in, is among {@code hiddenPaths}. */
+    static boolean isHidden(String path, Set<String> hiddenPaths) {
+        return hiddenPaths.stream()
+            .anyMatch(hiddenPath -> path.equals(hiddenPath) || path.startsWith(hiddenPath + "."));
+    }
+
     Class<?> type() {
         return type;
     }
