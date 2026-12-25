@@ -14,12 +14,16 @@ final class CardContext implements FormContext {
     private final MethodDescriptor method;
     private final Set<String> hiddenPaths;
     private final ObjectMapper mapper;
+    /** The {@code @OnCallback} method's action type; {@code null} for a command. */
+    private final ActionType action;
 
-    CardContext(ConversationState conversation, MethodDescriptor method, Set<String> hiddenPaths, ObjectMapper mapper) {
+    CardContext(ConversationState conversation, MethodDescriptor method, Set<String> hiddenPaths, ObjectMapper mapper,
+                ActionType action) {
         this.conversation = conversation;
         this.method = method;
         this.hiddenPaths = hiddenPaths;
         this.mapper = mapper;
+        this.action = action;
     }
 
     @Override
@@ -29,7 +33,10 @@ final class CardContext implements FormContext {
 
     @Override
     public <A> Optional<A> action(Class<A> type) {
-        return Optional.empty();
+        if (action == null) {
+            return Optional.empty();
+        }
+        return action.decode(conversation.getCommittedAnswers()).filter(type::isInstance).map(type::cast);
     }
 
     @Override

@@ -11,6 +11,7 @@ import io.github.baevkir.sessionbot.render.ParameterRenderer;
 import io.github.baevkir.sessionbot.render.ParameterRequest;
 import io.github.baevkir.sessionbot.render.ScreenParameterRenderer;
 import io.github.baevkir.sessionbot.error.BotCommandException;
+import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -23,6 +24,7 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
@@ -31,6 +33,7 @@ import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 
@@ -88,7 +91,8 @@ public class CommandsDispatcher {
         this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper,
             resolveBeans);
         this.formStep = new FormStep(parameterOptions, mapper, this::labels, this::fieldPrompt);
-        this.cardStep = new CardStep(parameterOptions, mapper, this::labels, applicationContext, this::cardFieldPrompt);
+        this.cardStep = new CardStep(parameterOptions, mapper, this::labels, applicationContext, this::cardFieldPrompt,
+            action);
         this.applicationContext = applicationContext;
         if (resolveBeans && applicationContext.containsBean(DEFAULT_RENDERER)) {
             // the options prompt and the built-in renderers take it as one, so a bean of another type fails startup
@@ -240,15 +244,43 @@ public class CommandsDispatcher {
                 return invocationResult;
             }
             if (card.isPresent()) {
-                log.debug("Showing the card of command '{}'", commandId);
-                invocationResult.invocationArgument = cardStep.show(context, methodDescriptor, card.get());
-                return invocationResult;
+                var event = context.getFormCard().isPresent() ? cardEvent(context) : Optional.<String>empty();
+                if (event.filter(CommandConstants.FORM_CANCEL::equals).isPresent()) {
+                    log.debug("Cancelling the card of command '{}'", commandId);
+                    // the close deletes the card and its prompts
+                    invocationResult.invocation = Flux.empty();
+                    return invocationResult;
+                }
+                if (event.filter(CommandConstants.FORM_SAVE::equals).isEmpty()) {
+                    log.debug("Showing the card of command '{}'", commandId);
+                    invocationResult.invocationArgument = cardStep.show(context, methodDescriptor, card.get());
+                    return invocationResult;
+                }
+                var missing = cardStep.missing(context, methodDescriptor, card.get());
+                if (!missing.isEmpty()) {
+                    log.debug("Command '{}' cannot save its card without {}", commandId, missing);
+                    invocationResult.invocationArgument = toast(context,
+                        labels().formMissing(context, String.join(", ", missing)));
+                    return invocationResult;
+                }
+                invocationResult.cardRefusal = refusal -> refusedOnCard(context, methodDescriptor, card.get(), refusal);
             }
             var parameters = methodDescriptor.getParameters();
             for (int i = 0; i < parameters.size(); i++) {
                 var parameterRecord = parameters.get(i).getParameterRecord();
-                if (parameterRecord != null) {
+                if (parameterRecord == null) {
+                    continue;
+                }
+                try {
                     args.set(i, build(parameterRecord, answers, methodDescriptor));
+                } catch (RuntimeException ex) {
+                    var refusal = Refusals.in(ex);
+                    if (!invocationResult.isCardSave() || refusal.isEmpty()) {
+                        throw ex;
+                    }
+                    // the record's constructor refuses: the card stays open with its text
+                    invocationResult.invocationArgument = invocationResult.cardRefusal.apply(refusal.get());
+                    return invocationResult;
                 }
             }
 
@@ -692,6 +724,29 @@ public class CommandsDispatcher {
                 .thenComparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
     }
 
+    /** The card event the update carries: Save, Cancel or Back; empty for any other update. */
+    private static Optional<String> cardEvent(ConversationState context) {
+        return context.getCurrentUpdate()
+            .map(update -> update.getDynamicParams().getParam(CommandConstants.FORM_DYNAMIC_PARAM))
+            .filter(event -> !event.isEmpty());
+    }
+
+    /** The card drawn again with the refusal's text under its fields; the conversation stays open. */
+    private Flux<PartialBotApiMethod<?>> refusedOnCard(ConversationState context, MethodDescriptor method,
+                                                       ParameterRecord card, Refusal refusal) {
+        var text = Refusals.text(refusal, context, labels());
+        log.info("Command '{}' refused in chat {}: {}", commandId, context.getChatId(), text.plain());
+        return cardStep.refused(context, method, card, text.html());
+    }
+
+    /** The command's own answer to the tap, a toast; none without a tap. */
+    private static Flux<PartialBotApiMethod<?>> toast(ConversationState context, String text) {
+        return Flux.fromStream(context.getCurrentUpdate()
+            .map(update -> update.getUpdate().getCallbackQuery())
+            .map(query -> AnswerCallbackQuery.builder().callbackQueryId(query.getId()).text(text).build())
+            .stream());
+    }
+
     /** Whether the update is a card's Save, Cancel or Back, which asks nothing again. */
     private static boolean isCardEvent(DynamicParameters params) {
         var event = params.getParam(CommandConstants.FORM_DYNAMIC_PARAM);
@@ -903,9 +958,16 @@ public class CommandsDispatcher {
         private Throwable invocationError;
         /** The parameter a prompting step asks; {@code null} for the prompt when no method matches. */
         private AskedParameter askedParameter;
+        /** On a card's Save, the card drawn again with a refusal; {@code null} on any other step. */
+        private Function<Refusal, Flux<PartialBotApiMethod<?>>> cardRefusal;
 
         public boolean hasErrors() {
             return invocationError != null;
+        }
+
+        /** Whether the step saves a card, which a refusal leaves open. */
+        public boolean isCardSave() {
+            return cardRefusal != null;
         }
 
         private void addArgument(Object argument) {

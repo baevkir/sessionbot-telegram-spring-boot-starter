@@ -53,24 +53,42 @@ final class CardStep {
     private final Supplier<BotLabels> labels;
     private final ApplicationContext applicationContext;
     private final FormStep.Prompter prompter;
+    /** The {@code @OnCallback} method's action type; {@code null} for a command. */
+    private final ActionType action;
 
     CardStep(ParameterOptions parameterOptions, ObjectMapper mapper, Supplier<BotLabels> labels,
-             ApplicationContext applicationContext, FormStep.Prompter prompter) {
+             ApplicationContext applicationContext, FormStep.Prompter prompter, ActionType action) {
         this.parameterOptions = parameterOptions;
         this.mapper = mapper;
         this.labels = labels;
         this.applicationContext = applicationContext;
         this.prompter = prompter;
+        this.action = action;
     }
 
     /** Opens the card on its first call, writing its starting values, and sends it; a later call edits it. */
     Flux<PartialBotApiMethod<?>> show(ConversationState conversation, MethodDescriptor method, ParameterRecord card) {
         var form = card.card().orElseThrow();
         return Mono.defer(() -> conversation.cardOpened() ? Mono.<Void>empty() : open(conversation, method, form))
-            .thenMany(Flux.defer(() -> draw(conversation, method, form)))
-            .onErrorMap(error -> error instanceof BotCommandException
-                ? error
-                : new BotCommandException(conversation, error));
+            .thenMany(Flux.defer(() -> draw(conversation, method, form, Optional.empty())))
+            .onErrorMap(error -> commandError(conversation, error));
+    }
+
+    /** The card drawn with {@code refusal}, a refusal's HTML, as its last line; the next drawing leaves it out. */
+    Flux<PartialBotApiMethod<?>> refused(ConversationState conversation, MethodDescriptor method, ParameterRecord card,
+                                         String refusal) {
+        return Flux.defer(() -> draw(conversation, method, card.card().orElseThrow(), Optional.of(refusal)))
+            .onErrorMap(error -> commandError(conversation, error));
+    }
+
+    /** The names of the required fields without a value, which Save refuses. */
+    List<String> missing(ConversationState conversation, MethodDescriptor method, ParameterRecord card) {
+        var fieldLabels = labels.get();
+        return card.card().orElseThrow().fields().stream()
+            .filter(ParameterDescriptor::isRequired)
+            .filter(field -> isNone(answerAt(conversation, method.getPlaceholderIndexes().get(field.getName()))))
+            .map(field -> fieldLabels.resolve(field.getDisplayName(), conversation))
+            .toList();
     }
 
     /**
@@ -94,7 +112,7 @@ final class CardStep {
      * covers its fields whole, else the field's {@code @Default}.
      */
     private Mono<Void> open(ConversationState conversation, MethodDescriptor method, CardForm card) {
-        var context = new CardContext(conversation, method, Set.of(), mapper);
+        var context = new CardContext(conversation, method, Set.of(), mapper, action);
         return recordOf(card.type().getAnnotation(Form.class).values(), context)
             .defaultIfEmpty(Source.NONE)
             .flatMap(source -> fill(conversation, method, card.members(), source, context))
@@ -146,13 +164,14 @@ final class CardStep {
         return Mono.<Object>from(values.values(context)).map(Source::covering);
     }
 
-    /** The card: its title and a line per field, each field's rows, then Save and Cancel. */
-    private Flux<PartialBotApiMethod<?>> draw(ConversationState conversation, MethodDescriptor method, CardForm card) {
+    /** The card: its title, a line per field and the refusal if any, each field's rows, then Save and Cancel. */
+    private Flux<PartialBotApiMethod<?>> draw(ConversationState conversation, MethodDescriptor method, CardForm card,
+                                              Optional<String> refusal) {
         return Flux.fromIterable(card.fields())
             .concatMap(field -> drawField(conversation, method, field))
             .collectList()
             .flatMapMany(drawn -> {
-                var text = text(conversation, card, drawn);
+                var text = text(conversation, card, drawn, refusal);
                 var keyboard = keyboard(conversation, drawn);
                 var openPrompt = conversation.getCardAsks().flatMap(asked -> promptOf(conversation, asked.name()));
                 conversation.cardAsks(null)
@@ -181,7 +200,7 @@ final class CardStep {
         var answer = answerAt(conversation, position);
         return parameterOptions.of(field, conversation).map(options -> {
             var fieldLabels = labels.get();
-            var none = answer == null || answer.isEmpty() || CommandConstants.NULL_ANSWER.equals(answer);
+            var none = isNone(answer);
             var display = none
                 ? fieldLabels.formNone(conversation)
                 : displayValue(field, answer, options, conversation);
@@ -195,13 +214,15 @@ final class CardStep {
         });
     }
 
-    private String text(ConversationState conversation, CardForm card, List<DrawnField> drawn) {
+    private String text(ConversationState conversation, CardForm card, List<DrawnField> drawn,
+                        Optional<String> refusal) {
         var lines = new ArrayList<String>();
         var title = card.type().getAnnotation(Form.class).title();
         if (!title.isEmpty()) {
             lines.add(TelegramHtml.escape(labels.get().resolve(title, conversation)));
         }
         drawn.forEach(field -> lines.add(field.line()));
+        refusal.ifPresent(lines::add);
         return String.join("\n", lines);
     }
 
@@ -369,6 +390,15 @@ final class CardStep {
         }
         conversation.markDeleted(prompt.get());
         return Flux.fromStream(prompt.get().delete().stream());
+    }
+
+    /** Whether a field's answer gives it no value: none yet, skipped, or the null marker. */
+    private static boolean isNone(String answer) {
+        return answer == null || answer.isEmpty() || CommandConstants.NULL_ANSWER.equals(answer);
+    }
+
+    private static Throwable commandError(ConversationState conversation, Throwable error) {
+        return error instanceof BotCommandException ? error : new BotCommandException(conversation, error);
     }
 
     /** Records the card's message: the question message the send added, none when Telegram refused it. */

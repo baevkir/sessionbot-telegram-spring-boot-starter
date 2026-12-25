@@ -118,10 +118,15 @@ public class DispatcherBotCommand implements RegisteredCommand {
         log.debug("Command '{}' complete, cleaning up question/answer messages", commandsDispatcher.getCommandId());
         var removeOldMessages = Flux.defer(() -> Flux.fromIterable(conversationMessages(commandContext)))
             .concatMapIterable(message -> message.delete().stream().toList());
-        return Flux.concat(
-            invocationResult.getInvocation(),
-            removeOldMessages
-        );
+        var completed = Flux.<PartialBotApiMethod<?>>concat(invocationResult.getInvocation(), removeOldMessages);
+        if (!invocationResult.isCardSave()) {
+            return completed;
+        }
+        // a refusal from the method leaves the card open with its text, and deletes nothing
+        return completed.onErrorResume(error -> Refusals.in(error).isPresent(), error -> {
+            commandContext.startProgress();
+            return invocationResult.getCardRefusal().apply(Refusals.in(error).orElseThrow());
+        });
     }
 
     /**

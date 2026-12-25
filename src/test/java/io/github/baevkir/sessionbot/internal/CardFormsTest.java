@@ -1,9 +1,11 @@
 package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.Default;
 import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.annotation.Group;
+import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
 import io.github.baevkir.sessionbot.annotation.Parameter;
 import io.github.baevkir.sessionbot.annotation.Rendering;
@@ -11,6 +13,7 @@ import io.github.baevkir.sessionbot.annotation.RenderingOption;
 import io.github.baevkir.sessionbot.error.BotAuthErrorHandler;
 import io.github.baevkir.sessionbot.error.BotCommandErrorHandler;
 import io.github.baevkir.sessionbot.error.ErrorHandler;
+import io.github.baevkir.sessionbot.error.Refusal;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.form.FormContext;
@@ -18,6 +21,9 @@ import io.github.baevkir.sessionbot.form.FormValue;
 import io.github.baevkir.sessionbot.form.FormValues;
 import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.screen.Response;
+import io.github.baevkir.sessionbot.screen.Screen;
+import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -313,6 +319,75 @@ class CardFormsTest {
                 "send: Please enter a valid value for the field 'Every'.", "delete 1002");
     }
 
+    @Test
+    void saveRunsTheMethodWithTheRecordThenDeletesTheCard() {
+        assertThat(run(Fixtures.commandWrapper("/add?Milk"), tap(2, 1001, "#form:save"))).containsExactly(
+            "send: " + CARD.replace("Title: —", "Title: Milk"),
+            "send: saved NewTask[title=Milk, assignee=me, days=null, due=2026-12-25, remind=true]",
+            "delete 1001");
+    }
+
+    @Test
+    void saveWithAnEmptyRequiredFieldIsAToast() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#form:save"))).containsExactly("send: " + CARD);
+        assertThat(tapAnswers()).containsExactly("Fill in: Title");
+    }
+
+    @Test
+    void aRefusalFromTheConstructorIsALineOnTheCard() {
+        var described = run(Fixtures.commandWrapper("/repeat"), tap(2, 1001, "7#at:0&form"),
+            tap(3, 1001, "#form&skip:1"), tap(4, 1001, "#form:save"), tap(5, 1001, "1#at:0&form"));
+
+        assertThat(described).hasSize(5);
+        assertThat(described.get(3))
+            .startsWith("edit 1001: Repeat / Every: Weekly / Due: — / A repeating task needs a due date |");
+        assertThat(described.get(4)).startsWith("edit 1001: Repeat / Every: Daily / Due: — |");
+        assertThat(tapAnswers()).hasSize(4).containsOnlyNulls();
+    }
+
+    @Test
+    void aRefusalFromTheMethodIsALineOnTheCard() {
+        var card = CARD.replace("Title: —", "Title: Taken");
+
+        assertThat(run(Fixtures.commandWrapper("/add?Taken"), tap(2, 1001, "#form:save"))).containsExactly(
+            "send: " + card, "edit 1001: " + card.replace("Notify: Yes |", "Notify: Yes / The title is taken |"));
+        assertThat(tapAnswers()).containsOnlyNulls();
+    }
+
+    @Test
+    void anyOtherFailureIsTheCommandsError() {
+        var card = CARD.replace("Title: —", "Title: Boom");
+
+        assertThat(run(Fixtures.commandWrapper("/add?Boom"), tap(2, 1001, "#form:save"), tap(3, 1001, "dad#at:1&form")))
+            .containsExactly("send: " + card, "send: Something went wrong. Please try again later.");
+    }
+
+    @Test
+    void cancelDeletesTheCardWithoutRunningTheMethod() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#form:cancel")))
+            .containsExactly("send: " + CARD, "delete 1001");
+    }
+
+    @Test
+    void aTapKeepsTheOtherStartingValues() {
+        var described = run(Fixtures.commandWrapper("/add?Milk"), tap(2, 1001, "dad#at:1&form"),
+            tap(3, 1001, "#form:save"));
+
+        assertThat(described).hasSize(4);
+        assertThat(described.subList(2, 4)).containsExactly(
+            "send: saved NewTask[title=Milk, assignee=dad, days=null, due=2026-12-25, remind=true]", "delete 1001");
+    }
+
+    @Test
+    void anActionsFormReadsItsValuesAndSaveEditsTheOpeningCard() {
+        var described = run(tap(1, 500, "/task?42"), tap(2, 1001, "#form:save"));
+
+        assertThat(described).hasSize(3);
+        assertThat(described.getFirst()).startsWith("send: Task / Title: Task 42 |");
+        assertThat(described.get(1)).startsWith("edit 500: Saved Task 42");
+        assertThat(described.get(2)).isEqualTo("delete 1001");
+    }
+
     private void start(Locale locale) {
         springContext = new AnnotationConfigApplicationContext();
         if (locale != null) {
@@ -326,13 +401,30 @@ class CardFormsTest {
         springContext.registerBean(GroupedStored.class, GroupedStored::new);
         springContext.registerBean(WhenValues.class, WhenValues::new);
         springContext.registerBean(Broken.class, Broken::new);
-        springContext.refresh();
+        springContext.registerBean(FromAction.class, FromAction::new);
         telegramClient = mock(TelegramClient.class);
         try {
             when(telegramClient.execute(any(BotApiMethod.class)))
                 .thenAnswer(invocation -> answer(invocation.getArgument(0)));
         } catch (Exception ex) {
             throw new IllegalStateException(ex);
+        }
+        springContext.registerBean(ResponseExecutor.class, () -> {
+            var labels = springContext.getBean(BotLabels.class);
+            var renderer = new ScreenRenderer(labels, type -> true);
+            var sender = new ExecutorMessageSender(new TelegramClientMessageExecutor(telegramClient, errorHandlers()));
+            return new ResponseExecutor(renderer, new MessageScreenSender(sender, renderer), sender, labels);
+        });
+        springContext.refresh();
+    }
+
+    /** The texts the taps were answered with, {@code null} for an answer without one. */
+    private List<String> tapAnswers() {
+        synchronized (calls) {
+            return calls.stream()
+                .filter(AnswerCallbackQuery.class::isInstance)
+                .map(call -> ((AnswerCallbackQuery) call).getText())
+                .toList();
         }
     }
 
@@ -361,19 +453,32 @@ class CardFormsTest {
             command(new EditCommands(), "create"), command(new EditCommands(), "grandma"),
             command(new EditCommands(), "nextyear"), command(new OtherCommands(), "grouped"),
             command(new OtherCommands(), "uktask"), command(new OtherCommands(), "broken"),
-            command(new OtherCommands(), "ask"), command(new OtherCommands(), "size")));
+            command(new OtherCommands(), "ask"), command(new OtherCommands(), "size"),
+            command(new OtherCommands(), "repeat")));
         var commandsFactory = new CommandsFactory(new HelpCommand(commands, labels), commands);
         commandsFactory.start();
-        errorHandlerFactory = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
-            new BotCommandErrorHandler(Fixtures.labels(Locale.ENGLISH)),
-            new BotAuthErrorHandler(Fixtures.labels(Locale.ENGLISH))));
-        errorHandlerFactory.init();
+        try {
+            var edit = TaskActions.class.getMethod("edit", TaskAction.class, ActionTask.class);
+            commandsFactory.registerActions(List.of(
+                new ActionCommand(new TaskActions(), edit, ActionType.of(TaskAction.class), springContext)));
+        } catch (NoSuchMethodException ex) {
+            throw new IllegalStateException(ex);
+        }
+        errorHandlerFactory = errorHandlers();
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         return new TelegramUpdateHandler(commandsFactory, context -> Mono.just(true), executor,
             List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(30), Schedulers.parallel()));
+    }
+
+    private static ErrorHandlerFactory errorHandlers() {
+        var factory = new ErrorHandlerFactory(List.<ErrorHandler<?>>of(
+            new BotCommandErrorHandler(Fixtures.labels(Locale.ENGLISH)),
+            new BotAuthErrorHandler(Fixtures.labels(Locale.ENGLISH))));
+        factory.init();
+        return factory;
     }
 
     /** The {@code @OnCommand} methods of {@code bean} named {@code name}, as one command. */
@@ -502,6 +607,28 @@ class CardFormsTest {
                         @Default("s") String size) {
     }
 
+    @Form(layout = Form.Layout.CARD, title = "Repeat")
+    public record Repeat(
+        @Parameter(displayName = "Every", required = false, rendering = @Rendering(options = {
+            @RenderingOption(value = "1", displayValue = "Daily"), @RenderingOption(value = "7", displayValue = "Weekly")}))
+        Integer days,
+        @Parameter(displayName = "Due", required = false) @Default(provider = Today.class) LocalDate due) {
+
+        public Repeat {
+            if (days != null && days > 0 && due == null) {
+                throw new Refusal("A repeating task needs a due date");
+            }
+        }
+    }
+
+    @CallbackAction("task")
+    public record TaskAction(int id) {
+    }
+
+    @Form(layout = Form.Layout.CARD, title = "Task", values = FromAction.class)
+    public record ActionTask(@Parameter(displayName = "Title") String title) {
+    }
+
     @Form
     public record Questions(@Parameter(displayName = "Title") String title,
                             @Parameter(displayName = "Due") LocalDate due) {
@@ -527,6 +654,15 @@ class CardFormsTest {
                 case "nextyear" -> Mono.just(new EditTask("Milk", "me", null, LocalDate.of(2027, 1, 3), true));
                 default -> Mono.empty();
             };
+        }
+    }
+
+    /** The task the tapped action names. */
+    public static class FromAction implements FormValues<ActionTask> {
+
+        @Override
+        public Mono<ActionTask> values(FormContext form) {
+            return Mono.justOrEmpty(form.action(TaskAction.class)).map(action -> new ActionTask("Task " + action.id()));
         }
     }
 
@@ -558,6 +694,12 @@ class CardFormsTest {
 
         @OnCommand(value = "add", description = "Add a task")
         public SendMessage add(NewTask task, String chatId) {
+            if ("Taken".equals(task.title())) {
+                throw new Refusal("The title is taken");
+            }
+            if ("Boom".equals(task.title())) {
+                throw new IllegalStateException("The store is down");
+            }
             return sent(chatId, "saved " + task);
         }
 
@@ -620,6 +762,19 @@ class CardFormsTest {
         @OnCommand(value = "ask", description = "Ask each field")
         public SendMessage ask(Questions questions, String chatId) {
             return sent(chatId, "saved " + questions);
+        }
+
+        @OnCommand(value = "repeat", description = "Repeat a task")
+        public SendMessage repeat(Repeat repeat, String chatId) {
+            return sent(chatId, "saved " + repeat);
+        }
+    }
+
+    public static class TaskActions {
+
+        @OnCallback
+        public Response edit(TaskAction action, ActionTask task) {
+            return Response.onCard(Screen.of(Text.of("Saved " + task.title())));
         }
     }
 }

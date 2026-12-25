@@ -54,7 +54,6 @@ import reactor.util.context.ContextView;
 import java.io.Serializable;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -549,7 +548,7 @@ public class TelegramUpdateHandler {
                     .filter(ShownRefusal.class::isInstance)
                     .map(answer -> ((ShownRefusal) answer).text())
                     .toList();
-                var refused = !refusedTexts.isEmpty() || refusalIn(error).isPresent();
+                var refused = !refusedTexts.isEmpty() || Refusals.in(error).isPresent();
                 logFailure(error, context, refusedTexts);
                 var shown = Flux.fromIterable(resolved)
                     .concatMap(answer -> answer instanceof ShownRefusal refusal
@@ -569,7 +568,7 @@ public class TelegramUpdateHandler {
     /** A refusal, shown or handled by the app, at INFO without a stack trace; anything else at WARN with the error. */
     private void logFailure(Throwable error, CommandContext context, List<String> refusedTexts) {
         var texts = refusedTexts.isEmpty()
-            ? refusalIn(error).map(refusal -> List.of(refusalText(refusal, context))).orElse(List.of())
+            ? Refusals.in(error).map(refusal -> List.of(refusalText(refusal, context))).orElse(List.of())
             : refusedTexts;
         if (texts.isEmpty()) {
             log.warn("Dispatch for {} in chat {} failed", userName(context), context.getChatId(), error);
@@ -631,24 +630,7 @@ public class TelegramUpdateHandler {
 
     /** The refusal's text as its viewer reads it, without markup; the generic error's when a label is missing. */
     private String refusalText(Refusal refusal, CommandContext context) {
-        try {
-            return labels().resolveLabels(refusal.text(), context.getUser()).plain();
-        } catch (RuntimeException unresolved) {
-            log.warn("The refusal {} in chat {} cannot be resolved, so the generic error is shown",
-                refusal.getMessage(), context.getChatId(), unresolved);
-            return labels().errorGeneric(context);
-        }
-    }
-
-    /** The first refusal in the error's cause chain; a cause that loops back ends the chain. */
-    private static Optional<Refusal> refusalIn(Throwable error) {
-        var seen = new HashSet<Throwable>();
-        for (var current = error; current != null && seen.add(current); current = current.getCause()) {
-            if (current instanceof Refusal refusal) {
-                return Optional.of(refusal);
-            }
-        }
-        return Optional.empty();
+        return Refusals.text(refusal, context, labels()).plain();
     }
 
     /**
