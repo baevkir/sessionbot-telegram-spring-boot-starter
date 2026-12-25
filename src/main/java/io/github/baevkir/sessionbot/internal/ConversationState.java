@@ -50,6 +50,10 @@ public final class ConversationState implements CommandContext {
     private List<AskedParameter> formFields = List.of();
     /** The message a screen prompt sent in place of the card; {@code null} while the card is the opening one. */
     private Message card;
+    /** The message a card form shows in; {@code null} until it is sent. */
+    private MessageRef formCard;
+    /** Whether the card form opened, its starting values written. */
+    private boolean cardOpened;
     private ContextState state = ContextState.open;
     private boolean pendingAnswersCommitted;
     /** The parameter the current step asks, recorded on each prompt it sends; {@code null} for none. */
@@ -351,6 +355,27 @@ public final class ConversationState implements CommandContext {
     /** The card's message: the one a screen prompt moved it to, else the opening card. */
     public Optional<MaybeInaccessibleMessage> getCardMessage() {
         return card != null ? Optional.of(card) : getOpeningCallbackMessage();
+    }
+
+    /** The message the card form shows in, once sent. */
+    public Optional<MessageRef> getFormCard() {
+        return Optional.ofNullable(formCard);
+    }
+
+    /** The card form shows in {@code ref}. */
+    public ConversationState showsCard(MessageRef ref) {
+        formCard = ref;
+        return this;
+    }
+
+    /** Whether the card form opened: its starting values are written once. */
+    public boolean cardOpened() {
+        return cardOpened;
+    }
+
+    public ConversationState openCard() {
+        cardOpened = true;
+        return this;
     }
 
     /** Whether the message is left in the chat when the conversation ends. */

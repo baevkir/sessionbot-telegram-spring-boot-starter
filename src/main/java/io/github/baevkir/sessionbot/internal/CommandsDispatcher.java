@@ -53,6 +53,7 @@ public class CommandsDispatcher {
     private final ActionType action;
     private final ParameterOptions parameterOptions;
     private final FormStep formStep;
+    private final CardStep cardStep;
     private final ObjectMapper mapper;
     private final ApplicationContext applicationContext;
 
@@ -87,6 +88,7 @@ public class CommandsDispatcher {
         this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper,
             resolveBeans);
         this.formStep = new FormStep(parameterOptions, mapper, this::labels, this::fieldPrompt);
+        this.cardStep = new CardStep(parameterOptions, mapper, this::labels, applicationContext);
         this.applicationContext = applicationContext;
         if (resolveBeans && applicationContext.containsBean(DEFAULT_RENDERER)) {
             // the options prompt and the built-in renderers take it as one, so a bean of another type fails startup
@@ -191,7 +193,8 @@ public class CommandsDispatcher {
 
             }
 
-            var requested = requested(methodDescriptor, requestedPosition);
+            var requested = requested(methodDescriptor, requestedPosition)
+                .filter(parameter -> !inCard(methodDescriptor, parameter));
             var unanswered = requested.or(() -> unanswered(context, methodDescriptor, answers));
             if (unanswered.isPresent()) {
                 var parameter = unanswered.get();
@@ -211,8 +214,8 @@ public class CommandsDispatcher {
                 log.debug("Asking '{}' of command '{}'", parameter.getName(), commandId);
                 var prompt = prompt(parameter, index, context,
                     labels().missingParameter(context, escapedDisplayName(parameter, context)));
-                if (methodDescriptor.getForms().isEmpty()) {
-                    // a form another method of the command showed is not this step's
+                if (methodDescriptor.getForms().isEmpty() || methodDescriptor.getCard().isPresent()) {
+                    // a form another method of the command showed is not this step's, and a card shows last
                     context.showsForm(List.of());
                     invocationResult.invocationArgument = prompt;
                     return invocationResult;
@@ -222,6 +225,12 @@ public class CommandsDispatcher {
                         context.asking(asked);
                         return prompt;
                     }));
+                return invocationResult;
+            }
+            var card = methodDescriptor.getCard();
+            if (card.isPresent()) {
+                log.debug("Showing the card of command '{}'", commandId);
+                invocationResult.invocationArgument = cardStep.show(context, methodDescriptor, card.get());
                 return invocationResult;
             }
             var parameters = methodDescriptor.getParameters();
@@ -649,11 +658,17 @@ public class CommandsDispatcher {
     private Optional<ParameterDescriptor> unanswered(CommandContext context, MethodDescriptor methodDescriptor,
                                                      List<String> answers) {
         return methodDescriptor.getAnswerParameters().stream()
+            .filter(parameter -> !inCard(methodDescriptor, parameter))
             .filter(parameter -> getArgument(answers, methodDescriptor, parameter).isEmpty()
                 && !skipped(context, methodDescriptor, parameter)
                 && !skippedEarlier(answers, methodDescriptor, parameter))
             .min(Comparator.<ParameterDescriptor>comparingInt(parameter -> askingOrder(methodDescriptor, parameter))
                 .thenComparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
+    }
+
+    /** Whether {@code parameter} is a field of the card the method takes, which shows once nothing else is missing. */
+    private static boolean inCard(MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
+        return methodDescriptor.formOf(parameter).flatMap(ParameterRecord::card).isPresent();
     }
 
     /**

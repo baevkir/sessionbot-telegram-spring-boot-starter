@@ -1,0 +1,368 @@
+package io.github.baevkir.sessionbot.internal;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.baevkir.sessionbot.CommandBuilder;
+import io.github.baevkir.sessionbot.TelegramHtml;
+import io.github.baevkir.sessionbot.annotation.Form;
+import io.github.baevkir.sessionbot.error.BotCommandException;
+import io.github.baevkir.sessionbot.form.FormContext;
+import io.github.baevkir.sessionbot.form.FormValue;
+import io.github.baevkir.sessionbot.form.FormValues;
+import io.github.baevkir.sessionbot.i18n.BotLabels;
+import io.github.baevkir.sessionbot.render.ParameterOption;
+import org.springframework.context.ApplicationContext;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+import java.lang.reflect.InvocationTargetException;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/**
+ * The step of a method that takes a {@code @Form(layout = CARD)} record: the card, one message drawn from the answers,
+ * its fields' starting values written as answers when it opens.
+ */
+final class CardStep {
+
+    /** As {@code OptionRows} lays out a parameter's options. */
+    private static final int BUTTONS_PER_ROW = 3;
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+
+    private final ParameterOptions parameterOptions;
+    private final ObjectMapper mapper;
+    private final Supplier<BotLabels> labels;
+    private final ApplicationContext applicationContext;
+
+    CardStep(ParameterOptions parameterOptions, ObjectMapper mapper, Supplier<BotLabels> labels,
+             ApplicationContext applicationContext) {
+        this.parameterOptions = parameterOptions;
+        this.mapper = mapper;
+        this.labels = labels;
+        this.applicationContext = applicationContext;
+    }
+
+    /** Opens the card on its first call, writing its starting values, and sends it; a later call edits it. */
+    Flux<PartialBotApiMethod<?>> show(ConversationState conversation, MethodDescriptor method, ParameterRecord card) {
+        var form = card.card().orElseThrow();
+        return Mono.defer(() -> conversation.cardOpened() ? Mono.<Void>empty() : open(conversation, method, form))
+            .thenMany(Flux.defer(() -> draw(conversation, method, form)))
+            .onErrorMap(error -> error instanceof BotCommandException
+                ? error
+                : new BotCommandException(conversation, error));
+    }
+
+    /**
+     * Writes each field's starting value where no answer is: the form's or its group's {@code values}, a record that
+     * covers its fields whole, else the field's {@code @Default}.
+     */
+    private Mono<Void> open(ConversationState conversation, MethodDescriptor method, CardForm card) {
+        var context = new CardContext(conversation, method, Set.of(), mapper);
+        return recordOf(card.type().getAnnotation(Form.class).values(), context)
+            .defaultIfEmpty(Source.NONE)
+            .flatMap(source -> fill(conversation, method, card.members(), source, context))
+            .then(Mono.fromRunnable(conversation::openCard));
+    }
+
+    private Mono<Void> fill(ConversationState conversation, MethodDescriptor method, List<CardForm.Member> members,
+                            Source source, FormContext context) {
+        return Flux.fromIterable(members)
+            .concatMap(member -> switch (member) {
+                case CardForm.Field field -> fillField(conversation, method, field, source.of(field.path()), context);
+                case CardForm.Section section -> section.values()
+                    .map(values -> recordOf(values, context).defaultIfEmpty(Source.NONE))
+                    .orElseGet(() -> Mono.just(source.of(section.path())))
+                    .flatMap(sectionSource -> fill(conversation, method, section.members(), sectionSource, context));
+            })
+            .then();
+    }
+
+    private Mono<Void> fillField(ConversationState conversation, MethodDescriptor method, CardForm.Field field,
+                                 Source source, FormContext context) {
+        var position = method.getPlaceholderIndexes().get(field.path());
+        if (answerAt(conversation, position) != null) {
+            // an answer the form was opened with stays
+            return Mono.empty();
+        }
+        Mono<String> starting;
+        if (source.covers()) {
+            starting = source.record() != null
+                ? Mono.just(answerOf(source.record()))
+                : field.parameter().isRequired() ? Mono.empty() : Mono.just("");
+        } else {
+            starting = field.preset().map(preset -> preset.value().length > 0
+                    ? Mono.just(preset.value()[0])
+                    : preset.provider() == FormValue.class
+                        ? Mono.<String>empty()
+                        : Mono.from(applicationContext.getBean(preset.provider()).value(context)))
+                .orElseGet(Mono::empty);
+        }
+        return starting.doOnNext(answer -> conversation.write(position, List.of(answer))).then();
+    }
+
+    @SuppressWarnings("rawtypes")
+    private Mono<Source> recordOf(Class<? extends FormValues> type, FormContext context) {
+        if (type == FormValues.class) {
+            return Mono.empty();
+        }
+        FormValues<?> values = applicationContext.getBean(type);
+        return Mono.<Object>from(values.values(context)).map(Source::covering);
+    }
+
+    /** The card: its title and a line per field, each field's rows, then Save and Cancel. */
+    private Flux<PartialBotApiMethod<?>> draw(ConversationState conversation, MethodDescriptor method, CardForm card) {
+        return Flux.fromIterable(card.fields())
+            .concatMap(field -> drawField(conversation, method, field))
+            .collectList()
+            .flatMapMany(drawn -> {
+                var text = text(conversation, card, drawn);
+                var keyboard = keyboard(conversation, drawn);
+                var shown = conversation.getFormCard();
+                if (shown.isPresent()) {
+                    return Flux.<PartialBotApiMethod<?>>just(shown.get().editText(text, ParseMode.HTML, keyboard));
+                }
+                var send = SendMessage.builder()
+                    .chatId(conversation.getChatId())
+                    .text(text)
+                    .parseMode(ParseMode.HTML)
+                    .replyMarkup(keyboard)
+                    .build();
+                var before = conversation.getQuestionMessages().size();
+                return Flux.<PartialBotApiMethod<?>>just(send)
+                    .concatWith(Mono.fromRunnable(() -> recordCard(conversation, before)));
+            });
+    }
+
+    private Mono<DrawnField> drawField(ConversationState conversation, MethodDescriptor method,
+                                       ParameterDescriptor field) {
+        var position = method.getPlaceholderIndexes().get(field.getName());
+        var answer = answerAt(conversation, position);
+        return parameterOptions.of(field, conversation).map(options -> {
+            var fieldLabels = labels.get();
+            var none = answer == null || answer.isEmpty() || CommandConstants.NULL_ANSWER.equals(answer);
+            var display = none
+                ? fieldLabels.formNone(conversation)
+                : displayValue(field, answer, options, conversation);
+            var line = fieldLabels.formValue(conversation,
+                CommandsDispatcher.escapedDisplayName(field, conversation, fieldLabels), TelegramHtml.escape(display));
+            var shown = new ShownField(field, position, none ? null : answer, display, options);
+            return new DrawnField(line, rows(conversation, shown));
+        });
+    }
+
+    private String text(ConversationState conversation, CardForm card, List<DrawnField> drawn) {
+        var lines = new ArrayList<String>();
+        var title = card.type().getAnnotation(Form.class).title();
+        if (!title.isEmpty()) {
+            lines.add(TelegramHtml.escape(labels.get().resolve(title, conversation)));
+        }
+        drawn.forEach(field -> lines.add(field.line()));
+        return String.join("\n", lines);
+    }
+
+    private InlineKeyboardMarkup keyboard(ConversationState conversation, List<DrawnField> drawn) {
+        var rows = new ArrayList<InlineKeyboardRow>();
+        drawn.forEach(field -> rows.addAll(field.rows()));
+        rows.add(new InlineKeyboardRow(
+            button(labels.get().formSave(conversation), event(CommandConstants.FORM_SAVE)),
+            button(labels.get().formCancel(conversation), event(CommandConstants.FORM_CANCEL))));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
+    /**
+     * A field's buttons: a {@code Boolean} without options is one toggle, with two options one button showing the
+     * current one; otherwise "none" for an optional field, its options with the current one ticked, and "Other…"
+     * unless the options restrict it. A field without options opens its renderer.
+     */
+    private List<InlineKeyboardRow> rows(ConversationState conversation, ShownField field) {
+        var fieldLabels = labels.get();
+        var parameter = field.parameter();
+        var name = fieldLabels.resolve(parameter.getDisplayName(), conversation);
+        var type = parameter.getParameterType();
+        var options = field.options();
+        if (type == Boolean.class || type == boolean.class) {
+            if (options.isEmpty()) {
+                var on = Boolean.parseBoolean(field.answer());
+                return List.of(new InlineKeyboardRow(button(on ? fieldLabels.formSelected(conversation, name) : name,
+                    answer(String.valueOf(!on), field.position()))));
+            }
+            if (options.size() == 2) {
+                var current = options.stream().filter(option -> option.value().equals(field.answer())).findFirst()
+                    .orElse(options.getFirst());
+                var other = options.getFirst() == current ? options.getLast() : options.getFirst();
+                return List.of(new InlineKeyboardRow(button(fieldLabels.resolve(current.label(), conversation),
+                    answer(other.value(), field.position()))));
+            }
+        }
+        var buttons = new ArrayList<InlineKeyboardButton>();
+        var noneOption = options.stream().filter(option -> option.value().isEmpty()).findFirst();
+        if (!parameter.isRequired() && noneOption.isEmpty()) {
+            buttons.add(noneButton(fieldLabels.formNone(conversation), field, conversation));
+        }
+        if (options.isEmpty()) {
+            var text = field.answer() == null || type == String.class
+                ? fieldLabels.formEdit(conversation, name)
+                : fieldLabels.formSelected(conversation, field.display());
+            buttons.add(button(text, open(field.position())));
+            return chunked(buttons);
+        }
+        for (var option : options) {
+            var label = fieldLabels.resolve(option.label(), conversation);
+            if (option.value().isEmpty()) {
+                if (!parameter.isRequired()) {
+                    buttons.add(noneButton(label, field, conversation));
+                }
+                continue;
+            }
+            var ticked = option.value().equals(field.answer());
+            buttons.add(button(ticked ? fieldLabels.formSelected(conversation, label) : label,
+                answer(option.value(), field.position())));
+        }
+        if (!parameter.isOnlyOptions() && !type.isEnum()) {
+            var other = field.answer() != null
+                && options.stream().noneMatch(option -> option.value().equals(field.answer()));
+            buttons.add(button(other ? fieldLabels.formSelected(conversation, field.display())
+                : fieldLabels.formOther(conversation), open(field.position())));
+        }
+        return chunked(buttons);
+    }
+
+    private InlineKeyboardButton noneButton(String label, ShownField field, ConversationState conversation) {
+        var text = field.answer() == null ? labels.get().formSelected(conversation, label) : label;
+        return button(text, CommandBuilder.create().skipAnswer(field.position())
+            .addParam(CommandConstants.FORM_DYNAMIC_PARAM).build());
+    }
+
+    /**
+     * The answer as the card reads it: the label of the option it is, yes or no for a {@code Boolean}, a date or a
+     * time in the viewer's language, else the answer as given.
+     */
+    private String displayValue(ParameterDescriptor field, String answer, List<ParameterOption> options,
+                                ConversationState conversation) {
+        var fieldLabels = labels.get();
+        var option = options.stream().filter(candidate -> candidate.value().equals(answer)).findFirst();
+        if (option.isPresent()) {
+            return fieldLabels.resolve(option.get().label(), conversation);
+        }
+        var type = field.getParameterType();
+        try {
+            if (type == Boolean.class || type == boolean.class) {
+                return Boolean.parseBoolean(answer) ? fieldLabels.yes(conversation) : fieldLabels.no(conversation);
+            }
+            if (type == LocalDate.class) {
+                var date = LocalDate.parse(answer);
+                var sameYear = date.getYear() == LocalDate.now(clock()).getYear();
+                var pattern = sameYear
+                    ? fieldLabels.formDate(conversation)
+                    : fieldLabels.formDateWithYear(conversation);
+                return date.format(DateTimeFormatter.ofPattern(pattern, fieldLabels.locale(conversation)));
+            }
+            if (type == LocalTime.class) {
+                return LocalTime.parse(answer).format(TIME);
+            }
+        } catch (DateTimeParseException ex) {
+            // an answer typed in another format reads as given
+            return answer;
+        }
+        return answer;
+    }
+
+    private Clock clock() {
+        return applicationContext.getBeanProvider(Clock.class).getIfUnique(Clock::systemDefaultZone);
+    }
+
+    /** Records the card's message: the question message the send added, none when Telegram refused it. */
+    private static void recordCard(ConversationState conversation, int questionsBefore) {
+        var questions = conversation.getQuestionMessages();
+        if (questions.size() > questionsBefore) {
+            conversation.showsCard(ConversationState.refOf(questions.getLast()));
+        }
+    }
+
+    private static List<InlineKeyboardRow> chunked(List<InlineKeyboardButton> buttons) {
+        var rows = new ArrayList<InlineKeyboardRow>();
+        for (int i = 0; i < buttons.size(); i += BUTTONS_PER_ROW) {
+            rows.add(new InlineKeyboardRow(buttons.subList(i, Math.min(i + BUTTONS_PER_ROW, buttons.size()))));
+        }
+        return rows;
+    }
+
+    private static InlineKeyboardButton button(String text, String data) {
+        return InlineKeyboardButton.builder().text(text).callbackData(data).build();
+    }
+
+    private static String answer(String value, int position) {
+        return CommandBuilder.create().addAnswer(value).at(position).addParam(CommandConstants.FORM_DYNAMIC_PARAM)
+            .build();
+    }
+
+    private static String open(int position) {
+        return CommandBuilder.create().at(position).addParam(CommandConstants.FORM_DYNAMIC_PARAM).build();
+    }
+
+    private static String event(String event) {
+        return CommandBuilder.create().addParam(CommandConstants.FORM_DYNAMIC_PARAM, event).build();
+    }
+
+    /** A starting value as an answer: an enum by its name, anything else by its text, as answers convert back. */
+    private static String answerOf(Object value) {
+        return value instanceof Enum<?> constant ? constant.name() : value.toString();
+    }
+
+    private static String answerAt(ConversationState conversation, int position) {
+        var answers = conversation.getCommittedAnswers();
+        return position < answers.size() ? answers.get(position) : null;
+    }
+
+    /** The values a record gives its members: none when no record covers them, else each component, null ones too. */
+    private record Source(Object record, boolean covers) {
+
+        static final Source NONE = new Source(null, false);
+
+        static Source covering(Object record) {
+            return new Source(record, true);
+        }
+
+        /** The value of the member at {@code path}: its component of this record, {@code null} in a null record. */
+        Source of(String path) {
+            if (!covers || record == null) {
+                return this;
+            }
+            var name = path.substring(path.lastIndexOf('.') + 1);
+            var component = Arrays.stream(record.getClass().getRecordComponents())
+                .filter(candidate -> candidate.getName().equals(name))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                    record.getClass().getName() + " has no component " + name));
+            try {
+                var accessor = component.getAccessor();
+                accessor.setAccessible(true);
+                return covering(accessor.invoke(record));
+            } catch (InvocationTargetException ex) {
+                throw new IllegalStateException("The accessor of " + name + " failed", ex.getCause());
+            } catch (ReflectiveOperationException ex) {
+                throw new IllegalStateException("Cannot read " + name + " of " + record.getClass().getName(), ex);
+            }
+        }
+    }
+
+    private record ShownField(ParameterDescriptor parameter, int position, String answer, String display,
+                              List<ParameterOption> options) {
+    }
+
+    private record DrawnField(String line, List<InlineKeyboardRow> rows) {
+    }
+}
