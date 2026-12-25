@@ -88,7 +88,7 @@ public class CommandsDispatcher {
         this.parameterOptions = new ParameterOptions(commandId, methodMatcher.getMethods(), applicationContext, mapper,
             resolveBeans);
         this.formStep = new FormStep(parameterOptions, mapper, this::labels, this::fieldPrompt);
-        this.cardStep = new CardStep(parameterOptions, mapper, this::labels, applicationContext);
+        this.cardStep = new CardStep(parameterOptions, mapper, this::labels, applicationContext, this::cardFieldPrompt);
         this.applicationContext = applicationContext;
         if (resolveBeans && applicationContext.containsBean(DEFAULT_RENDERER)) {
             // the options prompt and the built-in renderers take it as one, so a bean of another type fails startup
@@ -193,9 +193,9 @@ public class CommandsDispatcher {
 
             }
 
-            var requested = requested(methodDescriptor, requestedPosition)
-                .filter(parameter -> !inCard(methodDescriptor, parameter));
-            var unanswered = requested.or(() -> unanswered(context, methodDescriptor, answers));
+            var requested = requested(methodDescriptor, requestedPosition);
+            var unanswered = requested.filter(parameter -> !inCard(methodDescriptor, parameter))
+                .or(() -> unanswered(context, methodDescriptor, answers));
             if (unanswered.isPresent()) {
                 var parameter = unanswered.get();
                 var index = methodDescriptor.getPlaceholderIndexes().get(parameter.getName());
@@ -228,6 +228,17 @@ public class CommandsDispatcher {
                 return invocationResult;
             }
             var card = methodDescriptor.getCard();
+            var opened = requested.filter(parameter -> inCard(methodDescriptor, parameter))
+                .filter(parameter -> context.getFormCard().isPresent());
+            if (card.isPresent() && opened.isPresent()) {
+                var field = opened.get();
+                log.debug("Opening the card field '{}' of command '{}'", field.getName(), commandId);
+                invocationResult.askedParameter = new AskedParameter(field.getName(),
+                    methodDescriptor.getPlaceholderIndexes().get(field.getName()));
+                invocationResult.invocationArgument = cardStep.open(context, methodDescriptor, card.get(), field,
+                    labels().missingParameter(context, escapedDisplayName(field, context)));
+                return invocationResult;
+            }
             if (card.isPresent()) {
                 log.debug("Showing the card of command '{}'", commandId);
                 invocationResult.invocationArgument = cardStep.show(context, methodDescriptor, card.get());
@@ -287,7 +298,7 @@ public class CommandsDispatcher {
             if (skip.isPresent()) {
                 // the step sees the skipped parameter unanswered; leaveSkipped writes its empty answer afterwards
                 conversation.clearAnswer(skip.getAsInt());
-            } else if (!params.needRefreshContext()) {
+            } else if (!params.needRefreshContext() && !isCardEvent(params)) {
                 var target = target(conversation, params, current, pending);
                 var asksAgain = params.getAnswerPosition().isPresent()
                     || conversation.answeredPrompt().map(ConversationState.Prompt::asked).isPresent();
@@ -363,14 +374,18 @@ public class CommandsDispatcher {
     public Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState context, RejectedAnswer rejected) {
         log.debug("Answer for '{}' of command '{}' is {}, asking again", rejected.parameter().getName(), commandId,
             rejected.anOption() ? "not one of its options" : "not a valid value");
+        var field = escapedDisplayName(rejected.parameter(), context);
+        var text = rejected.anOption() ? labels().notAnOption(context, field) : labels().invalidAnswer(context, field);
         var card = rejected.method().formOf(rejected.parameter()).filter(form -> form.card().isPresent());
+        var asked = context.getCardAsks().filter(open -> open.position() == rejected.index());
+        if (card.isPresent() && asked.isPresent()) {
+            return cardStep.open(context, rejected.method(), card.get(), rejected.parameter(), text);
+        }
         if (card.isPresent()) {
-            // the card asks no single field
+            // a tap the card did not offer: the card asks no single field
             context.asking(null);
             return cardStep.show(context, rejected.method(), card.get());
         }
-        var field = escapedDisplayName(rejected.parameter(), context);
-        var text = rejected.anOption() ? labels().notAnOption(context, field) : labels().invalidAnswer(context, field);
         if (rejected.method().formOf(rejected.parameter()).isPresent()) {
             return formStep.reask(context, rejected.method(), rejected.parameter(), text);
         }
@@ -491,14 +506,19 @@ public class CommandsDispatcher {
         }
         var committed = conversation.getCommittedAnswers();
         var answered = conversation.answeredPrompt();
-        if (answered.isPresent()) {
+        var card = conversation.getFormCard().isPresent();
+        if (answered.isPresent() && (answered.get().asked() != null || !card)) {
             var asked = answered.get().asked();
             return asked == null ? OptionalInt.of(conversation.firstGap())
                 : positionOf(asked, current, committed, pending);
         }
-        var typed = conversation.typedField();
+        var typed = conversation.typedField().or(conversation::typedCardField);
         if (typed.isPresent()) {
             return positionOf(typed.get(), current, committed, pending);
+        }
+        if (card) {
+            // a reply to the card or a tap on it that no field takes
+            return OptionalInt.empty();
         }
         return conversation.latestPrompt().map(ConversationState.Prompt::asked)
             .map(asked -> positionOf(asked, current, committed, pending))
@@ -672,6 +692,12 @@ public class CommandsDispatcher {
                 .thenComparingInt(parameter -> methodDescriptor.getPlaceholderIndexes().get(parameter.getName())));
     }
 
+    /** Whether the update is a card's Save, Cancel or Back, which asks nothing again. */
+    private static boolean isCardEvent(DynamicParameters params) {
+        var event = params.getParam(CommandConstants.FORM_DYNAMIC_PARAM);
+        return event != null && !event.isEmpty();
+    }
+
     /** Whether {@code parameter} is a field of the card the method takes, which shows once nothing else is missing. */
     private static boolean inCard(MethodDescriptor methodDescriptor, ParameterDescriptor parameter) {
         return methodDescriptor.formOf(parameter).flatMap(ParameterRecord::card).isPresent();
@@ -787,6 +813,30 @@ public class CommandsDispatcher {
                     + "' has a ScreenParameterRenderer, which a form cannot show");
             }
             return prompt(field, position, conversation, text);
+        } catch (RuntimeException ex) {
+            return Flux.error(new BotCommandException(conversation, ex));
+        }
+    }
+
+    /**
+     * A card field's prompt through its plain renderer, without its options and as required, since the card shows
+     * both; a screen renderer, which a card cannot show, fails the command.
+     */
+    private Publisher<? extends PartialBotApiMethod<?>> cardFieldPrompt(ParameterDescriptor field, int position,
+                                                                       ConversationState conversation, String text) {
+        try {
+            if (!(getRenderer(field) instanceof ParameterRenderer renderer)) {
+                throw new IllegalStateException("Command '" + commandId + "': the form field '" + field.getName()
+                    + "' has a ScreenParameterRenderer, which a form cannot show");
+            }
+            return renderer.render(ParameterRequest.builder()
+                .index(position)
+                .text(text)
+                .parameterType(field.getParameterType())
+                .required(true)
+                .context(conversation)
+                .options(List.of())
+                .build());
         } catch (RuntimeException ex) {
             return Flux.error(new BotCommandException(conversation, ex));
         }

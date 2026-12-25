@@ -454,7 +454,9 @@ public class TelegramUpdateHandler {
         }
         if (!GroupChats.isGroup(update.getChatType())) {
             // any chat but a group has one conversation, whoever sends: its close ends the chat's stream
-            var context = folded(update, null, conversations);
+            var context = refusedByCard(conversations.of(null), update)
+                ? ConversationState.forBareUpdate(update)
+                : folded(update, null, conversations);
             // a failed command ends the stream as its close would; a bare update's failure keeps those queued behind it
             return Flux.defer(() -> dispatch(context, continued -> conversations.put(null, continued)))
                 .collectList()
@@ -486,6 +488,12 @@ public class TelegramUpdateHandler {
                 .collectList()
                 .map(results -> new DispatchOutcome(false, results));
         };
+    }
+
+    /** Whether {@code update} is a typed message the open card has no field for: it goes to the handlers instead. */
+    private static boolean refusedByCard(ConversationState conversation, UpdateWrapper update) {
+        return conversation.isOpen() && conversation.getFormCard().isPresent() && update.getUpdate().hasMessage()
+            && !update.isCommand() && !conversation.cardTakes(update);
     }
 
     /** The update folded into the member's conversation, which it then is. */

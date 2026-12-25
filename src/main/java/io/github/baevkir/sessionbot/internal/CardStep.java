@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.baevkir.sessionbot.CommandBuilder;
+import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.TelegramHtml;
 import io.github.baevkir.sessionbot.annotation.Form;
 import io.github.baevkir.sessionbot.error.BotCommandException;
@@ -14,6 +15,10 @@ import org.springframework.context.ApplicationContext;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageReplyMarkup;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditEphemeralMessageText;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
@@ -29,6 +34,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -46,13 +52,15 @@ final class CardStep {
     private final ObjectMapper mapper;
     private final Supplier<BotLabels> labels;
     private final ApplicationContext applicationContext;
+    private final FormStep.Prompter prompter;
 
     CardStep(ParameterOptions parameterOptions, ObjectMapper mapper, Supplier<BotLabels> labels,
-             ApplicationContext applicationContext) {
+             ApplicationContext applicationContext, FormStep.Prompter prompter) {
         this.parameterOptions = parameterOptions;
         this.mapper = mapper;
         this.labels = labels;
         this.applicationContext = applicationContext;
+        this.prompter = prompter;
     }
 
     /** Opens the card on its first call, writing its starting values, and sends it; a later call edits it. */
@@ -63,6 +71,22 @@ final class CardStep {
             .onErrorMap(error -> error instanceof BotCommandException
                 ? error
                 : new BotCommandException(conversation, error));
+    }
+
+    /**
+     * Opens {@code field} through its renderer, asked as {@code text}: a keyboard shows on the card with a Back row, a
+     * text prompt is sent under the card, in place of one sent for the field before.
+     */
+    Flux<PartialBotApiMethod<?>> open(ConversationState conversation, MethodDescriptor method, ParameterRecord card,
+                                      ParameterDescriptor field, String text) {
+        return Flux.defer(() -> {
+            var position = method.getPlaceholderIndexes().get(field.getName());
+            var before = promptOf(conversation, field.getName());
+            conversation.cardAsks(new AskedParameter(field.getName(), position));
+            return Flux.<PartialBotApiMethod<?>>from(prompter.prompt(field, position, conversation, text))
+                .<PartialBotApiMethod<?>>map(asked -> onCard(conversation, asked))
+                .concatWith(Flux.defer(() -> superseded(conversation, field.getName(), before)));
+        });
     }
 
     /**
@@ -130,9 +154,14 @@ final class CardStep {
             .flatMapMany(drawn -> {
                 var text = text(conversation, card, drawn);
                 var keyboard = keyboard(conversation, drawn);
+                var openPrompt = conversation.getCardAsks().flatMap(asked -> promptOf(conversation, asked.name()));
+                conversation.cardAsks(null)
+                    .showsCardTextFields(drawn.stream().flatMap(field -> field.textField().stream()).toList());
                 var shown = conversation.getFormCard();
                 if (shown.isPresent()) {
-                    return Flux.<PartialBotApiMethod<?>>just(shown.get().editText(text, ParseMode.HTML, keyboard));
+                    // the card is back, so the open field's text prompt has done its work
+                    return Flux.<PartialBotApiMethod<?>>just(shown.get().editText(text, ParseMode.HTML, keyboard))
+                        .concatWith(Flux.defer(() -> deleted(conversation, openPrompt)));
                 }
                 var send = SendMessage.builder()
                     .chatId(conversation.getChatId())
@@ -159,7 +188,10 @@ final class CardStep {
             var line = fieldLabels.formValue(conversation,
                 CommandsDispatcher.escapedDisplayName(field, conversation, fieldLabels), TelegramHtml.escape(display));
             var shown = new ShownField(field, position, none ? null : answer, display, options);
-            return new DrawnField(line, rows(conversation, shown));
+            var textField = field.isRequired() && field.getParameterType() == String.class && options.isEmpty()
+                ? Optional.of(new AskedParameter(field.getName(), position))
+                : Optional.<AskedParameter>empty();
+            return new DrawnField(line, rows(conversation, shown), textField);
         });
     }
 
@@ -284,6 +316,61 @@ final class CardStep {
         return applicationContext.getBeanProvider(Clock.class).getIfUnique(Clock::systemDefaultZone);
     }
 
+    /**
+     * The renderer's method as the card shows it: a keyboard it sends, or any edit, becomes an edit of the card with a
+     * Back row; anything else, a text prompt above all, goes as it is.
+     */
+    private PartialBotApiMethod<?> onCard(ConversationState conversation, PartialBotApiMethod<?> asked) {
+        var card = conversation.getFormCard();
+        if (card.isEmpty()) {
+            return asked;
+        }
+        var ref = card.get();
+        return switch (asked) {
+            case SendMessage send when send.getReplyMarkup() instanceof InlineKeyboardMarkup keyboard ->
+                ref.editText(send.getText(), send.getParseMode(), withBack(keyboard, conversation));
+            case EditMessageReplyMarkup edit -> ref.editKeyboard(withBack(edit.getReplyMarkup(), conversation));
+            case EditEphemeralMessageReplyMarkup edit ->
+                ref.editKeyboard(withBack(edit.getReplyMarkup(), conversation));
+            case EditMessageText edit ->
+                ref.editText(edit.getText(), edit.getParseMode(), withBack(edit.getReplyMarkup(), conversation));
+            case EditEphemeralMessageText edit ->
+                ref.editText(edit.getText(), edit.getParseMode(), withBack(edit.getReplyMarkup(), conversation));
+            default -> asked;
+        };
+    }
+
+    private InlineKeyboardMarkup withBack(InlineKeyboardMarkup keyboard, ConversationState conversation) {
+        var rows = new ArrayList<InlineKeyboardRow>();
+        if (keyboard != null) {
+            rows.addAll(keyboard.getKeyboard());
+        }
+        rows.add(new InlineKeyboardRow(button(labels.get().formBack(conversation), event(CommandConstants.FORM_BACK))));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
+    /** The message that asked the card field {@code name} in a prompt of its own: never the card. */
+    private static Optional<MessageRef> promptOf(ConversationState conversation, String name) {
+        return conversation.shownMessage(name)
+            .map(ConversationState::refOf)
+            .filter(ref -> conversation.getFormCard().filter(ref::equals).isEmpty());
+    }
+
+    /** The delete of the prompt that asked the field before another one did. */
+    private static Flux<PartialBotApiMethod<?>> superseded(ConversationState conversation, String name,
+                                                           Optional<MessageRef> before) {
+        var now = promptOf(conversation, name);
+        return now.isPresent() && !now.equals(before) ? deleted(conversation, before) : Flux.empty();
+    }
+
+    private static Flux<PartialBotApiMethod<?>> deleted(ConversationState conversation, Optional<MessageRef> prompt) {
+        if (prompt.isEmpty() || conversation.isDeleted(prompt.get())) {
+            return Flux.empty();
+        }
+        conversation.markDeleted(prompt.get());
+        return Flux.fromStream(prompt.get().delete().stream());
+    }
+
     /** Records the card's message: the question message the send added, none when Telegram refused it. */
     private static void recordCard(ConversationState conversation, int questionsBefore) {
         var questions = conversation.getQuestionMessages();
@@ -363,6 +450,6 @@ final class CardStep {
                               List<ParameterOption> options) {
     }
 
-    private record DrawnField(String line, List<InlineKeyboardRow> rows) {
+    private record DrawnField(String line, List<InlineKeyboardRow> rows, Optional<AskedParameter> textField) {
     }
 }

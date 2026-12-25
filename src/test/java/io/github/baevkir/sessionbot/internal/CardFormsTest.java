@@ -16,6 +16,7 @@ import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import io.github.baevkir.sessionbot.form.FormContext;
 import io.github.baevkir.sessionbot.form.FormValue;
 import io.github.baevkir.sessionbot.form.FormValues;
+import io.github.baevkir.sessionbot.handler.TextHandler;
 import io.github.baevkir.sessionbot.i18n.BotLabels;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,7 @@ class CardFormsTest {
     private AnnotationConfigApplicationContext springContext;
     private TelegramClient telegramClient;
     private ErrorHandlerFactory errorHandlerFactory;
+    private List<TextHandler> textHandlers = List.of();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -217,6 +219,100 @@ class CardFormsTest {
                     + " ✖ Cancel=#form:cancel");
     }
 
+    @Test
+    void otherOpensTheRenderersKeyboardOnTheCard() {
+        var described = run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:3&form"));
+
+        assertThat(described).hasSize(2);
+        assertThat(described.get(1))
+            .startsWith("edit 1001: Please provide the field 'Due'. (Format: DATE) |")
+            .endsWith("← Back=#form:back")
+            .doesNotContain("Skip");
+    }
+
+    @Test
+    void aCalendarPageTurnKeepsBack() {
+        var described = run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:3&form"),
+            tap(3, 1001, "#date-renderer-date:2027-01-01&date-renderer-continue"));
+
+        assertThat(described).hasSize(3);
+        assertThat(described.get(2)).startsWith("keyboard 1001 |").endsWith("← Back=#form:back");
+    }
+
+    @Test
+    void aPickedDateBringsTheCardBack() {
+        var due = CARD.replace("Due: 25 Dec", "Due: 31 Dec").replace("✓ 25 Dec=#at:3&form", "✓ 31 Dec=#at:3&form");
+
+        var described = run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:3&form"), tap(3, 1001, "2026-12-31"));
+
+        assertThat(described).hasSize(3);
+        assertThat(described.get(2)).isEqualTo("edit 1001: " + due);
+    }
+
+    @Test
+    void backBringsTheCardBackUnchanged() {
+        var described = run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:3&form"), tap(3, 1001, "#form:back"));
+
+        assertThat(described).hasSize(3);
+        assertThat(described.get(2)).isEqualTo("edit 1001: " + CARD);
+    }
+
+    @Test
+    void editAsksForTextUnderTheCard() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:0&form"), typed(3, "Milk")))
+            .containsExactly("send: " + CARD, "send: Please provide the field 'Title'.",
+                "edit 1001: " + CARD.replace("Title: —", "Title: Milk"), "delete 1002");
+    }
+
+    @Test
+    void aReplyToTheCardAnswersTheOpenField() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:0&form"), reply(3, 1001, "Milk")))
+            .containsExactly("send: " + CARD, "send: Please provide the field 'Title'.",
+                "edit 1001: " + CARD.replace("Title: —", "Title: Milk"), "delete 1002");
+    }
+
+    @Test
+    void otherOnAnOptionFieldAsksForText() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:1&form"), typed(3, "Grandma")))
+            .containsExactly("send: " + CARD, "send: Please provide the field 'Who'.",
+                "edit 1001: " + CARD.replace("Who: Me", "Who: Grandma")
+                    .replace("✓ Me=me#at:1&form, Dad=dad#at:1&form, Other…=#at:1&form",
+                        "Me=me#at:1&form, Dad=dad#at:1&form, ✓ Grandma=#at:1&form"),
+                "delete 1002");
+    }
+
+    @Test
+    void aTapOnTheCardWhileATextFieldIsOpenDeletesItsPrompt() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:0&form"), tap(3, 1001, "dad#at:1&form")))
+            .containsExactly("send: " + CARD, "send: Please provide the field 'Title'.",
+                "edit 1001: " + CARD.replace("Who: Me", "Who: Dad")
+                    .replace("✓ Me=me#at:1&form, Dad=dad#at:1&form", "Me=me#at:1&form, ✓ Dad=dad#at:1&form"),
+                "delete 1002");
+    }
+
+    @Test
+    void aTypedMessageFillsTheFirstEmptyRequiredTextField() {
+        assertThat(run(Fixtures.commandWrapper("/add"), typed(2, "Milk")))
+            .containsExactly("send: " + CARD, "edit 1001: " + CARD.replace("Title: —", "Title: Milk"));
+    }
+
+    @Test
+    void aTypedMessageTheCardDoesNotTakeGoesToTheHandlers() {
+        textHandlers = List.of((context, text) -> Mono.just(sent(context.getChatId(), "echo " + text)));
+        var card = CARD.replace("Title: —", "Title: Milk");
+
+        assertThat(run(Fixtures.commandWrapper("/add?Milk"), typed(2, "hello"), tap(3, 1001, "dad#at:1&form")))
+            .containsExactly("send: " + card, "send: echo hello", "edit 1001: " + card.replace("Who: Me", "Who: Dad")
+                .replace("✓ Me=me#at:1&form, Dad=dad#at:1&form", "Me=me#at:1&form, ✓ Dad=dad#at:1&form"));
+    }
+
+    @Test
+    void aRejectedTypedValueIsAskedAgain() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "#at:2&form"), typed(3, "abc")))
+            .containsExactly("send: " + CARD, "send: Please provide the field 'Every'.",
+                "send: Please enter a valid value for the field 'Every'.", "delete 1002");
+    }
+
     private void start(Locale locale) {
         springContext = new AnnotationConfigApplicationContext();
         if (locale != null) {
@@ -274,7 +370,7 @@ class CardFormsTest {
         errorHandlerFactory.init();
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         return new TelegramUpdateHandler(commandsFactory, context -> Mono.just(true), executor,
-            List.of(), List.of(), List.of(), List.of(), List.of(),
+            List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), null, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(30), Schedulers.parallel()));
