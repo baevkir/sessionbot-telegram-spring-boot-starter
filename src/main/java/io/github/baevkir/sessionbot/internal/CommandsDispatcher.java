@@ -95,6 +95,8 @@ public class CommandsDispatcher {
         if (resolveBeans) {
             methodMatcher.getMethods()
                 .forEach(method -> RendererChecks.checkFormBeans(commandId, method, applicationContext));
+            methodMatcher.getMethods()
+                .forEach(method -> CardChecks.checkBeans(commandId, method, applicationContext));
             methodMatcher.getMethods().forEach(this::checkResolvers);
             methodMatcher.getFallback().ifPresent(this::checkResolvers);
         }
@@ -370,6 +372,7 @@ public class CommandsDispatcher {
         methodMatcher.getMethods().forEach(method -> {
             ResolvedChecks.check(commandId, method);
             RecordChecks.check(commandId, method);
+            CardChecks.check(commandId, method);
             RendererChecks.check(commandId, method);
         });
         methodMatcher.getFallback().ifPresent(fallback -> {
