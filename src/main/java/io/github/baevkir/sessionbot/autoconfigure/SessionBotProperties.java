@@ -49,6 +49,11 @@ public class SessionBotProperties {
     /** How long the reply showing a refusal to a typed message stays; zero keeps it until closed. */
     private Duration refusalTtl = Duration.ofMinutes(1);
     /**
+     * The longest wait between attempts to register the bot while Telegram is unreachable at startup. The first
+     * wait is 5 seconds and doubles.
+     */
+    private Duration registrationMaxBackoff = Duration.ofMinutes(5);
+    /**
      * The kinds of update Telegram sends, by Telegram's names ({@code message}, {@code chat_member},
      * {@code message_reaction}, …). Empty, the default, is every kind but {@code chat_member},
      * {@code message_reaction} and {@code message_reaction_count}.
