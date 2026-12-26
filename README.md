@@ -639,9 +639,13 @@ by their path (`reward.amount`), in `FormContext` and in an `arguments` template
 group its own starting values. A hidden group is `null` in the record. `@Form(summary = …)` names a `FormSummary` bean
 whose text replaces the fields' lines.
 
-**Typed text.** A reply to a field's prompt answers that field. A message that replies to nothing goes to the field
-being asked, else to the first visible required text field without a value. With neither, the card does not take it:
-the bot's handlers get it, and the card stays open.
+**Typed text.** A reply to a field's prompt answers that field. A message that replies to nothing, or to the card,
+goes to the field being asked, else to the first visible required text field without a value. With neither, or for a
+reply to another message, the card does not take it: the bot's handlers get it, and the card stays open. In a group
+only a reply to the card or to one of its prompts reaches the card.
+
+An answer the field does not take, a value outside `onlyOptions` or text that does not convert, is refused and the
+field keeps the value it had.
 
 **Save and Cancel.** 💾 Save is refused while a visible required field has no value, with the toast `form.missing`
 naming them. Otherwise the record is built and the method runs: its results are shown, then the card and the form's

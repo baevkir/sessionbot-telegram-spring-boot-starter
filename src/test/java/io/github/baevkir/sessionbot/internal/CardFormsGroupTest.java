@@ -10,6 +10,7 @@ import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import io.github.baevkir.sessionbot.handler.TextHandler;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -62,6 +63,7 @@ class CardFormsGroupTest {
     private final List<PartialBotApiMethod<?>> calls = Collections.synchronizedList(new ArrayList<>());
     private AnnotationConfigApplicationContext springContext;
     private TelegramClient telegramClient;
+    private List<TextHandler> textHandlers = List.of();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -102,6 +104,17 @@ class CardFormsGroupTest {
             .containsExactly(CARD, TITLE,
                 "edit 500: New task / Title: Milk / Who: Me / Every: — / Due: 25 Dec / Notify: Yes", "delete 501",
                 "delete 500");
+    }
+
+    @Test
+    void aReplyToTheCardNoFieldTakesGoesToTheHandlers() {
+        textHandlers = List.of((context, text) -> Mono.just(
+            SendMessage.builder().chatId(context.getChatId()).text("echo " + text).build()));
+
+        assertThat(run(wrap(groupMessageUpdate(1, 100, alice(), "/add?Milk")),
+            wrap(groupReplyUpdate(2, 101, alice(), "hello", 500))))
+            // the card stays open until the stream ends, which deletes it
+            .containsExactly(CARD.replace("Title: —", "Title: Milk"), "send: echo hello", "delete 500");
     }
 
     @Test
@@ -167,7 +180,7 @@ class CardFormsGroupTest {
         errorHandlerFactory.init();
         var executor = new TelegramClientMessageExecutor(telegramClient, errorHandlerFactory);
         return new TelegramUpdateHandler(commandsFactory, context -> Mono.just(true), executor,
-            List.of(), List.of(), List.of(), List.of(), List.of(),
+            List.of(), List.of(), textHandlers, List.of(), List.of(),
             new HelpGuardDeniedHandler(commandsFactory.getHelpCommand()), Fixtures.BOT_USERNAME, List.of(), List.of(),
             new DeletionTimers(new ExecutorMessageSender(executor), Schedulers.parallel()),
             new CallbackAnswers(executor, Duration.ofSeconds(3), Schedulers.parallel()),

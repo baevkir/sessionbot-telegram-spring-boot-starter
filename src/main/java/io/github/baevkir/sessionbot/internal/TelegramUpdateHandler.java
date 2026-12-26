@@ -479,7 +479,9 @@ public class TelegramUpdateHandler {
                 replaceOpen(member, update, conversations);
                 yield converse(member, folded(update, member, conversations), conversations, failed);
             }
-            case CONTINUE -> converse(member, folded(update, member, conversations), conversations, failed);
+            case CONTINUE -> refusedByCard(conversations.of(member), update)
+                ? converse(member, ConversationState.forBareUpdate(update), conversations, failed)
+                : converse(member, folded(update, member, conversations), conversations, failed);
             // a reply to a message of the bot that asked nothing: the member's own conversation stays as it was
             case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, failed);
             case NOT_YOURS -> refusedTap(update, labels()::notYours);
@@ -696,9 +698,16 @@ public class TelegramUpdateHandler {
         log.debug("A tap on an expired card in chat {}", update.getChatId());
         var keyboardDropped = Mono.fromCallable(() -> TappedMessages.refOf(update))
             .flatMap(Mono::justOrEmpty)
-            .map(ref -> ref.editKeyboard(null));
+            .<PartialBotApiMethod<?>>map(ref -> ref.editKeyboard(null))
+            .flatMap(drop -> Mono.fromCallable(() -> messageExecutor.executeOrThrow(drop))
+                .then(Mono.just(drop))
+                .onErrorResume(TelegramApiException.class, ex -> {
+                    // a card deleted on Save or Cancel has no keyboard left to drop
+                    log.debug("Telegram kept the keyboard of an expired card in chat {}", update.getChatId(), ex);
+                    return Mono.empty();
+                }));
         return Flux.concat(refusedTap(update, labels()::formExpired).flatMapIterable(DispatchOutcome::results),
-                executed(keyboardDropped))
+                keyboardDropped)
             .collectList()
             .map(results -> new DispatchOutcome(false, results));
     }

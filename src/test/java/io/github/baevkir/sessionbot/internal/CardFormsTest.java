@@ -33,6 +33,9 @@ import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.BotApiMethod;
@@ -47,6 +50,8 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -73,6 +78,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** A {@code @Form(layout = CARD)} record shown as one editable card, end to end through the update handler. */
+@ExtendWith(OutputCaptureExtension.class)
 class CardFormsTest {
 
     static final String CARD = "New task / Title: — / Who: Me / Every: — / Due: 25 Dec / Notify: Yes"
@@ -86,6 +92,7 @@ class CardFormsTest {
     private TelegramClient telegramClient;
     private ErrorHandlerFactory errorHandlerFactory;
     private List<TextHandler> textHandlers = List.of();
+    private boolean refuseKeyboards;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -225,13 +232,19 @@ class CardFormsTest {
     }
 
     @Test
-    void anOptionOutsideAnOnlyOptionsFieldIsClearedWithoutAPrompt() {
-        assertThat(run(Fixtures.commandWrapper("/size"), tap(2, 1001, "xl#at:0&form")))
+    void anOptionOutsideAnOnlyOptionsFieldKeepsTheValue() {
+        assertThat(run(Fixtures.commandWrapper("/size"), tap(2, 1001, "xl#at:0&form"), tap(3, 1001, "#form:save")))
             .containsExactly(
                 "send: Size / Size: Small | ✓ Small=s#at:0&form, Medium=m#at:0&form, 💾 Save=#form:save,"
                     + " ✖ Cancel=#form:cancel",
-                "edit 1001: Size / Size: — | Small=s#at:0&form, Medium=m#at:0&form, 💾 Save=#form:save,"
-                    + " ✖ Cancel=#form:cancel");
+                "send: saved Sized[size=s]", "delete 1001");
+    }
+
+    @Test
+    void aRejectedTypedValueKeepsTheValue() {
+        assertThat(run(Fixtures.commandWrapper("/add?Milk"), tap(2, 1001, "7#at:2&form"), tap(3, 1001, "#at:2&form"),
+            typed(4, "abc"), tap(5, 1001, "#form:save")))
+            .contains("send: saved NewTask[title=Milk, assignee=me, days=7, due=2026-12-25, remind=true]");
     }
 
     @Test
@@ -483,6 +496,42 @@ class CardFormsTest {
     }
 
     @Test
+    void aRenamedFieldTakesItsStartingValue() {
+        var described = run(Fixtures.commandWrapper("/renamed"), tap(2, 1001, "#form:save"));
+
+        assertThat(described.getFirst()).contains("Title: Milk");
+        assertThat(described).contains("send: saved Renamed[title=Milk]");
+    }
+
+    @Test
+    void aTapOnTheTickedOptionEditsNothing() {
+        assertThat(run(Fixtures.commandWrapper("/add"), tap(2, 1001, "me#at:1&form"))).containsExactly("send: " + CARD);
+    }
+
+    @Test
+    void aKeyboardDropTelegramRefusesIsQuiet(CapturedOutput output) {
+        refuseKeyboards = true;
+
+        assertThat(run(tap(1, 1001, "dad#at:1&form"))).containsExactly("keyboard 1001");
+        assertThat(tapAnswers()).containsExactly("This form has expired, start again");
+        assertThat(output).doesNotContain("Cannot execute");
+    }
+
+    @Test
+    void aReplyToAnotherMessageIsNotTheCards() {
+        textHandlers = List.of((context, text) -> Mono.just(sent(context.getChatId(), "echo " + text)));
+
+        assertThat(run(Fixtures.commandWrapper("/add"), reply(2, 999, "Milk")))
+            .containsExactly("send: " + CARD, "send: echo Milk");
+    }
+
+    @Test
+    void aStartingValueOutsideTheOptionsIsSaved() {
+        assertThat(run(Fixtures.commandWrapper("/grandma"), tap(2, 1001, "#form:save")))
+            .contains("send: saved EditTask[title=Milk, assignee=Grandma, days=null, due=null, remind=true]");
+    }
+
+    @Test
     void aCardsTapAfterARestartIsExpired() {
         run(Fixtures.commandWrapper("/add"));
         calls.clear();
@@ -544,6 +593,7 @@ class CardFormsTest {
         springContext.registerBean(Failing.class, Failing::new);
         springContext.registerBean(StartOptions.class, StartOptions::new);
         springContext.registerBean(Line.class, Line::new);
+        springContext.registerBean(RenamedValues.class, RenamedValues::new);
         telegramClient = mock(TelegramClient.class);
         try {
             when(telegramClient.execute(any(BotApiMethod.class)))
@@ -598,7 +648,7 @@ class CardFormsTest {
             command(new OtherCommands(), "ask"), command(new OtherCommands(), "size"),
             command(new OtherCommands(), "repeat"), command(new PlanCommands(), "plan"),
             command(new PlanCommands(), "dated"), command(new PlanCommands(), "faulty"),
-            command(new PlanCommands(), "summed")));
+            command(new PlanCommands(), "summed"), command(new OtherCommands(), "renamed")));
         var commandsFactory = new CommandsFactory(new HelpCommand(commands, labels), commands);
         commandsFactory.start();
         try {
@@ -635,8 +685,11 @@ class CardFormsTest {
     }
 
     /** Telegram's answer: a sent or edited message carrying its inline keyboard, {@code true} for anything else. */
-    private Serializable answer(BotApiMethod<?> method) {
+    private Serializable answer(BotApiMethod<?> method) throws TelegramApiException {
         calls.add(method);
+        if (refuseKeyboards && method instanceof EditMessageReplyMarkup) {
+            throw new TelegramApiRequestException("Bad Request: message to edit not found");
+        }
         if (method instanceof SendMessage send) {
             var message = Fixtures.message(Fixtures.CHAT_ID, nextMessageId.getAndIncrement(), send.getText());
             if (send.getReplyMarkup() instanceof InlineKeyboardMarkup keyboard) {
@@ -761,6 +814,18 @@ class CardFormsTest {
     public record Sized(@Parameter(displayName = "Size", rendering = @Rendering(onlyOptions = true, options = {
         @RenderingOption(value = "s", displayValue = "Small"), @RenderingOption(value = "m", displayValue = "Medium")}))
                         @Default("s") String size) {
+    }
+
+    @Form(layout = Form.Layout.CARD, title = "Renamed", values = RenamedValues.class)
+    public record Renamed(@Parameter(value = "name", displayName = "Title") String title) {
+    }
+
+    public static class RenamedValues implements FormValues<Renamed> {
+
+        @Override
+        public Mono<Renamed> values(FormContext form) {
+            return Mono.just(new Renamed("Milk"));
+        }
     }
 
     @Form(layout = Form.Layout.CARD, title = "Repeat")
@@ -996,6 +1061,11 @@ class CardFormsTest {
         @OnCommand(value = "size", description = "Pick a size")
         public SendMessage size(Sized sized, String chatId) {
             return sent(chatId, "saved " + sized);
+        }
+
+        @OnCommand(value = "renamed", description = "A card with a renamed field")
+        public SendMessage renamed(Renamed renamed, String chatId) {
+            return sent(chatId, "saved " + renamed);
         }
 
         @OnCommand(value = "ask", description = "Ask each field")

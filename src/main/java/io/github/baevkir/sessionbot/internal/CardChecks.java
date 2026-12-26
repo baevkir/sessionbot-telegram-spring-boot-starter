@@ -112,6 +112,10 @@ final class CardChecks {
                 throw misconfigured(commandId, method, where + " has a @Default of " + preset.value().length
                     + " values, but a field takes one value");
             }
+            if (component.getType().isPrimitive() && component.isAnnotationPresent(ShowWhen.class)) {
+                throw misconfigured(commandId, method, where + " is a primitive with @ShowWhen; a hidden field is "
+                    + "null in the record, so give it a boxed type");
+            }
             if (group) {
                 checkCardComponents(commandId, method, component.getType());
             }

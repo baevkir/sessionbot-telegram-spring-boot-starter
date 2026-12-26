@@ -119,7 +119,7 @@ final class CardForm {
                     membersOf(component.getType(), path, constructors)));
             } else {
                 var parameter = ParameterDescriptor.ofComponent(component, prefix);
-                result.add(new Field(parameter, parameter.getName(),
+                result.add(new Field(parameter, parameter.getName(), component.getName(),
                     Optional.ofNullable(component.getAnnotation(Default.class)), showWhen));
             }
         }
@@ -154,8 +154,8 @@ final class CardForm {
         Optional<Class<? extends FormCondition>> showWhen();
     }
 
-    /** A field: one answer position. */
-    record Field(ParameterDescriptor parameter, String path, Optional<Default> preset,
+    /** A field: one answer position; {@code component} is its record component's name, which a path may rename. */
+    record Field(ParameterDescriptor parameter, String path, String component, Optional<Default> preset,
                  Optional<Class<? extends FormCondition>> showWhen) implements Member {
     }
 

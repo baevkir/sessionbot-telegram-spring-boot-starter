@@ -60,6 +60,10 @@
   `Dispatch for … in chat … failed` instead of `Handling pipeline error in chat …`. A failed text, photo or other
   update outside a command no longer ends the chat's stream, so the updates queued behind it are kept.
 
+- `Response.Step` has one more kind, `Start` (#168): a `switch` over the steps without a `default` must handle it.
+- `form` is a dynamic parameter of the starter's own (#168), which marks a card's button: a button of the app's that
+  carries `#form` reads as a tap on a card, and one no open card shows is answered `form.expired`.
+
 ### Deprecated
 
 - `@BotCommand` and `@CommandMethod`, to be removed in 0.12.0 (#166). Use `@OnCommand` instead. To move a command,

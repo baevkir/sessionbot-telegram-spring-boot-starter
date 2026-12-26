@@ -53,7 +53,7 @@ final class CardContext implements FormContext {
     public <T> Optional<T> value(String path, Class<T> type) {
         return answer(path)
             .filter(answer -> !answer.isEmpty() && !CommandConstants.NULL_ANSWER.equals(answer))
-            .map(answer -> mapper.convertValue(answer, type));
+            .flatMap(answer -> converted(answer, type));
     }
 
     MethodDescriptor method() {
@@ -76,5 +76,14 @@ final class CardContext implements FormContext {
 
     void hide(String path) {
         hiddenPaths.add(path);
+    }
+
+    /** The answer as the record would get it; empty when it does not convert, as a rejected answer does not. */
+    private <T> Optional<T> converted(String answer, Class<T> type) {
+        try {
+            return Optional.ofNullable(mapper.convertValue(answer, type));
+        } catch (IllegalArgumentException ex) {
+            return Optional.empty();
+        }
     }
 }

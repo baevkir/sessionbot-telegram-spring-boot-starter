@@ -61,6 +61,8 @@ public final class ConversationState implements CommandContext {
     private List<AskedParameter> cardTextFields = List.of();
     /** The card's context, which its beans read; {@code null} before a card shows. */
     private CardContext cardContext;
+    /** What the card shows as last drawn; {@code null} while a field's keyboard shows on it. */
+    private CardStep.Drawing cardDrawing;
     private ContextState state = ContextState.open;
     private boolean pendingAnswersCommitted;
     /** The parameter the current step asks, recorded on each prompt it sends; {@code null} for none. */
@@ -410,6 +412,15 @@ public final class ConversationState implements CommandContext {
         return this;
     }
 
+    Optional<CardStep.Drawing> getCardDrawing() {
+        return Optional.ofNullable(cardDrawing);
+    }
+
+    ConversationState cardDrawing(CardStep.Drawing drawing) {
+        cardDrawing = drawing;
+        return this;
+    }
+
     /** The card's field open now; {@code null} when the card shows again. */
     public ConversationState cardAsks(AskedParameter field) {
         cardAsks = field;
@@ -434,11 +445,15 @@ public final class ConversationState implements CommandContext {
         if (formCard == null) {
             return false;
         }
-        var answersAField = targetRef(typed)
+        var target = targetRef(typed);
+        var answersAField = target
             .flatMap(ref -> prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst())
             .map(Prompt::asked)
             .isPresent();
-        return answersAField || cardField().isPresent();
+        var repliesElsewhere = target
+            .filter(ref -> !ref.equals(formCard) && prompts.stream().noneMatch(prompt -> prompt.ref().equals(ref)))
+            .isPresent();
+        return answersAField || !repliesElsewhere && cardField().isPresent();
     }
 
     /**

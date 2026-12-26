@@ -139,6 +139,12 @@ class CardChecksTest {
         assertThatCode(() -> new CommandsDispatcher(new MissingCommand(), context, false)).doesNotThrowAnyException();
     }
 
+    @Test
+    void aShowWhenOnAPrimitiveFails() {
+        assertFails(new PrimitiveShownCommand(), "Command 'primitiveshown', method take", "PrimitiveShown", "count",
+            "@ShowWhen", "primitive");
+    }
+
     private void assertFails(Object command, String... fragments) {
         assertThatThrownBy(() -> new CommandsDispatcher(command, context))
             .isInstanceOf(IllegalStateException.class)
@@ -250,6 +256,13 @@ class CardChecksTest {
         }
     }
 
+    @BotCommand(value = "primitiveshown", description = "Primitive shown")
+    public static class PrimitiveShownCommand {
+        @CommandMethod(arguments = "{title}&{count}")
+        public void take(PrimitiveShown form) {
+        }
+    }
+
     @BotCommand(value = "missing", description = "Missing")
     public static class MissingCommand {
         @CommandMethod(arguments = "{title}")
@@ -285,6 +298,10 @@ class CardChecksTest {
 
     @Form
     public record Defaulted(@Default("x") String title) {
+    }
+
+    @Form(layout = Form.Layout.CARD)
+    public record PrimitiveShown(String title, @ShowWhen(Always.class) @Default("0") int count) {
     }
 
     @Form

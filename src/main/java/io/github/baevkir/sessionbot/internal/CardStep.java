@@ -167,7 +167,8 @@ final class CardStep {
                             Source source, FormContext context) {
         return Flux.fromIterable(members)
             .concatMap(member -> switch (member) {
-                case CardForm.Field field -> fillField(conversation, method, field, source.of(field.path()), context);
+                case CardForm.Field field -> fillField(conversation, method, field, source.of(field.component()),
+                    context);
                 case CardForm.Section section -> section.values()
                     .map(values -> recordOf(values, context).defaultIfEmpty(Source.NONE))
                     .orElseGet(() -> Mono.just(source.of(section.path())))
@@ -266,10 +267,16 @@ final class CardStep {
                 conversation.cardAsks(null)
                     .showsCardTextFields(drawn.stream().flatMap(field -> field.textField().stream()).toList());
                 var shown = conversation.getFormCard();
+                var current = new Drawing(text, keyboard);
+                var unchanged = conversation.getCardDrawing().filter(current::equals).isPresent();
+                conversation.cardDrawing(current);
                 if (shown.isPresent()) {
-                    // the card is back, so the open field's text prompt has done its work
-                    return Flux.<PartialBotApiMethod<?>>just(shown.get().editText(text, ParseMode.HTML, keyboard))
-                        .concatWith(Flux.defer(() -> deleted(conversation, openPrompt)));
+                    // the card is back, so the open field's text prompt has done its work; Telegram refuses an
+                    // edit that changes nothing
+                    var edit = unchanged
+                        ? Flux.<PartialBotApiMethod<?>>empty()
+                        : Flux.<PartialBotApiMethod<?>>just(shown.get().editText(text, ParseMode.HTML, keyboard));
+                    return edit.concatWith(Flux.defer(() -> deleted(conversation, openPrompt)));
                 }
                 var send = SendMessage.builder()
                     .chatId(conversation.getChatId())
@@ -452,7 +459,7 @@ final class CardStep {
             return asked;
         }
         var ref = card.get();
-        return switch (asked) {
+        PartialBotApiMethod<?> shown = switch (asked) {
             case SendMessage send when send.getReplyMarkup() instanceof InlineKeyboardMarkup keyboard ->
                 ref.editText(send.getText(), send.getParseMode(), withBack(keyboard, conversation));
             case EditMessageReplyMarkup edit -> ref.editKeyboard(withBack(edit.getReplyMarkup(), conversation));
@@ -464,6 +471,11 @@ final class CardStep {
                 ref.editText(edit.getText(), edit.getParseMode(), withBack(edit.getReplyMarkup(), conversation));
             default -> asked;
         };
+        if (shown != asked) {
+            // the renderer's keyboard shows on the card in place of the last drawing
+            conversation.cardDrawing(null);
+        }
+        return shown;
     }
 
     private InlineKeyboardMarkup withBack(InlineKeyboardMarkup keyboard, ConversationState conversation) {
@@ -550,6 +562,10 @@ final class CardStep {
     }
 
     /** The values a record gives its members: none when no record covers them, else each component, null ones too. */
+    /** The card's text and keyboard as drawn. */
+    record Drawing(String text, InlineKeyboardMarkup keyboard) {
+    }
+
     private record Source(Object record, boolean covers) {
 
         static final Source NONE = new Source(null, false);

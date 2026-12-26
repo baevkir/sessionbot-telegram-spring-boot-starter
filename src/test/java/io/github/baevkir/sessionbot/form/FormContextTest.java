@@ -66,6 +66,15 @@ class FormContextTest {
     }
 
     @Test
+    void aValueThatDoesNotConvertReadsEmpty() {
+        var form = shown(Fixtures.commandWrapper("/plan?Milk&&&5"));
+        ((ConversationState) form.context()).write(3, List.of("abc"));
+
+        assertThat(form.value("reward.amount", Integer.class)).isEmpty();
+        assertThat(form.answer("reward.amount")).contains("abc");
+    }
+
+    @Test
     void aMemberHiddenEarlierReadsEmpty() {
         var form = shown(Fixtures.commandWrapper("/plan?Milk&hush"));
 
