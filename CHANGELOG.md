@@ -23,6 +23,19 @@
   - On a typed message, a reply that deletes itself after `sessionbot.telegram.refusal-ttl` (1 minute).
   - The conversation ends; in a private chat its prompts are deleted. It is logged at INFO without a stack trace.
 - `Text.plain()`: a text as Telegram shows it, without markup.
+- Card forms (#168): `@Form(layout = CARD)` shows a parameter record as one message the person edits in place and
+  saves.
+  - Each field is a control: ticked options with Other…, none for an optional field, ✏️ for a text field, one
+    button for a `Boolean`; Other… and ✏️ ask the field through its renderer on the card.
+  - Starting values come from the form's `values` (`FormValues`), whose record counts whole, else from `@Default`
+    (a value or a `FormValue`).
+  - `@ShowWhen` with a `FormCondition` hides a field or a group; `FormContext.of(context)` reads the other answers,
+    so options can depend on them. A record-typed component is a group, its fields named by path. `summary` (a
+    `FormSummary`) replaces the fields' lines.
+  - Save runs the method, refused while a required field is empty; a `Refusal` from the record or the method stays on
+    the card as a line. Cancel ends it.
+  - A tap on an expired card says so (`form.expired`) and takes its keyboard off.
+  - `Response.start(command, answers)` opens a command with answers by name from a bare handler's response.
 
 ### Changed
 
@@ -46,6 +59,10 @@
   group's already was (#171). An `ErrorHandler`'s answer to the tap now reaches it. The failure is logged as
   `Dispatch for … in chat … failed` instead of `Handling pipeline error in chat …`. A failed text, photo or other
   update outside a command no longer ends the chat's stream, so the updates queued behind it are kept.
+
+- `Response.Step` has one more kind, `Start` (#168): a `switch` over the steps without a `default` must handle it.
+- `form` is a dynamic parameter of the starter's own (#168), which marks a card's button: a button of the app's that
+  carries `#form` reads as a tap on a card, and one no open card shows is answered `form.expired`.
 
 ### Deprecated
 

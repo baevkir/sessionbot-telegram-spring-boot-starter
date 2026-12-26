@@ -550,6 +550,132 @@ Telegram lets a bot send about 20 messages a minute to one group, and a form sen
 group's forms short. A private conversation in a group asks every field privately; opened by a tap, it sends each
 prompt as a reply to that tap, which Telegram allows for several messages, so it needs no admin rights.
 
+#### Cards
+
+`@Form(layout = CARD)` shows the whole record as one message, a card, which the person edits in place and saves.
+Every field shows its value from the start, so a card suits a form that edits something as well as one that creates
+it:
+
+```java
+@Form(layout = Form.Layout.CARD, title = "New task")
+public record NewTask(
+    @Parameter(displayName = "Title") String title,
+    @Parameter(displayName = "Who", rendering = @Rendering(options = {
+        @RenderingOption(value = "me", displayValue = "Me"), @RenderingOption(value = "dad", displayValue = "Dad")}))
+    @Default("me") String assignee,
+    @Parameter(displayName = "Every", required = false, rendering = @Rendering(options = {
+        @RenderingOption(value = "1", displayValue = "Daily"), @RenderingOption(value = "7", displayValue = "Weekly")}))
+    Integer days,
+    @Parameter(displayName = "Due", required = false) @Default(provider = Today.class) LocalDate due,
+    @Parameter(displayName = "Notify") @Default("true") Boolean remind) {}
+
+@OnCommand(value = "add", description = "Add a task")
+public Mono<Screen> add(NewTask task) { ... }
+```
+
+```
+/add
+New task
+Title: —
+Who: Me
+Every: —
+Due: 25 Dec
+Notify: Yes
+[✏️ Title]
+[✓ Me] [Dad] [Other…]
+[✓ —] [Daily] [Weekly] [Other…]
+[—] [✓ 25 Dec]
+[✓ Notify]
+[💾 Save] [✖ Cancel]
+```
+
+Each field is a control, laid out as its renderer lays out its options, and every tap edits the card:
+
+- **Options** (from `@Rendering`, an `OptionsProvider` or an enum) with the current one ticked (`form.selected`).
+  "Other…" (`form.other`) ends the row of a field its options do not restrict, and reads `✓ value` while the value
+  matches none of them. A field without options but with a renderer of its own, a date or a time, has only that
+  button.
+- **None.** An optional field offers its option with an empty value, else `—` (`form.none`) first.
+- **A text field**, a `String` without options, shows its value in its line and has `✏️ Title` (`form.edit`).
+- **A `Boolean`** with two options is one button showing the current one; without options it reads `✓ Notify` or
+  `Notify`.
+- "Other…" and ✏️ ask the field through its renderer, without its options and Skip. A keyboard (the calendar, the
+  hour grid) takes the card's place with a Back row (`form.back`); a text prompt is sent under the card and deleted
+  once answered.
+- Values read in the viewer's language: a date by `form.date`, or `form.dateWithYear` outside the current year, a time
+  as `HH:mm`, an option by its display value, a `Boolean` without options as Yes or No.
+
+A button carries the form marker beside what it does: `dad#at:1&form` picks an option, `#form&skip:2` sets none,
+`#at:0&form` opens a field, `#form:save`, `#form:cancel` and `#form:back` save, cancel and go back.
+
+**Starting values.** When the card opens, each field without an answer gets one: the form's `values` (a
+`FormValues<R>` bean), else its `@Default`, a value or a `FormValue` provider. A record from `values` counts whole:
+each component is its field's starting value, a `null` one too, so an optional field starts at none, a required one
+unanswered, and no `@Default` applies to it. A `values` that gives nothing, as an empty `Mono` from a form that
+creates, leaves the fields to their `@Default`. An answer given with the command (`/add Buy milk`) or by
+`Response.start` stays. Starting values are read once, when the card opens.
+
+```java
+@Form(layout = Form.Layout.CARD, title = "Edit task", values = StoredTask.class)
+public record EditTask(...) {}
+
+@Component
+class StoredTask implements FormValues<EditTask> {
+    public Mono<EditTask> values(FormContext form) {
+        return Mono.justOrEmpty(form.action(EditTaskAction.class)).flatMap(action -> tasks.find(action.id()));
+    }
+}
+```
+
+**Conditions and dependent options.** `@ShowWhen(Recurring.class)` on a field or a group hides it while the
+`FormCondition` bean answers false or nothing. Conditions run on every drawing, member by member in declaration order.
+A hidden member is not on the card, is not required and is `null` in the record; its answer is kept for when it
+shows. `FormContext.of(context)`, empty outside a card, reads the form as it would be saved: `answer(path)`,
+`value(path, type)` and the `action(type)` that opened it, so an `OptionsProvider` can offer options that depend on
+another field.
+
+**Groups.** A record-typed component is a group, a section of the card in its place; groups nest. Its fields are named
+by their path (`reward.amount`), in `FormContext` and in an `arguments` template alike. `@Group(values = …)` gives a
+group its own starting values. A hidden group is `null` in the record. `@Form(summary = …)` names a `FormSummary` bean
+whose text replaces the fields' lines.
+
+**Typed text.** A reply to a field's prompt answers that field. A message that replies to nothing, or to the card,
+goes to the field being asked, else to the first visible required text field without a value. With neither, or for a
+reply to another message, the card does not take it: the bot's handlers get it, and the card stays open. In a group
+only a reply to the card or to one of its prompts reaches the card.
+
+An answer the field does not take, a value outside `onlyOptions` or text that does not convert, is refused and the
+field keeps the value it had.
+
+**Save and Cancel.** 💾 Save is refused while a visible required field has no value, with the toast `form.missing`
+naming them. Otherwise the record is built and the method runs: its results are shown, then the card and the form's
+prompts are deleted. A `Refusal` from the record's compact constructor or from the method keeps the card open, with
+its text as a line under the card until the next change; any other exception is the command's error. ✖ Cancel ends
+the conversation without running the method.
+
+**Expiry.** A tap on a card that no open conversation shows, after a restart, `chat-idle-ttl`, Save, Cancel or
+another command, is answered `form.expired` and the card loses its keyboard. In a group a card is its member's: another
+member's tap gets `conversation.notYours`.
+
+**Opening a card from a handler.** `Response.start` opens a command as if the person had typed it, with answers given
+by name (a path for a group's field), after the response's other steps:
+
+```java
+@Component
+class TaskText implements TextHandler {
+    public Publisher<?> handle(CommandContext context, String text) {
+        return Mono.just(Response.start("add", Map.of("title", text)));
+    }
+}
+```
+
+The command goes through the command path, so auth and guards apply as for a typed one, and the conversation it opens
+takes the chat's or member's next update. Only a bare handler's response opens it: a `TextHandler`, `PhotoHandler`,
+`DocumentHandler`, `ContactHandler`, `UpdateHandler` or `BotMembershipHandler`; a handler of an update that is neither
+a message nor a tap opens it only in a private chat. In any other response, a command's, an action's, a prompt's or an
+error handler's, it is dropped with a WARN, as is a command the bot does not have and a name the matched method does
+not take.
+
 ### Answers by position
 
 Each answer has a position: its place in the method's template, which for an `@OnCommand` without `arguments` and

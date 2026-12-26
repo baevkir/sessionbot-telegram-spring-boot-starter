@@ -15,8 +15,10 @@ import org.telegram.telegrambots.meta.api.objects.User;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -55,13 +57,21 @@ public class DispatcherBotCommand implements RegisteredCommand {
     public Publisher<? extends PartialBotApiMethod<?>> process(ConversationState commandContext) {
         Assert.isTrue(!ContextState.close.equals(commandContext.getState()), "Cannot process closed context");
         log.debug("Processing command '{}' (state={})", commandsDispatcher.getCommandId(), commandContext.getState());
+        var answeredBefore = new ArrayList<>(commandContext.getCommittedAnswers());
         commandsDispatcher.place(commandContext);
         // an answer outside its options, or one that does not convert, is asked again before anything runs; the
         // check may call a provider
         return commandsDispatcher.rejectedAnswer(commandContext)
-            .<Publisher<? extends PartialBotApiMethod<?>>>map(rejected -> reask(commandContext, rejected))
-            .switchIfEmpty(Mono.fromSupplier(() -> dispatch(commandContext)))
+            .<Publisher<? extends PartialBotApiMethod<?>>>map(rejected -> reask(commandContext, rejected,
+                answeredBefore))
+            .switchIfEmpty(commandsDispatcher.cardConditions(commandContext)
+                .then(Mono.fromSupplier(() -> dispatch(commandContext))))
             .flatMapMany(Flux::from);
+    }
+
+    @Override
+    public void placeNamed(ConversationState conversation, Map<String, String> answers) {
+        commandsDispatcher.placeNamed(conversation, answers);
     }
 
     @Override
@@ -94,10 +104,19 @@ public class DispatcherBotCommand implements RegisteredCommand {
         return commandsDispatcher;
     }
 
+    /** Asks a rejected answer again; on a card the field keeps the value the answer replaced. */
     private Publisher<? extends PartialBotApiMethod<?>> reask(ConversationState commandContext,
-                                                              CommandsDispatcher.RejectedAnswer rejected) {
-        commandContext.clearAnswer(rejected.index())
-            .asking(new AskedParameter(rejected.parameter().getName(), rejected.index()))
+                                                              CommandsDispatcher.RejectedAnswer rejected,
+                                                              List<String> answeredBefore) {
+        var index = rejected.index();
+        var previous = index < answeredBefore.size() ? answeredBefore.get(index) : null;
+        var onCard = rejected.method().formOf(rejected.parameter()).flatMap(ParameterRecord::card).isPresent();
+        if (onCard && previous != null) {
+            commandContext.write(index, List.of(previous));
+        } else {
+            commandContext.clearAnswer(index);
+        }
+        commandContext.asking(new AskedParameter(rejected.parameter().getName(), index))
             .startProgress();
         return commandsDispatcher.reask(commandContext, rejected);
     }
@@ -118,10 +137,15 @@ public class DispatcherBotCommand implements RegisteredCommand {
         log.debug("Command '{}' complete, cleaning up question/answer messages", commandsDispatcher.getCommandId());
         var removeOldMessages = Flux.defer(() -> Flux.fromIterable(conversationMessages(commandContext)))
             .concatMapIterable(message -> message.delete().stream().toList());
-        return Flux.concat(
-            invocationResult.getInvocation(),
-            removeOldMessages
-        );
+        var completed = Flux.<PartialBotApiMethod<?>>concat(invocationResult.getInvocation(), removeOldMessages);
+        if (!invocationResult.isCardSave()) {
+            return completed;
+        }
+        // a refusal from the method leaves the card open with its text, and deletes nothing
+        return completed.onErrorResume(error -> Refusals.in(error).isPresent(), error -> {
+            commandContext.startProgress();
+            return invocationResult.getCardRefusal().apply(Refusals.in(error).orElseThrow());
+        });
     }
 
     /**

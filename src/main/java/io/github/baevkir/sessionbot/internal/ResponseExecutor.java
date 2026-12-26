@@ -17,6 +17,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -41,7 +42,13 @@ public class ResponseExecutor {
     }
 
     public Flux<PartialBotApiMethod<?>> execute(Response response, CommandContext context) {
-        return carryOut(response, context, screens, (step, shown) -> {
+        return execute(response, context, start -> dropped(start, context));
+    }
+
+    /** As {@link #execute(Response, CommandContext)}, handing each {@link Response.Start} step to {@code starts}. */
+    public Flux<PartialBotApiMethod<?>> execute(Response response, CommandContext context,
+                                                Consumer<Response.Start> starts) {
+        return carryOut(response, context, screens, starts, (step, shown) -> {
         });
     }
 
@@ -52,18 +59,18 @@ public class ResponseExecutor {
      * conversation sent it.
      */
     public Flux<PartialBotApiMethod<?>> prompt(Response response, ConversationState conversation) {
-        return carryOut(response, conversation, screens.forPrompt(conversation),
+        return carryOut(response, conversation, screens.forPrompt(conversation), start -> dropped(start, conversation),
             (step, shown) -> record(step, shown, conversation));
     }
 
     private Flux<PartialBotApiMethod<?>> carryOut(Response response, CommandContext context,
-                                                  MessageScreenSender sender,
+                                                  MessageScreenSender sender, Consumer<Response.Start> starts,
                                                   BiConsumer<Response.Step, MessageScreenSender.Shown> outcome) {
         return Flux.defer(() -> {
             var viewer = context.getUser();
             var calls = response.steps().stream()
                 .<Supplier<Flux<MessageScreenSender.Shown>>>map(step -> {
-                    var call = call(step, context, viewer, sender);
+                    var call = call(step, context, viewer, sender, starts);
                     return () -> Flux.from(call.get()).doOnNext(shown -> outcome.accept(step, shown));
                 })
                 .toList();
@@ -91,7 +98,8 @@ public class ResponseExecutor {
 
     /** The step's call, its screen rendered now; it emits where each screen it shows ended up. */
     private Supplier<Publisher<MessageScreenSender.Shown>> call(Response.Step step, CommandContext context, User viewer,
-                                                                MessageScreenSender sender) {
+                                                                MessageScreenSender sender,
+                                                                Consumer<Response.Start> starts) {
         var chatId = context.getChatId();
         return switch (step) {
             case Response.OnCard onCard -> {
@@ -127,7 +135,13 @@ public class ResponseExecutor {
             case Response.Remove remove -> () -> Flux.fromIterable(remove.messages())
                 .concatMap(this::remove)
                 .then(Mono.empty());
+            case Response.Start start -> () -> Mono.<MessageScreenSender.Shown>fromRunnable(() -> starts.accept(start));
         };
+    }
+
+    private static void dropped(Response.Start start, CommandContext context) {
+        log.warn("Response.start('{}') in chat {} dropped: only a bare handler's response opens a command",
+            start.command(), context.getChatId());
     }
 
     /** Records what a prompt's step showed: an edit is kept, a card step's new message may move the card. */

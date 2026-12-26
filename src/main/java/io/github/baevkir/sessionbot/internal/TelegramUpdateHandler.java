@@ -54,10 +54,11 @@ import reactor.util.context.ContextView;
 import java.io.Serializable;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -412,7 +413,8 @@ public class TelegramUpdateHandler {
                 var raw = update.getUpdate();
                 var context = CommandContext.of(raw);
                 return updateHandlerFor(raw)
-                    .map(handler -> admittedQuietly(context, raw, handler))
+                    .map(handler -> admittedQuietly(context, raw, handler,
+                        executed(resolved(() -> handler.handle(context, raw), context), context)))
                     .orElseGet(() -> {
                         log.debug("No handler for update {} ({})", raw.getUpdateId(), UpdateKinds.name(raw));
                         return Flux.empty();
@@ -448,13 +450,18 @@ public class TelegramUpdateHandler {
         }
         if (!update.getUpdate().hasMessage() && !update.getUpdate().hasCallbackQuery()) {
             // an edit, a reaction, a membership change, …: handled in turn, never part of a conversation
-            return dispatchOther(update)
+            return dispatchOther(update, inPrivateChat(update) ? opened -> conversations.put(null, opened) : null)
                 .collectList()
                 .map(results -> new DispatchOutcome(false, results));
         }
         if (!GroupChats.isGroup(update.getChatType())) {
+            if (CardStep.isCardTap(update) && !conversations.of(null).ownsCardTap(update)) {
+                return expiredCardTap(update);
+            }
             // any chat but a group has one conversation, whoever sends: its close ends the chat's stream
-            var context = folded(update, null, conversations);
+            var context = refusedByCard(conversations.of(null), update)
+                ? ConversationState.forBareUpdate(update)
+                : folded(update, null, conversations);
             // a failed command ends the stream as its close would; a bare update's failure keeps those queued behind it
             return Flux.defer(() -> dispatch(context, continued -> conversations.put(null, continued)))
                 .collectList()
@@ -472,20 +479,32 @@ public class TelegramUpdateHandler {
                 replaceOpen(member, update, conversations);
                 yield converse(member, folded(update, member, conversations), conversations, failed);
             }
-            case CONTINUE -> converse(member, folded(update, member, conversations), conversations, failed);
+            case CONTINUE -> refusedByCard(conversations.of(member), update)
+                ? converse(member, ConversationState.forBareUpdate(update), conversations, failed)
+                : converse(member, folded(update, member, conversations), conversations, failed);
             // a reply to a message of the bot that asked nothing: the member's own conversation stays as it was
             case BARE -> converse(member, ConversationState.forBareUpdate(update), conversations, failed);
             case NOT_YOURS -> refusedTap(update, labels()::notYours);
             case STALE -> refusedTap(update, labels()::staleAction);
+            case EXPIRED -> expiredCardTap(update);
             case IGNORE -> {
                 log.debug("Ignoring update {} in chat {}: it is meant for another bot or member",
                     update.getUpdate().getUpdateId(), update.getChatId());
                 yield Mono.just(new DispatchOutcome(false, List.of()));
             }
-            case ELSEWHERE -> dispatchOther(update)
+            case ELSEWHERE -> dispatchOther(update, opened -> {
+                    replaceOpen(member, update, conversations);
+                    conversations.put(member, opened);
+                })
                 .collectList()
                 .map(results -> new DispatchOutcome(false, results));
         };
+    }
+
+    /** Whether {@code update} is a typed message the open card has no field for: it goes to the handlers instead. */
+    private static boolean refusedByCard(ConversationState conversation, UpdateWrapper update) {
+        return conversation.isOpen() && conversation.getFormCard().isPresent() && update.getUpdate().hasMessage()
+            && !update.isCommand() && !conversation.cardTakes(update);
     }
 
     /** The update folded into the member's conversation, which it then is. */
@@ -541,7 +560,7 @@ public class TelegramUpdateHandler {
                     .filter(ShownRefusal.class::isInstance)
                     .map(answer -> ((ShownRefusal) answer).text())
                     .toList();
-                var refused = !refusedTexts.isEmpty() || refusalIn(error).isPresent();
+                var refused = !refusedTexts.isEmpty() || Refusals.in(error).isPresent();
                 logFailure(error, context, refusedTexts);
                 var shown = Flux.fromIterable(resolved)
                     .concatMap(answer -> answer instanceof ShownRefusal refusal
@@ -561,7 +580,7 @@ public class TelegramUpdateHandler {
     /** A refusal, shown or handled by the app, at INFO without a stack trace; anything else at WARN with the error. */
     private void logFailure(Throwable error, CommandContext context, List<String> refusedTexts) {
         var texts = refusedTexts.isEmpty()
-            ? refusalIn(error).map(refusal -> List.of(refusalText(refusal, context))).orElse(List.of())
+            ? Refusals.in(error).map(refusal -> List.of(refusalText(refusal, context))).orElse(List.of())
             : refusedTexts;
         if (texts.isEmpty()) {
             log.warn("Dispatch for {} in chat {} failed", userName(context), context.getChatId(), error);
@@ -623,24 +642,7 @@ public class TelegramUpdateHandler {
 
     /** The refusal's text as its viewer reads it, without markup; the generic error's when a label is missing. */
     private String refusalText(Refusal refusal, CommandContext context) {
-        try {
-            return labels().resolveLabels(refusal.text(), context.getUser()).plain();
-        } catch (RuntimeException unresolved) {
-            log.warn("The refusal {} in chat {} cannot be resolved, so the generic error is shown",
-                refusal.getMessage(), context.getChatId(), unresolved);
-            return labels().errorGeneric(context);
-        }
-    }
-
-    /** The first refusal in the error's cause chain; a cause that loops back ends the chain. */
-    private static Optional<Refusal> refusalIn(Throwable error) {
-        var seen = new HashSet<Throwable>();
-        for (var current = error; current != null && seen.add(current); current = current.getCause()) {
-            if (current instanceof Refusal refusal) {
-                return Optional.of(refusal);
-            }
-        }
-        return Optional.empty();
+        return Refusals.text(refusal, context, labels()).plain();
     }
 
     /**
@@ -684,6 +686,28 @@ public class TelegramUpdateHandler {
             .text(text.apply(CommandContext.of(update.getUpdate())))
             .build();
         return executed(Mono.just(answer))
+            .collectList()
+            .map(results -> new DispatchOutcome(false, results));
+    }
+
+    /**
+     * A card's tap that no open conversation owns, after a restart, the idle TTL, Save, Cancel or another command: it
+     * says the form expired and takes the keyboard off the tapped message, never folding.
+     */
+    private Mono<DispatchOutcome> expiredCardTap(UpdateWrapper update) {
+        log.debug("A tap on an expired card in chat {}", update.getChatId());
+        var keyboardDropped = Mono.fromCallable(() -> TappedMessages.refOf(update))
+            .flatMap(Mono::justOrEmpty)
+            .<PartialBotApiMethod<?>>map(ref -> ref.editKeyboard(null))
+            .flatMap(drop -> Mono.fromCallable(() -> messageExecutor.executeOrThrow(drop))
+                .then(Mono.just(drop))
+                .onErrorResume(TelegramApiException.class, ex -> {
+                    // a card deleted on Save or Cancel has no keyboard left to drop
+                    log.debug("Telegram kept the keyboard of an expired card in chat {}", update.getChatId(), ex);
+                    return Mono.empty();
+                }));
+        return Flux.concat(refusedTap(update, labels()::formExpired).flatMapIterable(DispatchOutcome::results),
+                keyboardDropped)
             .collectList()
             .map(results -> new DispatchOutcome(false, results));
     }
@@ -950,7 +974,7 @@ public class TelegramUpdateHandler {
                 .filter(handler -> handler.supports(contact))
                 .findFirst()
                 .map(handler -> dispatchBare(context, "contact " + contact.getUserId(),
-                    bareContext -> handler.handle(bareContext, contact))));
+                    bareContext -> handler.handle(bareContext, contact), continueIn)));
         if (contactDispatch.isPresent()) {
             return contactDispatch;
         }
@@ -959,7 +983,7 @@ public class TelegramUpdateHandler {
                 .filter(handler -> handler.supports(document))
                 .findFirst()
                 .map(handler -> dispatchBare(context, "document '" + document.getFileName() + "'",
-                    bareContext -> handler.handle(bareContext, document))));
+                    bareContext -> handler.handle(bareContext, document), continueIn)));
         if (documentDispatch.isPresent()) {
             return documentDispatch;
         }
@@ -967,7 +991,8 @@ public class TelegramUpdateHandler {
             .flatMap(photos -> photoHandlers.stream()
                 .filter(handler -> handler.supports(photos))
                 .findFirst()
-                .map(handler -> dispatchBare(context, "photo", bareContext -> handler.handle(bareContext, photos))));
+                .map(handler -> dispatchBare(context, "photo", bareContext -> handler.handle(bareContext, photos),
+                    continueIn)));
         if (photoDispatch.isPresent()) {
             return photoDispatch;
         }
@@ -976,8 +1001,9 @@ public class TelegramUpdateHandler {
             var otherDispatch = updateHandlerFor(update.getUpdate())
                 .map(handler -> handler.requiresAuthorization(update.getUpdate())
                     ? dispatchBare(context, UpdateKinds.name(update.getUpdate()),
-                        bareContext -> handler.handle(bareContext, update.getUpdate()))
-                    : unchecked(context, () -> handler.handle(context, update.getUpdate())));
+                        bareContext -> handler.handle(bareContext, update.getUpdate()), continueIn)
+                    : unchecked(context, handled(() -> handler.handle(context, update.getUpdate()), context,
+                        continueIn)));
             if (otherDispatch.isPresent()) {
                 return otherDispatch;
             }
@@ -989,7 +1015,8 @@ public class TelegramUpdateHandler {
             .flatMap(text -> textHandlers.stream()
                 .filter(handler -> handler.supports(text))
                 .findFirst()
-                .map(handler -> dispatchBare(context, "text", bareContext -> handler.handle(bareContext, text))));
+                .map(handler -> dispatchBare(context, "text", bareContext -> handler.handle(bareContext, text),
+                    continueIn)));
     }
 
     /** Reply handlers get the text first, then the text handlers, then the router; an unrouted one shows /help. */
@@ -998,7 +1025,7 @@ public class TelegramUpdateHandler {
         Mono<Flux<PartialBotApiMethod<?>>> unclaimed = Mono.fromSupplier(() -> textHandlers.stream()
             .filter(handler -> handler.supports(text))
             .findFirst()
-            .map(handler -> executed(resolved(() -> handler.handle(context, text), context), context))
+            .map(handler -> handled(() -> handler.handle(context, text), context, continueIn))
             .orElseGet(() -> textRouters.isEmpty() ? help(context) : route(context, text, continueIn)));
         return authorizedBare(context, "text",
             () -> claimFrom(0, context, text)
@@ -1025,7 +1052,7 @@ public class TelegramUpdateHandler {
             .map(Optional::of)
             .defaultIfEmpty(Optional.empty())
             .flatMapMany(routed -> routed
-                .map(update -> dispatchRouted(update, continueIn))
+                .map(update -> dispatchRouted(update, Map.of(), continueIn))
                 .orElseGet(() -> help(context)));
     }
 
@@ -1071,9 +1098,13 @@ public class TelegramUpdateHandler {
      * A routed command goes through the command path like a typed one. Its step never ends the chat's
      * stream, so texts queued behind it are kept; while it waits for input, the next update folds into it.
      */
-    private Flux<PartialBotApiMethod<?>> dispatchRouted(UpdateWrapper routedUpdate, Consumer<ConversationState> continueIn) {
+    private Flux<PartialBotApiMethod<?>> dispatchRouted(UpdateWrapper routedUpdate, Map<String, String> answers,
+                                                       Consumer<ConversationState> continueIn) {
         var routed = ConversationState.forCommand(routedUpdate);
-        log.debug("Routing text in chat {} to command '{}'", routed.getChatId(), routed.getCommand());
+        log.debug("Routing an update in chat {} to command '{}'", routed.getChatId(), routed.getCommand());
+        if (!answers.isEmpty()) {
+            commandsFactory.getCommand(routed.getCommand()).placeNamed(routed, answers);
+        }
         return dispatchCommand(routed)
             .doOnComplete(() -> {
                 if (!ContextState.close.equals(routed.getState())) {
@@ -1083,9 +1114,47 @@ public class TelegramUpdateHandler {
     }
 
     private Flux<PartialBotApiMethod<?>> dispatchBare(ConversationState context, String description,
-                                                     Function<CommandContext, Publisher<?>> handling) {
-        return authorizedBare(context, description,
-            () -> executed(resolved(() -> handling.apply(context), context), context));
+                                                     Function<CommandContext, Publisher<?>> handling,
+                                                     Consumer<ConversationState> continueIn) {
+        return authorizedBare(context, description, () -> handled(() -> handling.apply(context), context, continueIn));
+    }
+
+    /**
+     * A bare handler's methods, executed, then the command its {@link Response#start} opens, dispatched as a routed
+     * command with the answers given. {@code continueIn} takes the conversation it opens; {@code null} when the update
+     * opens none.
+     */
+    private Flux<PartialBotApiMethod<?>> handled(Supplier<? extends Publisher<?>> handling, ConversationState context,
+                                                Consumer<ConversationState> continueIn) {
+        var first = new AtomicReference<Response.Start>();
+        Consumer<Response.Start> starts = start -> {
+            if (!first.compareAndSet(null, start)) {
+                log.warn("Response.start('{}') in chat {} dropped: the response already starts '{}'", start.command(),
+                    context.getChatId(), first.get().command());
+            }
+        };
+        return Flux.concat(
+            executed(resolved(handling, context, starts), context),
+            Flux.defer(() -> Optional.ofNullable(first.get())
+                .map(start -> started(start, context, continueIn))
+                .orElseGet(Flux::empty)));
+    }
+
+    private Flux<PartialBotApiMethod<?>> started(Response.Start start, ConversationState context,
+                                                Consumer<ConversationState> continueIn) {
+        if (continueIn == null) {
+            log.warn("Response.start('{}') in chat {} dropped: an update that is neither a message nor a tap opens a "
+                + "command only in a private chat", start.command(), context.getChatId());
+            return Flux.empty();
+        }
+        if (!namesACommand(start.command())) {
+            log.warn("Response.start('{}') in chat {} started nothing: the bot has no such command", start.command(),
+                context.getChatId());
+            return Flux.empty();
+        }
+        var update = UpdateWrapper.typed(context.getCommandUpdate().getUpdate(),
+            CommandConstants.COMMAND_START + start.command());
+        return dispatchRouted(update, start.answers(), continueIn);
     }
 
     /** Runs {@code step} once the {@link AuthInterceptor} admits the sender; its errors become command errors. */
@@ -1107,14 +1176,16 @@ public class TelegramUpdateHandler {
     /**
      * A chat's update that is neither a message nor a tap: a membership change goes to every membership handler,
      * anything else to the first {@link UpdateHandler} that supports it. A refused sender's update is dropped quietly.
+     * {@code continueIn} takes the conversation a handler's {@link Response#start} opens; {@code null} when it opens
+     * none.
      */
-    private Flux<PartialBotApiMethod<?>> dispatchOther(UpdateWrapper update) {
+    private Flux<PartialBotApiMethod<?>> dispatchOther(UpdateWrapper update, Consumer<ConversationState> continueIn) {
         var raw = update.getUpdate();
         var context = ConversationState.forBareUpdate(update);
         if (raw.hasMyChatMember() && !membershipHandlers.isEmpty()) {
             var change = BotMembership.of(raw.getMyChatMember());
             return Flux.fromIterable(membershipHandlers)
-                .concatMap(handler -> executed(resolved(() -> handler.changed(context, change), context), context)
+                .concatMap(handler -> handled(() -> handler.changed(context, change), context, continueIn)
                     .onErrorResume(error -> {
                         log.warn("{} failed on the bot's membership in chat {}", handler.getClass().getName(),
                             context.getChatId(), error);
@@ -1123,7 +1194,8 @@ public class TelegramUpdateHandler {
         }
         // a failure must not end the chat's stream: that would throw away the conversation the update stayed out of
         return updateHandlerFor(raw)
-            .map(handler -> admittedQuietly(context, raw, handler).onErrorResume(error -> {
+            .map(handler -> admittedQuietly(context, raw, handler,
+                handled(() -> handler.handle(context, raw), context, continueIn)).onErrorResume(error -> {
                 log.warn("{} failed on update {} ({}) in chat {}", handler.getClass().getName(), raw.getUpdateId(),
                     UpdateKinds.name(raw), context.getChatId(), error);
                 return Flux.empty();
@@ -1136,7 +1208,8 @@ public class TelegramUpdateHandler {
     }
 
     /** Handles once the AuthInterceptor admits the sender, when the handler asks for it; a refusal answers nothing. */
-    private Flux<PartialBotApiMethod<?>> admittedQuietly(CommandContext context, Update raw, UpdateHandler handler) {
+    private Flux<PartialBotApiMethod<?>> admittedQuietly(CommandContext context, Update raw, UpdateHandler handler,
+                                                        Flux<PartialBotApiMethod<?>> handled) {
         var admitted = handler.requiresAuthorization(raw) && context.getUser() != null
             ? authInterceptor.intercept(context)
             : Mono.just(true);
@@ -1146,13 +1219,13 @@ public class TelegramUpdateHandler {
                     UpdateKinds.name(raw), userName(context));
                 return Flux.empty();
             }
-            return unchecked(context, () -> handler.handle(context, raw));
+            return unchecked(context, handled);
         });
     }
 
     /** A handler's results, executed; its errors become command errors, as the other bare handlers' do. */
-    private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Supplier<Publisher<?>> handling) {
-        return executed(resolved(handling, context), context)
+    private Flux<PartialBotApiMethod<?>> unchecked(CommandContext context, Flux<PartialBotApiMethod<?>> handled) {
+        return handled
             .onErrorMap(error -> error instanceof BotCommandException ? error
                 : new BotCommandException(context, error));
     }
@@ -1181,19 +1254,33 @@ public class TelegramUpdateHandler {
      * The handler runs on subscription, and a null result fails like any other handler failure.
      */
     private Flux<PartialBotApiMethod<?>> resolved(Supplier<? extends Publisher<?>> handling, CommandContext context) {
+        return resolved(handling, context, null);
+    }
+
+    /** As {@link #resolved(Supplier, CommandContext)}, handing a response's starts to {@code starts} when given. */
+    private Flux<PartialBotApiMethod<?>> resolved(Supplier<? extends Publisher<?>> handling, CommandContext context,
+                                                 Consumer<Response.Start> starts) {
         return Flux.defer(() -> {
             var result = Objects.requireNonNull(handling.get(), "A handler returned null");
-            return Flux.from(InvocationResultResolver.of(result, response -> carriedOut(response, context)).resolve())
+            return Flux.from(InvocationResultResolver.of(result, response -> carriedOut(response, context, starts))
+                    .resolve())
                 .map(method -> (PartialBotApiMethod<?>) method);
         });
     }
 
-    private Publisher<? extends PartialBotApiMethod<?>> carriedOut(Response response, CommandContext context) {
+    private Publisher<? extends PartialBotApiMethod<?>> carriedOut(Response response, CommandContext context,
+                                                                   Consumer<Response.Start> starts) {
         if (responses == null) {
             return Flux.error(new IllegalStateException("A handler returned a Screen or a Response, but this "
                 + "TelegramUpdateHandler has no ResponseExecutor"));
         }
-        return responses.execute(response, context);
+        return starts == null ? responses.execute(response, context) : responses.execute(response, context, starts);
+    }
+
+    /** Whether the update comes from a private chat: its id is the sender's. */
+    private static boolean inPrivateChat(UpdateWrapper update) {
+        var sender = update.getFrom();
+        return sender != null && String.valueOf(sender.getId()).equals(update.getChatId());
     }
 
     private Flux<PartialBotApiMethod<?>> executed(Publisher<? extends PartialBotApiMethod<?>> messages) {

@@ -50,7 +50,7 @@ final class RendererChecks {
                                                      ParameterDescriptor field, String renderer) {
         return new IllegalStateException("Command '" + commandId + "', method " + method.getMethod().getName()
             + ": the form field '" + field.getName() + "' of " + form.type().getSimpleName() + " names the "
-            + "ScreenParameterRenderer " + renderer + "; a form shows each field in its own message, so give it a "
+            + "ScreenParameterRenderer " + renderer + "; a form shows its fields in messages of its own, so give it a "
             + "ParameterRenderer");
     }
 }

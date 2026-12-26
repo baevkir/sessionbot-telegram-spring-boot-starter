@@ -4,6 +4,7 @@ import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.DynamicParameters;
 import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.UpdateWrapper;
+import io.github.baevkir.sessionbot.form.FormContext;
 import org.springframework.util.Assert;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.message.MaybeInaccessibleMessage;
@@ -50,6 +51,18 @@ public final class ConversationState implements CommandContext {
     private List<AskedParameter> formFields = List.of();
     /** The message a screen prompt sent in place of the card; {@code null} while the card is the opening one. */
     private Message card;
+    /** The message a card form shows in; {@code null} until it is sent. */
+    private MessageRef formCard;
+    /** Whether the card form opened, its starting values written. */
+    private boolean cardOpened;
+    /** The card's field open now, asked on the card or by its own prompt; {@code null} while the card shows. */
+    private AskedParameter cardAsks;
+    /** The card's visible required text fields, in member order, which a typed message may fill. */
+    private List<AskedParameter> cardTextFields = List.of();
+    /** The card's context, which its beans read; {@code null} before a card shows. */
+    private CardContext cardContext;
+    /** What the card shows as last drawn; {@code null} while a field's keyboard shows on it. */
+    private CardStep.Drawing cardDrawing;
     private ContextState state = ContextState.open;
     private boolean pendingAnswersCommitted;
     /** The parameter the current step asks, recorded on each prompt it sends; {@code null} for none. */
@@ -353,6 +366,107 @@ public final class ConversationState implements CommandContext {
         return card != null ? Optional.of(card) : getOpeningCallbackMessage();
     }
 
+    /** The message the card form shows in, once sent. */
+    public Optional<MessageRef> getFormCard() {
+        return Optional.ofNullable(formCard);
+    }
+
+    /** The card form shows in {@code ref}. */
+    public ConversationState showsCard(MessageRef ref) {
+        formCard = ref;
+        return this;
+    }
+
+    /** Whether the card form opened: its starting values are written once. */
+    public boolean cardOpened() {
+        return cardOpened;
+    }
+
+    public ConversationState openCard() {
+        cardOpened = true;
+        return this;
+    }
+
+    /** Whether a card's tap is on this open conversation's card, or on the prompt of the field it asks. */
+    public boolean ownsCardTap(UpdateWrapper tap) {
+        if (!isOpen() || formCard == null) {
+            return false;
+        }
+        var asking = getCardAsks().flatMap(asked -> shownMessage(asked.name())).map(ConversationState::refOf);
+        return TappedMessages.refOf(tap)
+            .filter(tapped -> tapped.equals(formCard) || asking.filter(tapped::equals).isPresent())
+            .isPresent();
+    }
+
+    /** The open card's context, as {@link FormContext#of} gives it; empty outside a card. */
+    public Optional<FormContext> formContext() {
+        return Optional.ofNullable(cardContext);
+    }
+
+    Optional<CardContext> getCardContext() {
+        return Optional.ofNullable(cardContext);
+    }
+
+    ConversationState cardContext(CardContext context) {
+        cardContext = context;
+        return this;
+    }
+
+    Optional<CardStep.Drawing> getCardDrawing() {
+        return Optional.ofNullable(cardDrawing);
+    }
+
+    ConversationState cardDrawing(CardStep.Drawing drawing) {
+        cardDrawing = drawing;
+        return this;
+    }
+
+    /** The card's field open now; {@code null} when the card shows again. */
+    public ConversationState cardAsks(AskedParameter field) {
+        cardAsks = field;
+        return this;
+    }
+
+    public Optional<AskedParameter> getCardAsks() {
+        return Optional.ofNullable(cardAsks);
+    }
+
+    /** The card's visible required text fields, as the card shows them now. */
+    public ConversationState showsCardTextFields(List<AskedParameter> fields) {
+        cardTextFields = List.copyOf(fields);
+        return this;
+    }
+
+    /**
+     * Whether the shown card takes {@code typed}: it replies to the prompt of one of its fields, or the card has an
+     * open field or a required text field without a value for it.
+     */
+    public boolean cardTakes(UpdateWrapper typed) {
+        if (formCard == null) {
+            return false;
+        }
+        var target = targetRef(typed);
+        var answersAField = target
+            .flatMap(ref -> prompts.stream().filter(prompt -> prompt.ref().equals(ref)).findFirst())
+            .map(Prompt::asked)
+            .isPresent();
+        var repliesElsewhere = target
+            .filter(ref -> !ref.equals(formCard) && prompts.stream().noneMatch(prompt -> prompt.ref().equals(ref)))
+            .isPresent();
+        return answersAField || !repliesElsewhere && cardField().isPresent();
+    }
+
+    /**
+     * The card field a typed message that answers no field's prompt fills: the open one, else the first visible
+     * required text field without a value; empty for a tap, or when no card shows.
+     */
+    public Optional<AskedParameter> typedCardField() {
+        if (formCard == null || getCurrentUpdate().filter(update -> update.getUpdate().hasMessage()).isEmpty()) {
+            return Optional.empty();
+        }
+        return cardField();
+    }
+
     /** Whether the message is left in the chat when the conversation ends. */
     public boolean isKept(MessageRef ref) {
         return kept.contains(ref);
@@ -406,6 +520,17 @@ public final class ConversationState implements CommandContext {
             .filter(field -> shownMessage(field.name()).filter(message -> message.getReplyMarkup() == null).isPresent())
             .findFirst()
             .or(() -> open.stream().findFirst());
+    }
+
+    private Optional<AskedParameter> cardField() {
+        if (cardAsks != null) {
+            return Optional.of(cardAsks);
+        }
+        var committed = getCommittedAnswers();
+        return cardTextFields.stream()
+            .filter(field -> field.position() >= committed.size() || committed.get(field.position()) == null
+                || committed.get(field.position()).isEmpty())
+            .findFirst();
     }
 
     /** The step deleted {@code ref}: it shows and asks nothing any more, and the close does not delete it again. */
@@ -484,12 +609,16 @@ public final class ConversationState implements CommandContext {
             return firstGap();
         }
         var answered = answeredPrompt();
-        if (answered.isPresent()) {
+        if (answered.isPresent() && (answered.get().asked() != null || formCard == null)) {
             return answered.get().asked() == null ? firstGap() : answered.get().asked().position();
         }
-        var typed = typedField();
+        var typed = typedField().or(this::typedCardField);
         if (typed.isPresent()) {
             return typed.get().position();
+        }
+        if (formCard != null) {
+            // the card takes the answers nowhere
+            return MAX_POSITION + 1;
         }
         return latestPrompt().map(Prompt::asked).map(AskedParameter::position).orElseGet(this::firstGap);
     }
