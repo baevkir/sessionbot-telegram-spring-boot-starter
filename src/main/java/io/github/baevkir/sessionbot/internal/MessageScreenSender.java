@@ -398,10 +398,21 @@ public class MessageScreenSender implements ScreenSender {
      * so a refused drop leaves the card alone; a refused delete leaves it without its keyboard.
      */
     private Mono<Void> removed(MessageRef card) {
-        return messageSender.edit(card.editKeyboard(null))
+        return keyboardDropped(card)
             .then(Mono.defer(() -> MessageDeletes.deleteOrKeep(messageSender, card))
                 .onErrorResume(error -> notRemoved(card, "was not deleted; its keyboard is gone", error)))
             .onErrorResume(error -> notRemoved(card, "is left as it is: its keyboard could not be dropped", error));
+    }
+
+    /**
+     * Drops the card's keyboard through {@code execute}, which a newer edit of the card never drops; a card without
+     * one is done.
+     */
+    private Mono<Void> keyboardDropped(MessageRef card) {
+        return quietSender().execute(card.editKeyboard(null)).then()
+            .onErrorResume(TelegramCallException.class, failure -> TelegramCallClassifier.isNotModified(failure)
+                ? Mono.empty()
+                : unrecovered(failure));
     }
 
     /** Telegram's refusal is logged where it was refused; anything else is a warning here. */
