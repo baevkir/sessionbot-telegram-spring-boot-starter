@@ -63,6 +63,9 @@
 - `Response.Step` has one more kind, `Start` (#168): a `switch` over the steps without a `default` must handle it.
 - `form` is a dynamic parameter of the starter's own (#168), which marks a card's button: a button of the app's that
   carries `#form` reads as a tap on a card, and one no open card shows is answered `form.expired`.
+- The calls that change one message run in turn (#181): an edit or delete through `MessageSender`, `ScreenSender` or a
+  `Response` waits for the call on that message before it, and an edit still waiting when a newer one replaces it
+  completes without reaching Telegram, so an older edit no longer lands after a newer one.
 
 ### Deprecated
 
