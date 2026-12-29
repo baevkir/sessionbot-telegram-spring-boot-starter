@@ -297,7 +297,8 @@ restart, and an idle chat's context is evicted after `sessionbot.telegram.chat-i
 needs durable multi-step state keeps it in its own storage.
 
 An optional parameter (`@Parameter(required = false)`) is asked with a Skip button. Once skipped it is `null`, on
-that step and every later one, and it is not asked again.
+that step and every later one, and it is not asked again. Use a wrapper such as `Integer` for an optional number.
+An optional primitive such as `int` fails startup because it cannot hold `null`.
 
 Inline-keyboard buttons carry their target command as a wire-format string built with
 `CommandBuilder`:

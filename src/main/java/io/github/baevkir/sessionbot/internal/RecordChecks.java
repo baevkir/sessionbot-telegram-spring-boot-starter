@@ -16,7 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Startup checks of a method's parameter records, so a mistake in one fails startup instead of the first caller. */
+/** Startup checks of a method's answer parameters and parameter records. */
 final class RecordChecks {
 
     static final Set<Class<?>> INJECTED_TYPES = Set.of(UpdateWrapper.class, Update.class, User.class,
@@ -27,6 +27,11 @@ final class RecordChecks {
 
     static void check(String commandId, MethodDescriptor method) {
         checkForms(commandId, method);
+        for (var parameter : method.getParameters()) {
+            if (parameter.isAnnotated()) {
+                checkSkippable(commandId, method, parameter, "the @Parameter " + parameter.getName());
+            }
+        }
         var records = method.getParameters().stream()
             .map(ParameterDescriptor::getParameterRecord)
             .filter(Objects::nonNull)
@@ -70,6 +75,16 @@ final class RecordChecks {
         }
     }
 
+    private static void checkSkippable(String commandId, MethodDescriptor method, ParameterDescriptor parameter,
+                                       String subject) {
+        var type = parameter.getParameterType();
+        if (type.isPrimitive() && !parameter.isRequired()) {
+            throw misconfigured(commandId, method, subject
+                + " is optional but primitive, so a skipped answer cannot be null; use "
+                + ClassUtils.resolvePrimitiveIfNecessary(type).getSimpleName() + " instead");
+        }
+    }
+
     private static void checkRecord(String commandId, MethodDescriptor method, ParameterRecord parameterRecord) {
         var recordName = parameterRecord.type().getSimpleName();
         if (parameterRecord.type().getTypeParameters().length > 0) {
@@ -77,12 +92,8 @@ final class RecordChecks {
                 + " is generic, so its components' types are not known; give it concrete ones");
         }
         for (var component : parameterRecord.components()) {
+            checkSkippable(commandId, method, component, "the component " + component.getName() + " of " + recordName);
             var type = component.getParameterType();
-            if (type.isPrimitive() && !component.isRequired()) {
-                throw misconfigured(commandId, method, "the component " + component.getName() + " of " + recordName
-                    + " is optional but primitive, so a skipped answer cannot be null; use "
-                    + ClassUtils.resolvePrimitiveIfNecessary(type).getSimpleName() + " instead");
-            }
             if (INJECTED_TYPES.contains(type)) {
                 throw misconfigured(commandId, method, "the component " + component.getName() + " of " + recordName
                     + " is a " + type.getSimpleName() + ", which is not an answer; take it as a parameter of the method");

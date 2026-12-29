@@ -68,6 +68,29 @@ class OfflineCommandChecksTest {
         offline.withBean(UnplacedOnCommand.class).run(context -> assertFails(context, "{product}"));
     }
 
+    @Test
+    void anOptionalPrimitiveFailsOnACommandClass() {
+        offline.withBean(OptionalCount.class).run(context ->
+            assertFails(context, "Command 'tally', method run", "count", "optional but primitive", "use Integer"));
+    }
+
+    @Test
+    void anOptionalPrimitiveFailsOnACommandMethod() {
+        offline.withBean(OptionalLimit.class).run(context ->
+            assertFails(context, "Command 'list', method show", "limit", "optional but primitive", "use Long"));
+    }
+
+    @Test
+    void anOptionalPrimitiveFailsOnACallback() {
+        offline.withBean(OptionalFlag.class).run(context ->
+            assertFails(context, "Command 'hd', method handle", "flag", "optional but primitive", "use Boolean"));
+    }
+
+    @Test
+    void aRequiredPrimitiveAndAnOptionalWrapperPass() {
+        offline.withBean(ValidCounts.class).run(context -> assertThat(context).hasNotFailed());
+    }
+
     @DisplayName("two commands with one identifier fail offline")
     @Test
     void aDuplicateIdentifierFails() {
@@ -195,6 +218,35 @@ class OfflineCommandChecksTest {
 
     private static SendMessage reply(String text) {
         return SendMessage.builder().chatId("42").text(text).build();
+    }
+
+    @BotCommand(value = "tally", description = "Tally")
+    public static class OptionalCount {
+
+        @CommandMethod(arguments = "{count}")
+        public void run(@Parameter(value = "count", required = false) int value) {
+        }
+    }
+
+    public static class OptionalLimit {
+
+        @OnCommand(value = "list", description = "List")
+        public void show(@Parameter(value = "limit", required = false) long limit) {
+        }
+    }
+
+    public static class OptionalFlag {
+
+        @OnCallback
+        public void handle(Handled action, @Parameter(value = "flag", required = false) boolean flag) {
+        }
+    }
+
+    public static class ValidCounts {
+
+        @OnCommand(value = "count", description = "Count")
+        public void count(@Parameter("min") int min, @Parameter(value = "max", required = false) Integer max) {
+        }
     }
 
     public static class UnplacedOnCommand {
