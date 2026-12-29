@@ -1381,12 +1381,13 @@ message: a reply only the tapper sees (`callbackOnly()`). Its `ref()` is the sen
 (with its business connection, if any), an ephemeral message only one member of a group sees, or an
 inline-mode message, which can be edited but not deleted.
 
-Calls on one message wait for each other, so the last change made is the one that shows: an edit, a
-delete, or an edit or delete passed to `execute` starts only once the call on that message before it
-has ended. An edit still waiting when a newer edit of the same message replaces it completes at once,
-without a call. A keyboard-only edit replaces only a keyboard-only one, since it does not carry the
-text; a delete and `execute` replace nothing and always run. Calls on different messages, sends and
-the batch `delete` run at once. A `withTimeout` counts the wait for the message too.
+Calls on one message wait for each other: an edit, a delete, or an edit or delete passed to `execute`
+starts only once the call on that message before it has ended (one cancelled or timed out in flight
+may still land later). An edit still waiting when a newer edit of the same kind comes completes at
+once, without a call, and a text, caption, media or live-location edit also replaces a waiting
+keyboard-only one; a keyboard-only edit, which does not carry the text, replaces only a keyboard-only
+one, and a delete and `execute` replace nothing and always run. Calls on different messages, sends
+and the batch `delete` run at once. A `withTimeout` counts the wait for the message too.
 
 A call completes on success and fails with a `TelegramCallException`, which carries the method, its
 chat id, Telegram's error code and description, and `retryAfter` for a 429. Two subtypes say more:

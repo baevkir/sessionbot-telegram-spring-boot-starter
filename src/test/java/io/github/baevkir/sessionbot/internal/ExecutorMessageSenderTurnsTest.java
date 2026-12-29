@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.MessageRef;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.testing.TelegramResponses;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -47,6 +48,12 @@ class ExecutorMessageSenderTurnsTest {
         sender = new ExecutorMessageSender(executor);
     }
 
+    /** Answers every call still held, so none keeps a thread once the test ends. */
+    @AfterEach
+    void releaseHeldCalls() {
+        calls.forEach(call -> call.answer().complete(Boolean.TRUE));
+    }
+
     @Test
     void anEditWaitsForTheEditOfTheSameMessageInFlight() {
         sender.edit(text(1)).subscribe();
@@ -58,6 +65,22 @@ class ExecutorMessageSenderTurnsTest {
         answer(0);
         awaitCalls(2);
         assertThat(described()).containsExactly("text 1", "text 2");
+    }
+
+    @Test
+    void aCallerThatWaitsForTheNextCallOfTheMessageAsOneEndsIsNeverStuck() {
+        var done = new AtomicBoolean();
+        sender.edit(text(1))
+            .doOnSuccess(ignored -> sender.delete("42", 7).block(Duration.ofSeconds(5)))
+            .subscribe(null, null, () -> done.set(true));
+        awaitCalls(1);
+
+        answer(0);
+        awaitCalls(2);
+        answer(1);
+
+        await().atMost(Duration.ofSeconds(5)).untilTrue(done);
+        awaitIdle();
     }
 
     @Test

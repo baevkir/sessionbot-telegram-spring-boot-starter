@@ -51,14 +51,18 @@ final class MessageTurns {
         return OF_EXECUTOR.computeIfAbsent(executor, ignored -> new MessageTurns());
     }
 
-    /** {@code call} at its turn on {@code message}; empty, with no call, when a newer call covers it first. */
+    /**
+     * {@code call} at its turn on {@code message}; empty, with no call, when a newer call covers it first. The turn
+     * ends before its caller hears the end, so a caller that then waits for the next call of the message is not stuck.
+     */
     <T> Mono<T> inTurn(MessageRef message, Change change, Mono<T> call) {
         return Mono.defer(() -> {
             var turn = new Turn(change);
             enter(message, turn);
             return turn.decision()
                 .flatMap(runs -> runs ? call : Mono.<T>empty())
-                .doFinally(signal -> leave(message, turn));
+                .doOnTerminate(() -> leave(message, turn))
+                .doOnCancel(() -> leave(message, turn));
         });
     }
 

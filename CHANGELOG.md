@@ -66,6 +66,8 @@
 - The calls that change one message run in turn (#181): an edit or delete through `MessageSender`, `ScreenSender` or a
   `Response` waits for the call on that message before it, and an edit still waiting when a newer one replaces it
   completes without reaching Telegram, so an older edit no longer lands after a newer one.
+- A screen that replaces a card of another kind drops the card's keyboard through `MessageSender.execute`, not `edit`
+  (#181): an app's test that mocks `MessageSender` stubs `execute` too, or the mock's `null` fails the screen.
 
 ### Deprecated
 
