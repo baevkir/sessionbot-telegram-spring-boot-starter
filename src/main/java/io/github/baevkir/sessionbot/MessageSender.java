@@ -14,7 +14,10 @@ import java.util.List;
 /**
  * Sends, edits and deletes messages and says what happened. Each {@code Mono} is cold (nothing is sent until it is
  * subscribed), runs on {@code boundedElastic}, completes on success and fails with a {@link TelegramCallException}
- * or one of its subtypes. There is no timeout beyond the HTTP client's unless {@link #withTimeout} sets one.
+ * or one of its subtypes. There is no timeout beyond the HTTP client's unless {@link #withTimeout} sets one. The
+ * starter's sender runs the calls that change one message (an edit, a delete of it, an edit or delete passed to
+ * {@link #execute}) one at a time, in the order they are subscribed; a waiting edit that a newer edit of that message
+ * replaces completes empty, without a call.
  */
 public interface MessageSender {
 

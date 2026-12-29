@@ -55,6 +55,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -66,10 +69,12 @@ import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupEphemeralTapUp
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.groupTapUpdate;
 import static io.github.baevkir.sessionbot.fixtures.Fixtures.wrap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -88,7 +93,7 @@ class MessageScreenSenderTest {
     private final ScreenRenderer renderer = new ScreenRenderer(Fixtures.labels(Locale.ENGLISH), type -> true);
     /** Each send's form at the moment it was sent, as {@link #form} writes it. */
     private final List<String> sendForms = new ArrayList<>();
-    /** Each edit, in the order it was made. */
+    /** Each edit, made or executed, in the order it was made. */
     private final List<PartialBotApiMethod<?>> edits = new ArrayList<>();
     private final Screen photo = Screen.photo(Media.id("chart"), Text.of("Chart")).row(Button.data("Go", "/go"));
     private final Screen sticker = Screen.sticker(Media.id("sticker")).row(Button.data("Go", "/go"));
@@ -599,7 +604,7 @@ class MessageScreenSenderTest {
         var order = inOrder(sender);
         order.verify(sender).edit(any(EditMessageText.class));
         order.verify(sender).send(any(SendMessage.class));
-        order.verify(sender).edit(any(EditMessageReplyMarkup.class));
+        order.verify(sender).execute(any(EditMessageReplyMarkup.class));
         order.verify(sender).delete(CHAT, 5);
         assertThat(((EditMessageReplyMarkup) edits.getLast()).getReplyMarkup()).isNull();
     }
@@ -619,6 +624,7 @@ class MessageScreenSenderTest {
             uploads.add(send.getPhoto().getNewMediaStream().readAllBytes());
             return Mono.just(Fixtures.message(CHAT_ID, 6, ""));
         });
+        when(sender.execute(any())).thenReturn(Mono.empty());
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
 
         StepVerifier.create(screens.show(card, Screen.photo(Media.bytes("chart.png", new byte[] {1, 2, 3})), null))
@@ -653,6 +659,52 @@ class MessageScreenSenderTest {
         assertThat(edits).singleElement().isInstanceOf(EditMessageReplyMarkup.class);
         verify(sender).send(any(SendSticker.class));
         verify(sender).delete(CHAT, 5);
+    }
+
+    @Test
+    void aReplacedCardsKeyboardIsDroppedThroughExecute() {
+        editsAnswer(edit -> Mono.empty());
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        verify(sender).execute(any(EditMessageReplyMarkup.class));
+        verify(sender, never()).edit(any(EditMessageReplyMarkup.class));
+    }
+
+    @Test
+    void aReplacedCardWithoutAKeyboardIsStillDeleted() {
+        editsAnswer(edit -> Mono.error(TelegramFailures.notModified(edit)));
+        sendsAnswer(send -> Mono.just(Fixtures.message(CHAT_ID, 6, "")));
+        when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
+
+        StepVerifier.create(screens.show(card, sticker, null)).expectNext(MessageRef.chat(CHAT, 6)).verifyComplete();
+
+        verify(sender).delete(CHAT, 5);
+    }
+
+    @Test
+    void aShowANewerOneReplacesEmitsTheCardsRef() throws Exception {
+        var calls = new CopyOnWriteArrayList<CompletableFuture<Serializable>>();
+        var executor = mock(MessageExecutor.class);
+        doAnswer(invocation -> {
+            var answer = new CompletableFuture<Serializable>();
+            calls.add(answer);
+            return answer.get();
+        }).when(executor).executeOrThrow(any());
+        var executorScreens = new MessageScreenSender(new ExecutorMessageSender(executor), renderer);
+
+        executorScreens.show(card, screen, null).subscribe();
+        await().atMost(TIMEOUT).until(() -> calls.size() == 1);
+        var replaced = executorScreens.show(card, Screen.of(Text.of("Second")), null).toFuture();
+        executorScreens.show(card, Screen.of(Text.of("Third")), null).subscribe();
+
+        assertThat(replaced.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isEqualTo(card);
+        assertThat(calls).hasSize(1);
+        calls.getFirst().complete(Boolean.TRUE);
+        await().atMost(TIMEOUT).until(() -> calls.size() == 2);
+        calls.getLast().complete(Boolean.TRUE);
     }
 
     @Test
@@ -1135,8 +1187,14 @@ class MessageScreenSenderTest {
         });
     }
 
+    /** Answers an edit, and an edit passed to {@code execute}, the same way. */
     private void editsAnswer(Function<PartialBotApiMethod<? extends Serializable>, Mono<Void>> answer) {
         when(sender.edit(any())).thenAnswer(invocation -> {
+            PartialBotApiMethod<? extends Serializable> edit = invocation.getArgument(0);
+            edits.add(edit);
+            return answer.apply(edit);
+        });
+        when(sender.execute(any())).thenAnswer(invocation -> {
             PartialBotApiMethod<? extends Serializable> edit = invocation.getArgument(0);
             edits.add(edit);
             return answer.apply(edit);
