@@ -6,21 +6,31 @@ import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.core.annotation.MergedAnnotations.SearchStrategy;
 import org.springframework.util.ClassUtils;
 
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
-/** Collects every {@link Guarded} on a command class - direct, inherited or meta-present. */
+/** Collects every {@link Guarded} on a command class or method - direct, inherited or meta-present. */
 public final class GuardResolver {
 
     private GuardResolver() {
     }
 
     public static List<Class<? extends CommandGuard>> guardTypes(Class<?> commandType) {
-        return MergedAnnotations.from(ClassUtils.getUserClass(commandType), SearchStrategy.TYPE_HIERARCHY)
+        return guardsOf(ClassUtils.getUserClass(commandType)).distinct().toList();
+    }
+
+    /** The guards of a method on a bean of {@code beanType}: the bean's first, then the method's own. */
+    public static List<Class<? extends CommandGuard>> guardTypes(Class<?> beanType, Method method) {
+        return Stream.concat(guardTypes(beanType).stream(), guardsOf(method)).distinct().toList();
+    }
+
+    private static Stream<Class<? extends CommandGuard>> guardsOf(AnnotatedElement element) {
+        return MergedAnnotations.from(element, SearchStrategy.TYPE_HIERARCHY)
             .stream(Guarded.class)
             .flatMap(annotation -> Arrays.stream(annotation.getClassArray("value")))
-            .<Class<? extends CommandGuard>>map(type -> type.asSubclass(CommandGuard.class))
-            .distinct()
-            .toList();
+            .map(type -> type.asSubclass(CommandGuard.class));
     }
 }
