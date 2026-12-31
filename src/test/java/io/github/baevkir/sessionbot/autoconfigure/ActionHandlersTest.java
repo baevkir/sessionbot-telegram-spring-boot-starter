@@ -6,8 +6,12 @@ import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.CommandMethod;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.fixtures.BoardActions;
+import io.github.baevkir.sessionbot.fixtures.CountList;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.fixtures.RenameList;
+import io.github.baevkir.sessionbot.guard.CommandGuard;
+import io.github.baevkir.sessionbot.guard.GuardContext;
+import io.github.baevkir.sessionbot.guard.Guarded;
 import io.github.baevkir.sessionbot.internal.ActionCommand;
 import io.github.baevkir.sessionbot.internal.BotRegistration;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
@@ -85,6 +89,18 @@ class ActionHandlersTest {
     }
 
     @Test
+    void aGuardOnAnOnCallbackMethodGuardsOnlyThatAction() {
+        activeRunner.withBean(DenyGuard.class).withBean(MixedActions.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var handler = context.getBean(TelegramUpdateHandler.class);
+            assertThat(texts(handler.handleUpdates(Flux.just(buttonCommandWrapper("/sb?42")))))
+                .containsExactly("open:42");
+            assertThat(texts(handler.handleUpdates(Flux.just(buttonCommandWrapper("/ct?42")))))
+                .noneMatch(text -> text.startsWith("count"));
+        });
+    }
+
+    @Test
     void twoHandlersForOneRecordFail() {
         activeRunner.withBean(BoardActions.class).withBean(SecondOpen.class)
             .run(context -> assertFails(context, "OpenBoard", "BoardActions.open", "SecondOpen.show"));
@@ -159,6 +175,28 @@ class ActionHandlersTest {
             messages.append(cause.getMessage()).append('\n');
         }
         assertThat(messages.toString()).contains(fragments);
+    }
+
+    public static class MixedActions {
+
+        @OnCallback
+        public SendMessage open(OpenBoard action) {
+            return reply("open:" + action.listId());
+        }
+
+        @OnCallback
+        @Guarded(DenyGuard.class)
+        public SendMessage count(CountList action) {
+            return reply("count:" + action.listId());
+        }
+    }
+
+    public static class DenyGuard implements CommandGuard {
+
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(false);
+        }
     }
 
     public static class SecondOpen {

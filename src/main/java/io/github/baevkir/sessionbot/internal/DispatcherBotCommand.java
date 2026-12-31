@@ -41,16 +41,16 @@ public class DispatcherBotCommand implements RegisteredCommand {
 
     /** Without {@code resolveBeans}, only for the startup checks: guards and options providers are not looked up. */
     public DispatcherBotCommand(Object handler, ApplicationContext applicationContext, boolean resolveBeans) {
-        this(handler, new CommandsDispatcher(handler, applicationContext, resolveBeans), applicationContext,
-            resolveBeans);
+        this(new CommandsDispatcher(handler, applicationContext, resolveBeans),
+            GuardResolver.guardTypes(AopUtils.getTargetClass(handler)), applicationContext, resolveBeans);
     }
 
-    /** Over a dispatcher built for the handler; {@code @Guarded} on the handler's class applies. */
-    protected DispatcherBotCommand(Object handler, CommandsDispatcher commandsDispatcher,
+    /** Over a dispatcher, guarded by {@code guardTypes} in their order. */
+    protected DispatcherBotCommand(CommandsDispatcher commandsDispatcher,
+                                   List<Class<? extends CommandGuard>> guardTypes,
                                    ApplicationContext applicationContext, boolean resolveBeans) {
         this.commandsDispatcher = commandsDispatcher;
         this.applicationContext = applicationContext;
-        var guardTypes = GuardResolver.guardTypes(AopUtils.getTargetClass(handler));
         this.guards = resolveBeans ? guardTypes.stream().map(this::resolveGuard).toList() : List.of();
     }
 

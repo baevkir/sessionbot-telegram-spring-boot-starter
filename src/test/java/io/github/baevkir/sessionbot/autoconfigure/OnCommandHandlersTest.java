@@ -261,6 +261,46 @@ class OnCommandHandlersTest {
     }
 
     @Test
+    void aGuardOnACommandMethodGuardsOnlyThatCommand() {
+        activeRunner.withBean(DenyGuard.class).withBean(MixedCommands.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var sent = ArgumentCaptor.forClass(SetMyCommands.class);
+            verify(context.getBean(TelegramClient.class)).execute(sent.capture());
+            assertThat(sent.getValue().getCommands()).extracting(command -> command.getCommand())
+                .containsExactly("help", "open");
+            var handler = context.getBean(TelegramUpdateHandler.class);
+            assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/vip")))))
+                .noneMatch(text -> text.equals("vip"));
+            assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/open"))))).containsExactly("open");
+            assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/help")))))
+                .singleElement().asString().contains("/open").doesNotContain("/vip");
+        });
+    }
+
+    @Test
+    void aMethodGuardWithoutABeanFails() {
+        activeRunner.withBean(MixedCommands.class).run(context -> assertFails(context,
+            "Command 'vip' is @Guarded by", DenyGuard.class.getName(), "no bean of that type"));
+    }
+
+    @Test
+    void aMethodGuardOnAProxiedBeanApplies() {
+        var adviceCalls = new AtomicInteger();
+        activeRunner.withBean(DenyGuard.class)
+            .withBean("mixedCommands", MixedCommands.class,
+                () -> (MixedCommands) proxied(new MixedCommands(), adviceCalls))
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                var handler = context.getBean(TelegramUpdateHandler.class);
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/vip")))))
+                    .noneMatch(text -> text.equals("vip"));
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/open")))))
+                    .containsExactly("open");
+                assertThat(adviceCalls).hasValue(1);
+            });
+    }
+
+    @Test
     void aCommandMethodOnABotCommandClassRegistersBesideIt() {
         activeRunner.withBean(CommandWithMethod.class).run(context -> {
             assertThat(context).hasNotFailed();
@@ -556,6 +596,20 @@ class OnCommandHandlersTest {
     public static class GuardedCommands {
 
         @OnCommand(value = "vip", description = "VIP")
+        public SendMessage vip() {
+            return reply("vip");
+        }
+    }
+
+    public static class MixedCommands {
+
+        @OnCommand(value = "open", description = "Open")
+        public SendMessage open() {
+            return reply("open");
+        }
+
+        @OnCommand(value = "vip", description = "VIP")
+        @Guarded(DenyGuard.class)
         public SendMessage vip() {
             return reply("vip");
         }
