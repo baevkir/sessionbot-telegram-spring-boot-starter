@@ -9,10 +9,14 @@ import io.github.baevkir.sessionbot.annotation.Rendering;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.fixtures.TrainingCommands.Plan;
+import io.github.baevkir.sessionbot.guard.CommandGuard;
+import io.github.baevkir.sessionbot.guard.GuardContext;
+import io.github.baevkir.sessionbot.guard.Guarded;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import reactor.core.publisher.Mono;
 
 import java.util.Arrays;
 
@@ -29,6 +33,8 @@ class OnCommandChecksTest {
     void setUp() {
         context = new AnnotationConfigApplicationContext();
         context.register(FixtureCommandConfig.class);
+        context.registerBean(AllowGuard.class, AllowGuard::new);
+        context.registerBean(OtherGuard.class, OtherGuard::new);
         context.refresh();
     }
 
@@ -81,6 +87,18 @@ class OnCommandChecksTest {
     @Test
     void methodsDisagreeingOnEphemeralFail() {
         assertFails(new EphemeralOnOne(), "list", "EphemeralOnOne", "ephemeral");
+    }
+
+    @Test
+    void methodsDisagreeingOnGuardsFail() {
+        assertFails(new DisagreeingGuards(), "x", "DisagreeingGuards.", "(@OnCommand /x)", "its guards differ from",
+            "give every method of the command the same @Guarded");
+    }
+
+    @Test
+    void theSameGuardsInAnotherOrderAreAllowed() {
+        assertThat(command(new ReorderedGuards(), "x").guards())
+            .containsExactlyInAnyOrder(context.getBean(AllowGuard.class), context.getBean(OtherGuard.class));
     }
 
     @Test
@@ -247,6 +265,43 @@ class OnCommandChecksTest {
 
         @OnCommand(value = "list", ephemeral = true)
         public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class DisagreeingGuards {
+        @OnCommand(value = "x", description = "X")
+        @Guarded(AllowGuard.class)
+        public void first() {
+        }
+
+        @OnCommand("x")
+        public void second(@Parameter("name") String name) {
+        }
+    }
+
+    public static class ReorderedGuards {
+        @OnCommand(value = "x", description = "X")
+        @Guarded({AllowGuard.class, OtherGuard.class})
+        public void first() {
+        }
+
+        @OnCommand("x")
+        @Guarded({OtherGuard.class, AllowGuard.class})
+        public void second(@Parameter("name") String name) {
+        }
+    }
+
+    public static class AllowGuard implements CommandGuard {
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(true);
+        }
+    }
+
+    public static class OtherGuard implements CommandGuard {
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(true);
         }
     }
 

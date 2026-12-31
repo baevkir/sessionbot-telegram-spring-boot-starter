@@ -5,6 +5,7 @@ import io.github.baevkir.sessionbot.annotation.CallbackAction;
 import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.annotation.OnCommand;
+import io.github.baevkir.sessionbot.guard.Guarded;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.aop.framework.autoproxy.AutoProxyUtils;
 import org.springframework.aop.scope.ScopedProxyUtils;
@@ -21,6 +22,7 @@ import org.springframework.core.type.MethodMetadata;
 import org.springframework.core.type.classreading.MetadataReaderFactory;
 import org.springframework.core.type.classreading.SimpleMetadataReaderFactory;
 import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -75,7 +77,7 @@ public class HandlerMethods implements SmartInitializingSingleton {
             }
             var beanType = AutoProxyUtils.determineTargetClass(beanFactory, beanName);
             if (beanType == null || !AnnotationUtils.isCandidateClass(beanType,
-                List.of(OnCommand.class, OnCallback.class, CommandFallback.class))) {
+                List.of(OnCommand.class, OnCallback.class, CommandFallback.class, Guarded.class))) {
                 continue;
             }
             var commandMethods = MethodIntrospector.selectMethods(beanType,
@@ -87,6 +89,10 @@ public class HandlerMethods implements SmartInitializingSingleton {
                 (MethodIntrospector.MetadataLookup<CommandFallback>)
                     method -> AnnotatedElementUtils.findMergedAnnotation(method, CommandFallback.class));
             var userType = ClassUtils.getUserClass(beanType);
+            for (var method : MethodIntrospector.selectMethods(beanType,
+                (ReflectionUtils.MethodFilter) GuardChecks::isGuarded)) {
+                GuardChecks.checkPlacement(userType, method);
+            }
             var botCommand = botCommandName(userType);
             if (botCommand == null && commandMethods.isEmpty() && actionMethods.isEmpty()
                 && fallbackMethods.isEmpty()) {

@@ -32,7 +32,9 @@ public class MethodCommand extends DispatcherBotCommand {
      */
     public MethodCommand(Object bean, String name, List<Method> methods, Method fallback,
                          ApplicationContext applicationContext, boolean resolveBeans) {
-        super(bean, dispatcher(bean, name, methods, fallback, applicationContext, resolveBeans), applicationContext,
+        // the dispatcher first: its checks make every method's guards the same
+        super(dispatcher(bean, name, methods, fallback, applicationContext, resolveBeans),
+            GuardResolver.guardTypes(AopUtils.getTargetClass(bean), methods.getFirst()), applicationContext,
             resolveBeans);
         this.origin = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "."
             + methods.getFirst().getName() + " (@OnCommand /" + name + ")";

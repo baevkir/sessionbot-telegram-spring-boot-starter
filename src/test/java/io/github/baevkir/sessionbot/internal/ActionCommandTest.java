@@ -46,6 +46,7 @@ class ActionCommandTest {
         context = new AnnotationConfigApplicationContext();
         context.register(FixtureCommandConfig.class);
         context.registerBean(AllowGuard.class, AllowGuard::new);
+        context.registerBean(OtherGuard.class, OtherGuard::new);
         context.refresh();
         actions = new BoardActions();
     }
@@ -195,6 +196,21 @@ class ActionCommandTest {
         assertThat(command.guards()).containsExactly(context.getBean(AllowGuard.class));
     }
 
+    @Test
+    void aGuardOnTheMethodApplies() {
+        var command = new ActionCommand(new MethodGuardedActions(), method(MethodGuardedActions.class, "open"),
+            ActionType.of(OpenBoard.class), context);
+        assertThat(command.guards()).containsExactly(context.getBean(AllowGuard.class));
+    }
+
+    @Test
+    void theClassGuardsRunBeforeTheMethodGuards() {
+        var command = new ActionCommand(new GuardedActions(), method(GuardedActions.class, "count"),
+            ActionType.of(CountList.class), context);
+        assertThat(command.guards())
+            .containsExactly(context.getBean(AllowGuard.class), context.getBean(OtherGuard.class));
+    }
+
     private void assertStale(ActionCommand command, String wire) {
         var conversation = ConversationState.forCommand(buttonCommandWrapper(wire));
         var results = process(command, conversation);
@@ -232,9 +248,32 @@ class ActionCommandTest {
         public SendMessage open(OpenBoard action) {
             return SendMessage.builder().chatId(CHAT_ID + "").text("guarded").build();
         }
+
+        @OnCallback
+        @Guarded(OtherGuard.class)
+        public SendMessage count(CountList action) {
+            return SendMessage.builder().chatId(CHAT_ID + "").text("counted").build();
+        }
+    }
+
+    public static class MethodGuardedActions {
+
+        @OnCallback
+        @Guarded(AllowGuard.class)
+        public SendMessage open(OpenBoard action) {
+            return SendMessage.builder().chatId(CHAT_ID + "").text("guarded").build();
+        }
     }
 
     public static class AllowGuard implements CommandGuard {
+
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(true);
+        }
+    }
+
+    public static class OtherGuard implements CommandGuard {
 
         @Override
         public Mono<Boolean> permits(GuardContext context) {

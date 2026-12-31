@@ -163,6 +163,11 @@ final class OnCommandChecks {
                 throw misdeclared(beanType, name, methods.get(i), "its ephemeral differs from "
                     + methods.getFirst().getName() + "'s; give every method of the command the same");
             }
+            if (!Set.copyOf(GuardResolver.guardTypes(beanType, methods.get(i)))
+                .equals(Set.copyOf(GuardResolver.guardTypes(beanType, methods.getFirst())))) {
+                throw misdeclared(beanType, name, methods.get(i), "its guards differ from "
+                    + methods.getFirst().getName() + "'s; give every method of the command the same @Guarded");
+            }
         }
         var descriptions = declarations.stream()
             .map(OnCommand::description)

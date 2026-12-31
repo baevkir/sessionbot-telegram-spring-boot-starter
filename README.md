@@ -109,7 +109,7 @@ A command is a method on any bean, annotated `@OnCommand`:
 
 ```java
 @Component
-@Guarded(FamilyOnly.class)                     // on the class, as for @OnCallback
+@Guarded(FamilyOnly.class)                     // every command of the bean; a method may add its own
 public class TrainingCommands {
 
     @OnCommand(value = "today", description = "Today's training")
@@ -128,7 +128,8 @@ public class TrainingCommands {
 
 `@OnCommand` takes the name, a `description` for `/help` and the menus, `hidden` to leave the command out of both,
 and `ephemeral` (see [Private commands and screens](#private-commands-and-screens)). The `AuthInterceptor`,
-`permit-commands`, guards on the class, renderers, options, return values and injected parameters all apply to it.
+`permit-commands`, guards on the class or the method, renderers, options, return values and injected parameters all
+apply to it.
 It is called through the bean, so the bean's proxies apply.
 
 ### One command, several methods
@@ -228,8 +229,10 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
   which both match `x&y`);
 - two methods without `arguments` that take the same number of `@Parameter`s, or a method with two `@Parameter`s
   of one name;
-- methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
-  or the same on each);
+- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions (give it on
+  one method, or the same on each);
+- a `@Guarded` method that is no `@OnCommand` or `@OnCallback`, a `@CommandFallback` included (see
+  [Command guards](#command-guards));
 - a command in the menu without a description, or with one over 256 characters: give one, shorten it, or
   `hidden = true`;
 - a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
@@ -244,7 +247,7 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
 - make the class a bean, with `@Component`, which `@BotCommand` carried;
 - turn each `@CommandMethod(arguments = "…")` into `@OnCommand(value = "name", arguments = "…")`;
 - put the description on one method, and `hidden` and `ephemeral` on every method;
-- keep `@Guarded` on the class;
+- keep `@Guarded` on the class, or move it to the methods, the same on every method of one command;
 - turn `@CommandFallback` into `@CommandFallback("name")`.
 
 Before:
@@ -808,7 +811,7 @@ and its handler agree.
 public record OpenBoard(long listId) {}
 
 @Component
-public class BoardActions {                    // any bean; @Guarded on the class applies
+public class BoardActions {                    // any bean; @Guarded on the class or the method applies
 
     @OnCallback
     public Mono<Screen> open(OpenBoard action, User from) {
@@ -1200,7 +1203,7 @@ public class AdminCommands { /* @OnCommand methods */ }
 or name it once as a meta-annotation:
 
 ```java
-@Target(ElementType.TYPE)
+@Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 @Guarded(AdminGuard.class)
 public @interface AdminOnly { }
@@ -1209,6 +1212,28 @@ public @interface AdminOnly { }
 @AdminOnly
 public class AdminCommands { /* @OnCommand methods */ }
 ```
+
+A guard on an `@OnCommand` or `@OnCallback` method guards that command or action only, so commands with different
+guards can share a bean:
+
+```java
+@Component
+public class FamilyCommands {
+
+    @OnCommand(value = "admin", description = "Administration")
+    @AdminOnly
+    public Mono<Screen> admin(User from) { ... }
+
+    @OnCommand(value = "ai", description = "Ask the assistant")
+    @AdultOnly
+    public Mono<Screen> ai(User from) { ... }
+}
+```
+
+The bean's guards run first, then the method's; a method guard adds to the bean's and never lifts it. Every method
+of one command carries the same guards: methods of one name that disagree fail startup, as they do on `hidden`. A
+guard on any other method fails startup too, naming the method: on a `@BotCommand`'s `@CommandMethod` or a plain
+method it would guard nothing, and a `@CommandFallback` runs under its command's guards, so leave it off there.
 
 Several `@Guarded` found on one command — direct and/or through meta-annotations — combine with
 **AND**, de-duplicated, so a repeated guard is only evaluated once. `CommandGuard`s are resolved as
