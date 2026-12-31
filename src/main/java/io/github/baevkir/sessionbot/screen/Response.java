@@ -3,6 +3,7 @@ package io.github.baevkir.sessionbot.screen;
 import io.github.baevkir.sessionbot.MessageRef;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -90,6 +91,28 @@ public final class Response {
         return of(new Start(command, answers));
     }
 
+    /**
+     * Sends the placeholder, as {@link #send} does, unless the result comes within
+     * {@code sessionbot.telegram.progress-delay}, and shows the result's first screen on it; Telegram's "typing" shows
+     * until the result comes. A failing result deletes the placeholder and is the command's error.
+     */
+    public static Response progress(Screen placeholder, Mono<Response> result) {
+        return of(new Progress(placeholder, result, false));
+    }
+
+    /** As {@link #progress}, with the placeholder shown as {@link #onCard} shows a screen. */
+    public static Response progressOnCard(Screen placeholder, Mono<Response> result) {
+        return of(new Progress(placeholder, result, true));
+    }
+
+    /**
+     * Sends the home card, as {@link #send} does: a button for each command the menu lists for the member that has an
+     * {@code @OnCommand(button = …)}. Nothing when there is none.
+     */
+    public static Response home() {
+        return of(new Home());
+    }
+
     /** No step, for a response that only answers the tap. */
     public static Response empty() {
         return EMPTY;
@@ -129,7 +152,7 @@ public final class Response {
 
     /** One thing a response does. */
     public sealed interface Step permits OnCard, Send, SendEphemeral, OnCardEphemeral, Edit, DeleteCard, Delete, Show,
-        Remove, Start {
+        Remove, Start, Progress, Home {
     }
 
     public record OnCard(Screen screen) implements Step {
@@ -188,6 +211,17 @@ public final class Response {
         public Start {
             Objects.requireNonNull(command, "command");
             answers = Map.copyOf(answers);
+        }
+    }
+
+    public record Home() implements Step {
+    }
+
+    /** A placeholder shown while the result is on its way: sent, or on the card when {@code onCard}. */
+    public record Progress(Screen placeholder, Mono<Response> result, boolean onCard) implements Step {
+        public Progress {
+            Objects.requireNonNull(placeholder, "placeholder");
+            Objects.requireNonNull(result, "result");
         }
     }
 

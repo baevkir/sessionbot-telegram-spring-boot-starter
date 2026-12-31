@@ -342,7 +342,7 @@ public class MessageScreenSender implements ScreenSender {
     }
 
     /** A chat with one user, where a screen only they see is a plain message. */
-    private static boolean inPrivateChat(CommandContext context) {
+    static boolean inPrivateChat(CommandContext context) {
         var opening = context.getCommandUpdate();
         return opening == null || PRIVATE_CHAT.equals(opening.getChatType());
     }

@@ -217,6 +217,23 @@ A command in the menu (any command not `hidden`) needs a description of at most 
 32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not
 take. A `{key}` label is not measured: it is resolved in each language.
 
+### The home card
+
+A person who does not remember command names, a child say, taps instead. A command that names a button is on the
+home card, opt-in:
+
+```java
+@OnCommand(value = "board", description = "Family board", button = "📋 Board")
+public Mono<Screen> board(User from) { ... }
+```
+
+The card is «What shall we do?» (`home.title`) over the buttons, two per row, in menu order, of the commands the menu
+lists for that person: none hidden, and only those their guards permit. A tap starts the command as if it were typed.
+`Response.home()` sends the card, for example after your own `/start` greeting
+(`Response.send(welcome).then(Response.home())`); with no button for the person it sends nothing. A bot that declares
+no `start` command answers `/start` with the card, or with `/help` as before when the person has no button. `/help`
+is unchanged. A `{key}` button label is resolved in the person's language.
+
 ### Startup checks
 
 These fail startup, naming the method (`TrainingCommands.train (@OnCommand /train)`):
@@ -229,8 +246,9 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
   which both match `x&y`);
 - two methods without `arguments` that take the same number of `@Parameter`s, or a method with two `@Parameter`s
   of one name;
-- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions (give it on
-  one method, or the same on each);
+- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions or two
+  buttons (give it on one method, or the same on each);
+- a `hidden` command with a `button`, since the home card lists what the menu lists;
 - a `@Guarded` method that is no `@OnCommand` or `@OnCallback`, a `@CommandFallback` included (see
   [Command guards](#command-guards));
 - a command in the menu without a description, or with one over 256 characters: give one, shorten it, or
@@ -989,8 +1007,28 @@ An item shown a file of another type (a document on a photo) is replaced by a me
 sends no album to one member only, so a private send of one is dropped with a WARN, except in a private
 chat, where it is sent.
 
+**A placeholder while the command works.** A command that takes a few seconds (reading a photo with a model,
+importing a file) returns `Response.progress(placeholder, result)`, where `result` is a `Mono<Response>`:
+
+```java
+return Response.progress(Screen.of(Text.of("🔎 Recognising the photo…")), recognise(photo));
+```
+
+Telegram's "typing" shows at once and every few seconds until the result comes. A result that comes within
+`sessionbot.telegram.progress-delay` (1 second) runs as it would have without `progress`; otherwise the placeholder
+is sent, and the result's first screen that names no message (`send`, `onCard` and their ephemeral forms; an `edit`
+keeps its own target) is shown on it, while its other steps run as usual. A result without such a screen, or whose
+first one is an album or for one member of a public conversation, deletes the placeholder instead. A failing result
+deletes it too and is the command's error, a `Refusal` included. `Response.progressOnCard` shows the placeholder on
+the tapped card, as `onCard` does, instead of sending it; when the result shows no screen there or fails, a text card
+gets its own text and keyboard back, any other card is deleted. The result runs off the update's thread, so a
+blocking call gets its placeholder too, but the chat's queue (in a group, every member's) waits for it, and a toast
+it answers with after `callback-answer-timeout` becomes a message. A private conversation shows no "typing", and a
+prompt's response drops a progress step with a WARN.
+
 Screens and responses compare with `equals`, so a presenter is tested without Telegram:
-`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`.
+`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`. A progress step's result
+compares by identity.
 
 ## Bare updates
 
@@ -1606,6 +1644,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 | `sessionbot.telegram.refusal-ttl` | `1m` | How long the reply that shows a refusal of a typed message stays. `0` keeps it until it is closed (see Refusals above). |
+| `sessionbot.telegram.progress-delay` | `1s` | How long `Response.progress` waits for its result before it sends the placeholder. `0` sends it at once. |
 | `sessionbot.telegram.late-answer-ttl` | `1m` | How long the message that shows a toast which came after `callback-answer-timeout` stays; an alert's stays until it is closed. `0` drops such an answer, as before 0.11.0 (see Parameters above). |
 | `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |
 

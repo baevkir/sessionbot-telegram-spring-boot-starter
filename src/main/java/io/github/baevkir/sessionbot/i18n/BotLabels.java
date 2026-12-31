@@ -28,6 +28,7 @@ public class BotLabels {
     public String helpTitle(CommandContext ctx)        { return get("help.title", ctx); }
     public String helpIntro(CommandContext ctx)        { return get("help.intro", ctx); }
     public String helpDescription(User user)           { return getForUser("help.description", user); }
+    public String homeTitle(CommandContext ctx)        { return get("home.title", ctx); }
     public String skip(CommandContext ctx)             { return get("button.skip", ctx); }
     public String today(CommandContext ctx)            { return get("date.today", ctx); }
     public String tomorrow(CommandContext ctx)         { return get("date.tomorrow", ctx); }

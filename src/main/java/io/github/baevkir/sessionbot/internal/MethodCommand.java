@@ -19,6 +19,7 @@ import java.util.List;
  */
 public class MethodCommand extends DispatcherBotCommand {
     private final String origin;
+    private final String button;
 
     public MethodCommand(Object bean, String name, List<Method> methods, ApplicationContext applicationContext,
                          boolean resolveBeans) {
@@ -38,6 +39,13 @@ public class MethodCommand extends DispatcherBotCommand {
             resolveBeans);
         this.origin = ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "."
             + methods.getFirst().getName() + " (@OnCommand /" + name + ")";
+        this.button = methods.stream().map(method -> declaration(method).button()).filter(StringUtils::hasText)
+            .findFirst().orElse("");
+    }
+
+    @Override
+    public String button() {
+        return button;
     }
 
     @Override

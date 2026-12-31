@@ -31,6 +31,7 @@ import io.github.baevkir.sessionbot.internal.TelegramUpdateHandler;
 import io.github.baevkir.sessionbot.AuthInterceptor;
 import io.github.baevkir.sessionbot.internal.CommandsFactory;
 import io.github.baevkir.sessionbot.internal.HelpCommand;
+import io.github.baevkir.sessionbot.internal.HomeCard;
 import io.github.baevkir.sessionbot.internal.RegisteredCommand;
 import io.github.baevkir.sessionbot.internal.DispatcherBotCommand;
 import io.github.baevkir.sessionbot.annotation.BotCommand;
@@ -256,9 +257,11 @@ public class SessionBotAutoConfiguration {
 
     /** Over the library's own screen sender, so an app's {@code ScreenSender} bean does not change how responses run. */
     @Bean
-    public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
+    public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender,
+                                                       BotLabels botLabels, SessionBotProperties properties,
+                                                       CommandsFactory commandsFactory) {
         return new ResponseExecutor(screenRenderer, new MessageScreenSender(messageSender, screenRenderer), messageSender,
-            botLabels);
+            botLabels, properties.getProgressDelay(), new HomeCard(commandsFactory::getCommands, botLabels));
     }
 
     @Bean
