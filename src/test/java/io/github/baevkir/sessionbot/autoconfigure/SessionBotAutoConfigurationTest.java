@@ -338,6 +338,15 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void registrationMaxBackoffBinds() {
+        activeRunner.run(context -> assertThat(context.getBean(SessionBotProperties.class).getRegistrationMaxBackoff())
+                .isEqualTo(Duration.ofMinutes(5)));
+        activeRunner.withPropertyValues("sessionbot.telegram.registration-max-backoff=30s")
+                .run(context -> assertThat(context.getBean(SessionBotProperties.class).getRegistrationMaxBackoff())
+                        .isEqualTo(Duration.ofSeconds(30)));
+    }
+
+    @Test
     void refusalTtlBinds() {
         activeRunner.run(context -> assertThat(context.getBean(SessionBotProperties.class).getRefusalTtl())
                 .isEqualTo(Duration.ofMinutes(1)));
