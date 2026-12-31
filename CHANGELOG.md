@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.12.0 — unreleased
+
 ## 0.11.0 — 2026-12-31
 
 ### Added
