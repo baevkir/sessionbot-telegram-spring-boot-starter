@@ -96,6 +96,8 @@
 
 ### Fixed
 
+- An optional `@Parameter` of a primitive type now fails startup on a command or callback method, as it does on a
+  record component (#164). The error names the wrapper type to use so a skipped answer can be `null`.
 - A skipped optional parameter stays skipped and `null` once a later answer comes, whatever its type (#160). A date
   or a number was asked again, an enum failed the command, and a `String` was `""` instead of `null`, as it already
   was on the Skip step itself. An empty answer to an optional parameter, from a button or a typed `/cmd?&x`, counts
