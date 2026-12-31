@@ -285,7 +285,7 @@ class ExecutorMessageSenderTest {
 
         StepVerifier.create(sender.send(card)).expectError(TelegramCallException.class).verify();
 
-        assertThat(output.getOut().split("sendmessage failed in chat 42", -1)).hasSize(2);
+        assertThat(output.getOut().split("TelegramCallException: sendmessage failed in chat 42", -1)).hasSize(2);
         assertThat(output.getOut()).contains("WARN " + ExecutorMessageSender.class.getName())
             .contains("at io.github.baevkir.sessionbot");
     }
@@ -317,6 +317,7 @@ class ExecutorMessageSenderTest {
     void aQuietTimedSenderLogsItsTimeoutAtDebugOnly(CapturedOutput output) throws Exception {
         doAnswer(invocation -> hangUntilInterrupted(new CountDownLatch(1))).when(executor).executeOrThrow(any());
         var timeout = Duration.ofMillis(100);
+        var stoppedBefore = output.getOut().split(STOPPED_WAITING, -1).length;
 
         try (var _ = debugLogs()) {
             for (var timed : List.of(sender.quiet().withTimeout(timeout), sender.withTimeout(timeout).quiet())) {
@@ -324,6 +325,9 @@ class ExecutorMessageSenderTest {
                     .expectErrorSatisfies(error -> assertThat(error).hasCauseInstanceOf(TimeoutException.class))
                     .verify(Duration.ofSeconds(5));
             }
+            // both cancelled calls log after their timeouts; wait, so no line of theirs reaches a later test
+            await().atMost(Duration.ofSeconds(5))
+                .until(() -> output.getOut().split(STOPPED_WAITING, -1).length >= stoppedBefore + 2);
         }
 
         assertThat(output.getOut().split("DEBUG " + TimedMessageSender.class.getName(), -1)).hasSize(3);
