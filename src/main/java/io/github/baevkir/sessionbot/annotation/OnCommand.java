@@ -35,4 +35,10 @@ public @interface OnCommand {
      * placeholder per {@code @Parameter}, in declaration order.
      */
     String arguments() default "";
+
+    /**
+     * The label of the command's button on the home card ({@code Response.home()}); a {@code {key}} label is resolved
+     * per viewer. Empty: the command is not on the card. Given on one method, or the same on each.
+     */
+    String button() default "";
 }

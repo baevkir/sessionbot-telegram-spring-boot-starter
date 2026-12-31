@@ -40,6 +40,11 @@ public class MethodDescriptor {
             .toList();
     }
 
+    /** The {@code @Form(layout = CARD)} record the method takes; a method takes at most one. */
+    public Optional<ParameterRecord> getCard() {
+        return getForms().stream().filter(form -> form.card().isPresent()).findFirst();
+    }
+
     /** The {@code @Form} record {@code parameter} is a field of; empty for any other parameter. */
     public Optional<ParameterRecord> formOf(ParameterDescriptor parameter) {
         return getForms().stream()

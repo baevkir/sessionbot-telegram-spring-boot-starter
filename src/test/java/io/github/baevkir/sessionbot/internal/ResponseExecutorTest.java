@@ -61,6 +61,7 @@ class ResponseExecutorTest {
         sender = mock(MessageSender.class);
         when(sender.send(any())).thenReturn(Mono.just(Fixtures.message(CHAT_ID, 101, "Card")));
         when(sender.edit(any())).thenReturn(Mono.empty());
+        when(sender.execute(any())).thenReturn(Mono.empty());
         when(sender.delete(anyString(), anyInt())).thenReturn(Mono.empty());
         var labels = Fixtures.labels(Locale.ENGLISH);
         var renderer = new ScreenRenderer(labels, type -> true);

@@ -163,6 +163,11 @@ final class OnCommandChecks {
                 throw misdeclared(beanType, name, methods.get(i), "its ephemeral differs from "
                     + methods.getFirst().getName() + "'s; give every method of the command the same");
             }
+            if (!Set.copyOf(GuardResolver.guardTypes(beanType, methods.get(i)))
+                .equals(Set.copyOf(GuardResolver.guardTypes(beanType, methods.getFirst())))) {
+                throw misdeclared(beanType, name, methods.get(i), "its guards differ from "
+                    + methods.getFirst().getName() + "'s; give every method of the command the same @Guarded");
+            }
         }
         var descriptions = declarations.stream()
             .map(OnCommand::description)
@@ -173,6 +178,16 @@ final class OnCommandChecks {
             throw misdeclared(beanType, name, methods.getFirst(), "its methods give two descriptions, "
                 + descriptions.stream().map(description -> "'" + description + "'")
                     .collect(Collectors.joining(" and ")) + "; give it on one method");
+        }
+        var buttons = declarations.stream().map(OnCommand::button).filter(StringUtils::hasText).distinct().toList();
+        if (buttons.size() > 1) {
+            throw misdeclared(beanType, name, methods.getFirst(), "its methods give two buttons, "
+                + buttons.stream().map(button -> "'" + button + "'").collect(Collectors.joining(" and "))
+                + "; give it on one method");
+        }
+        if (!buttons.isEmpty() && first.hidden()) {
+            throw misdeclared(beanType, name, methods.getFirst(),
+                "a hidden command gets no button, since the home card lists what the menu lists");
         }
     }
 

@@ -54,6 +54,10 @@ public class SessionBotProperties {
      */
     private Duration registrationMaxBackoff = Duration.ofMinutes(5);
     /**
+     * How long {@code Response.progress} waits for its result before it sends the placeholder; zero sends it at once.
+     */
+    private Duration progressDelay = Duration.ofSeconds(1);
+    /**
      * The kinds of update Telegram sends, by Telegram's names ({@code message}, {@code chat_member},
      * {@code message_reaction}, …). Empty, the default, is every kind but {@code chat_member},
      * {@code message_reaction} and {@code message_reaction_count}.

@@ -6,6 +6,7 @@ import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.MessageUnavailableException;
 import io.github.baevkir.sessionbot.SentMessage;
 import io.github.baevkir.sessionbot.TelegramCallException;
+import io.github.baevkir.sessionbot.internal.MessageTurns.Change;
 import lombok.extern.slf4j.Slf4j;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.send.SendMediaGroup;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
@@ -37,6 +39,7 @@ public class ExecutorMessageSender implements MessageSender {
 
     private final MessageExecutor messageExecutor;
     private final boolean quiet;
+    private final MessageTurns turns;
 
     public ExecutorMessageSender(MessageExecutor messageExecutor) {
         this(messageExecutor, true);
@@ -50,6 +53,7 @@ public class ExecutorMessageSender implements MessageSender {
     private ExecutorMessageSender(MessageExecutor messageExecutor, boolean warnWithoutExecuteOrThrow, boolean quiet) {
         this.messageExecutor = messageExecutor;
         this.quiet = quiet;
+        this.turns = MessageTurns.of(messageExecutor);
         if (warnWithoutExecuteOrThrow && inheritsExecuteOrThrow(messageExecutor)) {
             log.warn("{} does not override executeOrThrow, so MessageSender cannot tell why a call failed: an edit "
                 + "that changes nothing or a delete of a message already gone fails instead of completing",
@@ -75,7 +79,8 @@ public class ExecutorMessageSender implements MessageSender {
 
     @Override
     public Mono<Void> edit(PartialBotApiMethod<? extends Serializable> edit) {
-        return reported(done(call(edit, TelegramCallClassifier.chatIdOf(edit)), TelegramCallClassifier::isNotModified));
+        return reported(inTurn(MessageTurns.messageOf(edit), Change.replaceable(edit),
+            done(call(edit, TelegramCallClassifier.chatIdOf(edit)), TelegramCallClassifier::isNotModified)));
     }
 
     @Override
@@ -84,7 +89,8 @@ public class ExecutorMessageSender implements MessageSender {
             return Mono.empty();
         }
         var delete = DeleteMessage.builder().chatId(chatId).messageId(messageId).build();
-        return reported(done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted));
+        return reported(inTurn(Optional.of(MessageRef.chat(chatId, messageId)), Change.fixed(delete),
+            done(call(delete, chatId), TelegramCallClassifier::isAlreadyDeleted)));
     }
 
     @Override
@@ -99,14 +105,15 @@ public class ExecutorMessageSender implements MessageSender {
     @Override
     public Mono<Void> delete(MessageRef ref) {
         return ref.delete()
-            .map(delete -> reported(done(call(delete, TelegramCallClassifier.chatIdOf(delete)),
-                TelegramCallClassifier::isAlreadyDeleted)))
+            .map(delete -> reported(inTurn(Optional.of(ref), Change.fixed(delete),
+                done(call(delete, TelegramCallClassifier.chatIdOf(delete)), TelegramCallClassifier::isAlreadyDeleted))))
             .orElseGet(Mono::empty);
     }
 
     @Override
     public <T extends Serializable> Mono<T> execute(PartialBotApiMethod<T> method) {
-        return reported(call(method, TelegramCallClassifier.chatIdOf(method)));
+        return reported(inTurn(MessageTurns.messageOf(method), Change.fixed(method),
+            call(method, TelegramCallClassifier.chatIdOf(method))));
     }
 
     /** Bounded by {@code timeout}, logging a call with no answer in time as this sender logs a failure. */
@@ -137,6 +144,11 @@ public class ExecutorMessageSender implements MessageSender {
         } else {
             logger.atLevel(level).log("{} ({})", failure.getMessage(), failure.getClass().getSimpleName());
         }
+    }
+
+    /** The call in its turn on the message it changes; a call of no single message runs at once. */
+    private <T> Mono<T> inTurn(Optional<MessageRef> message, Change change, Mono<T> call) {
+        return message.map(ref -> turns.inTurn(ref, change, call)).orElse(call);
     }
 
     private <T extends Serializable> Mono<T> call(PartialBotApiMethod<T> method, String chatId) {

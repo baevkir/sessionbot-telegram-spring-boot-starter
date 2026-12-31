@@ -34,8 +34,8 @@ public class ActionCommand extends DispatcherBotCommand {
     /** Without {@code resolveBeans}, only for the startup checks: guards and options providers are not looked up. */
     public ActionCommand(Object bean, Method method, ActionType action, ApplicationContext applicationContext,
                          boolean resolveBeans) {
-        super(bean, CommandsDispatcher.forAction(bean, method, action, applicationContext, resolveBeans),
-            applicationContext, resolveBeans);
+        super(CommandsDispatcher.forAction(bean, method, action, applicationContext, resolveBeans),
+            GuardResolver.guardTypes(AopUtils.getTargetClass(bean), method), applicationContext, resolveBeans);
         this.action = action;
         this.origin = action.type().getSimpleName() + " (handled by "
             + ClassUtils.getUserClass(AopUtils.getTargetClass(bean)).getSimpleName() + "." + method.getName() + ")";

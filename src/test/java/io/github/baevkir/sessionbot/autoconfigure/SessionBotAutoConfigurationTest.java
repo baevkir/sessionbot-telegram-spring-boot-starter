@@ -356,6 +356,15 @@ class SessionBotAutoConfigurationTest {
     }
 
     @Test
+    void progressDelayBinds() {
+        activeRunner.run(context -> assertThat(context.getBean(SessionBotProperties.class).getProgressDelay())
+                .isEqualTo(Duration.ofSeconds(1)));
+        activeRunner.withPropertyValues("sessionbot.telegram.progress-delay=0s")
+                .run(context -> assertThat(context.getBean(SessionBotProperties.class).getProgressDelay())
+                        .isZero());
+    }
+
+    @Test
     void timeZoneAndQuickAnswersBind() {
         activeRunner.run(context -> {
             var properties = context.getBean(SessionBotProperties.class);

@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.api.objects.User;
 
 import java.time.DayOfWeek;
 import java.time.Month;
+import java.util.Locale;
 
 /**
  * Facade for built-in label resolution. Typed accessors resolve library label keys from the
@@ -27,6 +28,7 @@ public class BotLabels {
     public String helpTitle(CommandContext ctx)        { return get("help.title", ctx); }
     public String helpIntro(CommandContext ctx)        { return get("help.intro", ctx); }
     public String helpDescription(User user)           { return getForUser("help.description", user); }
+    public String homeTitle(CommandContext ctx)        { return get("home.title", ctx); }
     public String skip(CommandContext ctx)             { return get("button.skip", ctx); }
     public String today(CommandContext ctx)            { return get("date.today", ctx); }
     public String tomorrow(CommandContext ctx)         { return get("date.tomorrow", ctx); }
@@ -66,6 +68,41 @@ public class BotLabels {
     public String formChange(CommandContext ctx)       { return get("form.change", ctx); }
 
     public String formSkipped(CommandContext ctx)      { return get("form.skipped", ctx); }
+
+    public String formSelected(CommandContext ctx, String value) {
+        return get("form.selected", ctx, value);
+    }
+
+    public String formOther(CommandContext ctx)        { return get("form.other", ctx); }
+
+    public String formNone(CommandContext ctx)         { return get("form.none", ctx); }
+
+    public String formEdit(CommandContext ctx, String field) {
+        return get("form.edit", ctx, field);
+    }
+
+    public String formSave(CommandContext ctx)         { return get("form.save", ctx); }
+
+    public String formCancel(CommandContext ctx)       { return get("form.cancel", ctx); }
+
+    public String formMissing(CommandContext ctx, String fields) {
+        return get("form.missing", ctx, fields);
+    }
+
+    public String formExpired(CommandContext ctx)      { return get("form.expired", ctx); }
+
+    public String formBack(CommandContext ctx)         { return get("form.back", ctx); }
+
+    /** The pattern a card reads a date of the current year by. */
+    public String formDate(CommandContext ctx)         { return get("form.date", ctx); }
+
+    /** The pattern a card reads a date of another year by. */
+    public String formDateWithYear(CommandContext ctx) { return get("form.dateWithYear", ctx); }
+
+    /** The locale the labels resolve in for the caller. */
+    public Locale locale(CommandContext ctx) {
+        return localeProvider.getLocale(user(ctx));
+    }
 
     public String unsupportedOptions(CommandContext ctx, Object options, Object command) {
         return get("command.unsupportedOptions", ctx, options, command);

@@ -34,7 +34,7 @@ The version is the git tag, `v` included.
     <dependency>
         <groupId>com.github.baevkir</groupId>
         <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-        <version>v0.10.0</version>
+        <version>v0.11.0</version>
     </dependency>
 </dependencies>
 ```
@@ -48,7 +48,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.baevkir:sessionbot-telegram-spring-boot-starter:v0.10.0")
+    implementation("com.github.baevkir:sessionbot-telegram-spring-boot-starter:v0.11.0")
 }
 ```
 
@@ -65,7 +65,7 @@ mvn install -DskipTests      # needs JDK 25
 <dependency>
     <groupId>io.github.baevkir</groupId>
     <artifactId>sessionbot-telegram-spring-boot-starter</artifactId>
-    <version>0.11.0-SNAPSHOT</version>
+    <version>0.12.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -109,7 +109,7 @@ A command is a method on any bean, annotated `@OnCommand`:
 
 ```java
 @Component
-@Guarded(FamilyOnly.class)                     // on the class, as for @OnCallback
+@Guarded(FamilyOnly.class)                     // every command of the bean; a method may add its own
 public class TrainingCommands {
 
     @OnCommand(value = "today", description = "Today's training")
@@ -128,7 +128,8 @@ public class TrainingCommands {
 
 `@OnCommand` takes the name, a `description` for `/help` and the menus, `hidden` to leave the command out of both,
 and `ephemeral` (see [Private commands and screens](#private-commands-and-screens)). The `AuthInterceptor`,
-`permit-commands`, guards on the class, renderers, options, return values and injected parameters all apply to it.
+`permit-commands`, guards on the class or the method, renderers, options, return values and injected parameters all
+apply to it.
 It is called through the bean, so the bean's proxies apply.
 
 ### One command, several methods
@@ -220,6 +221,23 @@ A command in the menu (any command not `hidden`) needs a description of at most 
 32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not
 take. A `{key}` label is not measured: it is resolved in each language.
 
+### The home card
+
+A person who does not remember command names, a child say, taps instead. A command that names a button is on the
+home card, opt-in:
+
+```java
+@OnCommand(value = "board", description = "Family board", button = "📋 Board")
+public Mono<Screen> board(User from) { ... }
+```
+
+The card is «What shall we do?» (`home.title`) over the buttons, two per row, in menu order, of the commands the menu
+lists for that person: none hidden, and only those their guards permit. A tap starts the command as if it were typed.
+`Response.home()` sends the card, for example after your own `/start` greeting
+(`Response.send(welcome).then(Response.home())`); with no button for the person it sends nothing. A bot that declares
+no `start` command answers `/start` with the card, or with `/help` as before when the person has no button. `/help`
+is unchanged. A `{key}` button label is resolved in the person's language.
+
 ### Startup checks
 
 These fail startup, naming the method (`TrainingCommands.train (@OnCommand /train)`):
@@ -232,8 +250,11 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
   which both match `x&y`);
 - two methods without `arguments` that take the same number of `@Parameter`s, or a method with two `@Parameter`s
   of one name;
-- methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
-  or the same on each);
+- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions or two
+  buttons (give it on one method, or the same on each);
+- a `hidden` command with a `button`, since the home card lists what the menu lists;
+- a `@Guarded` method that is no `@OnCommand` or `@OnCallback`, a `@CommandFallback` included (see
+  [Command guards](#command-guards));
 - a command in the menu without a description, or with one over 256 characters: give one, shorten it, or
   `hidden = true`;
 - a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
@@ -248,7 +269,7 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
 - make the class a bean, with `@Component`, which `@BotCommand` carried;
 - turn each `@CommandMethod(arguments = "…")` into `@OnCommand(value = "name", arguments = "…")`;
 - put the description on one method, and `hidden` and `ephemeral` on every method;
-- keep `@Guarded` on the class;
+- keep `@Guarded` on the class, or move it to the methods, the same on every method of one command;
 - turn `@CommandFallback` into `@CommandFallback("name")`.
 
 Before:
@@ -554,6 +575,132 @@ Telegram lets a bot send about 20 messages a minute to one group, and a form sen
 group's forms short. A private conversation in a group asks every field privately; opened by a tap, it sends each
 prompt as a reply to that tap, which Telegram allows for several messages, so it needs no admin rights.
 
+#### Cards
+
+`@Form(layout = CARD)` shows the whole record as one message, a card, which the person edits in place and saves.
+Every field shows its value from the start, so a card suits a form that edits something as well as one that creates
+it:
+
+```java
+@Form(layout = Form.Layout.CARD, title = "New task")
+public record NewTask(
+    @Parameter(displayName = "Title") String title,
+    @Parameter(displayName = "Who", rendering = @Rendering(options = {
+        @RenderingOption(value = "me", displayValue = "Me"), @RenderingOption(value = "dad", displayValue = "Dad")}))
+    @Default("me") String assignee,
+    @Parameter(displayName = "Every", required = false, rendering = @Rendering(options = {
+        @RenderingOption(value = "1", displayValue = "Daily"), @RenderingOption(value = "7", displayValue = "Weekly")}))
+    Integer days,
+    @Parameter(displayName = "Due", required = false) @Default(provider = Today.class) LocalDate due,
+    @Parameter(displayName = "Notify") @Default("true") Boolean remind) {}
+
+@OnCommand(value = "add", description = "Add a task")
+public Mono<Screen> add(NewTask task) { ... }
+```
+
+```
+/add
+New task
+Title: —
+Who: Me
+Every: —
+Due: 25 Dec
+Notify: Yes
+[✏️ Title]
+[✓ Me] [Dad] [Other…]
+[✓ —] [Daily] [Weekly] [Other…]
+[—] [✓ 25 Dec]
+[✓ Notify]
+[💾 Save] [✖ Cancel]
+```
+
+Each field is a control, laid out as its renderer lays out its options, and every tap edits the card:
+
+- **Options** (from `@Rendering`, an `OptionsProvider` or an enum) with the current one ticked (`form.selected`).
+  "Other…" (`form.other`) ends the row of a field its options do not restrict, and reads `✓ value` while the value
+  matches none of them. A field without options but with a renderer of its own, a date or a time, has only that
+  button.
+- **None.** An optional field offers its option with an empty value, else `—` (`form.none`) first.
+- **A text field**, a `String` without options, shows its value in its line and has `✏️ Title` (`form.edit`).
+- **A `Boolean`** with two options is one button showing the current one; without options it reads `✓ Notify` or
+  `Notify`.
+- "Other…" and ✏️ ask the field through its renderer, without its options and Skip. A keyboard (the calendar, the
+  hour grid) takes the card's place with a Back row (`form.back`); a text prompt is sent under the card and deleted
+  once answered.
+- Values read in the viewer's language: a date by `form.date`, or `form.dateWithYear` outside the current year, a time
+  as `HH:mm`, an option by its display value, a `Boolean` without options as Yes or No.
+
+A button carries the form marker beside what it does: `dad#at:1&form` picks an option, `#form&skip:2` sets none,
+`#at:0&form` opens a field, `#form:save`, `#form:cancel` and `#form:back` save, cancel and go back.
+
+**Starting values.** When the card opens, each field without an answer gets one: the form's `values` (a
+`FormValues<R>` bean), else its `@Default`, a value or a `FormValue` provider. A record from `values` counts whole:
+each component is its field's starting value, a `null` one too, so an optional field starts at none, a required one
+unanswered, and no `@Default` applies to it. A `values` that gives nothing, as an empty `Mono` from a form that
+creates, leaves the fields to their `@Default`. An answer given with the command (`/add Buy milk`) or by
+`Response.start` stays. Starting values are read once, when the card opens.
+
+```java
+@Form(layout = Form.Layout.CARD, title = "Edit task", values = StoredTask.class)
+public record EditTask(...) {}
+
+@Component
+class StoredTask implements FormValues<EditTask> {
+    public Mono<EditTask> values(FormContext form) {
+        return Mono.justOrEmpty(form.action(EditTaskAction.class)).flatMap(action -> tasks.find(action.id()));
+    }
+}
+```
+
+**Conditions and dependent options.** `@ShowWhen(Recurring.class)` on a field or a group hides it while the
+`FormCondition` bean answers false or nothing. Conditions run on every drawing, member by member in declaration order.
+A hidden member is not on the card, is not required and is `null` in the record; its answer is kept for when it
+shows. `FormContext.of(context)`, empty outside a card, reads the form as it would be saved: `answer(path)`,
+`value(path, type)` and the `action(type)` that opened it, so an `OptionsProvider` can offer options that depend on
+another field.
+
+**Groups.** A record-typed component is a group, a section of the card in its place; groups nest. Its fields are named
+by their path (`reward.amount`), in `FormContext` and in an `arguments` template alike. `@Group(values = …)` gives a
+group its own starting values. A hidden group is `null` in the record. `@Form(summary = …)` names a `FormSummary` bean
+whose text replaces the fields' lines.
+
+**Typed text.** A reply to a field's prompt answers that field. A message that replies to nothing, or to the card,
+goes to the field being asked, else to the first visible required text field without a value. With neither, or for a
+reply to another message, the card does not take it: the bot's handlers get it, and the card stays open. In a group
+only a reply to the card or to one of its prompts reaches the card.
+
+An answer the field does not take, a value outside `onlyOptions` or text that does not convert, is refused and the
+field keeps the value it had.
+
+**Save and Cancel.** 💾 Save is refused while a visible required field has no value, with the toast `form.missing`
+naming them. Otherwise the record is built and the method runs: its results are shown, then the card and the form's
+prompts are deleted. A `Refusal` from the record's compact constructor or from the method keeps the card open, with
+its text as a line under the card until the next change; any other exception is the command's error. ✖ Cancel ends
+the conversation without running the method.
+
+**Expiry.** A tap on a card that no open conversation shows, after a restart, `chat-idle-ttl`, Save, Cancel or
+another command, is answered `form.expired` and the card loses its keyboard. In a group a card is its member's: another
+member's tap gets `conversation.notYours`.
+
+**Opening a card from a handler.** `Response.start` opens a command as if the person had typed it, with answers given
+by name (a path for a group's field), after the response's other steps:
+
+```java
+@Component
+class TaskText implements TextHandler {
+    public Publisher<?> handle(CommandContext context, String text) {
+        return Mono.just(Response.start("add", Map.of("title", text)));
+    }
+}
+```
+
+The command goes through the command path, so auth and guards apply as for a typed one, and the conversation it opens
+takes the chat's or member's next update. Only a bare handler's response opens it: a `TextHandler`, `PhotoHandler`,
+`DocumentHandler`, `ContactHandler`, `UpdateHandler` or `BotMembershipHandler`; a handler of an update that is neither
+a message nor a tap opens it only in a private chat. In any other response, a command's, an action's, a prompt's or an
+error handler's, it is dropped with a WARN, as is a command the bot does not have and a name the matched method does
+not take.
+
 ### Answers by position
 
 Each answer has a position: its place in the method's template, which for an `@OnCommand` without `arguments` and
@@ -686,7 +833,7 @@ and its handler agree.
 public record OpenBoard(long listId) {}
 
 @Component
-public class BoardActions {                    // any bean; @Guarded on the class applies
+public class BoardActions {                    // any bean; @Guarded on the class or the method applies
 
     @OnCallback
     public Mono<Screen> open(OpenBoard action, User from) {
@@ -864,8 +1011,28 @@ An item shown a file of another type (a document on a photo) is replaced by a me
 sends no album to one member only, so a private send of one is dropped with a WARN, except in a private
 chat, where it is sent.
 
+**A placeholder while the command works.** A command that takes a few seconds (reading a photo with a model,
+importing a file) returns `Response.progress(placeholder, result)`, where `result` is a `Mono<Response>`:
+
+```java
+return Response.progress(Screen.of(Text.of("🔎 Recognising the photo…")), recognise(photo));
+```
+
+Telegram's "typing" shows at once and every few seconds until the result comes. A result that comes within
+`sessionbot.telegram.progress-delay` (1 second) runs as it would have without `progress`; otherwise the placeholder
+is sent, and the result's first screen that names no message (`send`, `onCard` and their ephemeral forms; an `edit`
+keeps its own target) is shown on it, while its other steps run as usual. A result without such a screen, or whose
+first one is an album or for one member of a public conversation, deletes the placeholder instead. A failing result
+deletes it too and is the command's error, a `Refusal` included. `Response.progressOnCard` shows the placeholder on
+the tapped card, as `onCard` does, instead of sending it; when the result shows no screen there or fails, a text card
+gets its own text and keyboard back, any other card is deleted. The result runs off the update's thread, so a
+blocking call gets its placeholder too, but the chat's queue (in a group, every member's) waits for it, and a toast
+it answers with after `callback-answer-timeout` becomes a message. A private conversation shows no "typing", and a
+prompt's response drops a progress step with a WARN.
+
 Screens and responses compare with `equals`, so a presenter is tested without Telegram:
-`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`.
+`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`. A progress step's result
+compares by identity.
 
 ## Bare updates
 
@@ -1078,7 +1245,7 @@ public class AdminCommands { /* @OnCommand methods */ }
 or name it once as a meta-annotation:
 
 ```java
-@Target(ElementType.TYPE)
+@Target({ElementType.TYPE, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 @Guarded(AdminGuard.class)
 public @interface AdminOnly { }
@@ -1087,6 +1254,28 @@ public @interface AdminOnly { }
 @AdminOnly
 public class AdminCommands { /* @OnCommand methods */ }
 ```
+
+A guard on an `@OnCommand` or `@OnCallback` method guards that command or action only, so commands with different
+guards can share a bean:
+
+```java
+@Component
+public class FamilyCommands {
+
+    @OnCommand(value = "admin", description = "Administration")
+    @AdminOnly
+    public Mono<Screen> admin(User from) { ... }
+
+    @OnCommand(value = "ai", description = "Ask the assistant")
+    @AdultOnly
+    public Mono<Screen> ai(User from) { ... }
+}
+```
+
+The bean's guards run first, then the method's; a method guard adds to the bean's and never lifts it. Every method
+of one command carries the same guards: methods of one name that disagree fail startup, as they do on `hidden`. A
+guard on any other method fails startup too, naming the method: on a `@BotCommand`'s `@CommandMethod` or a plain
+method it would guard nothing, and a `@CommandFallback` runs under its command's guards, so leave it off there.
 
 Several `@Guarded` found on one command — direct and/or through meta-annotations — combine with
 **AND**, de-duplicated, so a repeated guard is only evaluated once. `CommandGuard`s are resolved as
@@ -1258,6 +1447,14 @@ message: a reply only the tapper sees (`callbackOnly()`). Its `ref()` is the sen
 `MessageRef`, which `delete(ref)` deletes with the right method. A `MessageRef` is a message in a chat
 (with its business connection, if any), an ephemeral message only one member of a group sees, or an
 inline-mode message, which can be edited but not deleted.
+
+Calls on one message wait for each other: an edit, a delete, or an edit or delete passed to `execute`
+starts only once the call on that message before it has ended (one cancelled or timed out in flight
+may still land later). An edit still waiting when a newer edit of the same kind comes completes at
+once, without a call, and a text, caption, media or live-location edit also replaces a waiting
+keyboard-only one; a keyboard-only edit, which does not carry the text, replaces only a keyboard-only
+one, and a delete and `execute` replace nothing and always run. Calls on different messages, sends
+and the batch `delete` run at once. A `withTimeout` counts the wait for the message too.
 
 A call completes on success and fails with a `TelegramCallException`, which carries the method, its
 chat id, Telegram's error code and description, and `retryAfter` for a 429. Two subtypes say more:
@@ -1451,6 +1648,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 | `sessionbot.telegram.refusal-ttl` | `1m` | How long the reply that shows a refusal of a typed message stays. `0` keeps it until it is closed (see Refusals above). |
+| `sessionbot.telegram.progress-delay` | `1s` | How long `Response.progress` waits for its result before it sends the placeholder. `0` sends it at once. |
 | `sessionbot.telegram.late-answer-ttl` | `1m` | How long the message that shows a toast which came after `callback-answer-timeout` stays; an alert's stays until it is closed. `0` drops such an answer, as before 0.11.0 (see Parameters above). |
 | `sessionbot.telegram.registration-max-backoff` | `5m` | The longest wait between attempts to register the bot when Telegram is unreachable at startup (the first wait is 5 s and doubles). |
 | `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |

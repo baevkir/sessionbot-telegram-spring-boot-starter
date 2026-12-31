@@ -5,7 +5,9 @@ import io.github.baevkir.sessionbot.text.Text;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -78,6 +80,16 @@ class ResponseTest {
         var second = MessageRef.inline("inl-1");
 
         assertThat(Response.delete(first, second).steps()).containsExactly(new Response.Remove(List.of(first, second)));
+    }
+
+    @Test
+    void startKeepsItsCommandAndAnswers() {
+        var answers = new HashMap<>(Map.of("title", "Milk"));
+        var response = Response.send(screen).then(Response.start("add", answers));
+        answers.put("title", "Bread");
+
+        assertThat(response.steps())
+            .containsExactly(new Response.Send(screen), new Response.Start("add", Map.of("title", "Milk")));
     }
 
     @Test

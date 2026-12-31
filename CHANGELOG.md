@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.11.0 — unreleased
+## 0.12.0 — unreleased
+
+## 0.11.0 — 2026-12-31
 
 ### Added
 
@@ -23,6 +25,34 @@
   - On a typed message, a reply that deletes itself after `sessionbot.telegram.refusal-ttl` (1 minute).
   - The conversation ends; in a private chat its prompts are deleted. It is logged at INFO without a stack trace.
 - `Text.plain()`: a text as Telegram shows it, without markup.
+- Card forms (#168): `@Form(layout = CARD)` shows a parameter record as one message the person edits in place and
+  saves.
+  - Each field is a control: ticked options with Other…, none for an optional field, ✏️ for a text field, one
+    button for a `Boolean`; Other… and ✏️ ask the field through its renderer on the card.
+  - Starting values come from the form's `values` (`FormValues`), whose record counts whole, else from `@Default`
+    (a value or a `FormValue`).
+  - `@ShowWhen` with a `FormCondition` hides a field or a group; `FormContext.of(context)` reads the other answers,
+    so options can depend on them. A record-typed component is a group, its fields named by path. `summary` (a
+    `FormSummary`) replaces the fields' lines.
+  - Save runs the method, refused while a required field is empty; a `Refusal` from the record or the method stays on
+    the card as a line. Cancel ends it.
+  - A tap on an expired card says so (`form.expired`) and takes its keyboard off.
+  - `Response.start(command, answers)` opens a command with answers by name from a bare handler's response.
+- `@Guarded` on an `@OnCommand` or `@OnCallback` method (#179), directly or through an app's annotation whose
+  `@Target` includes `METHOD`: it guards that command or action only, after the bean's guards, so commands with
+  different guards can share a bean. `/help` and the menus honour it. The methods of one command must carry the same
+  guards, and a guard on any other method fails startup, naming it. `GuardResolver.guardTypes(beanType, method)`
+  gives a method's guards.
+- `Response.progress(placeholder, result)` and `progressOnCard` (#173): "typing" shows while a slow command works,
+  and a result that takes longer than `sessionbot.telegram.progress-delay` (1 second) is shown on a placeholder sent
+  meanwhile. A failing result deletes the placeholder and is the command's error; with `progressOnCard` a text card
+  gets its text and keyboard back.
+- A home card (#173), opt-in: `@OnCommand(button = "📋 Board")` puts a command on it, and the card shows a button for
+  each command the menu lists for the person, in menu order. `Response.home()` sends it, and a bot without its own
+  `start` command answers `/start` with it. `/help` is unchanged. Methods of one command that give two buttons, and
+  a hidden command with a button, fail startup.
+- `Response.Step` permits two more steps, `Progress` and `Home`, so an app's exhaustive `switch` over it needs two
+  more cases.
 
 ### Changed
 
@@ -46,6 +76,15 @@
   group's already was (#171). An `ErrorHandler`'s answer to the tap now reaches it. The failure is logged as
   `Dispatch for … in chat … failed` instead of `Handling pipeline error in chat …`. A failed text, photo or other
   update outside a command no longer ends the chat's stream, so the updates queued behind it are kept.
+
+- `Response.Step` has one more kind, `Start` (#168): a `switch` over the steps without a `default` must handle it.
+- `form` is a dynamic parameter of the starter's own (#168), which marks a card's button: a button of the app's that
+  carries `#form` reads as a tap on a card, and one no open card shows is answered `form.expired`.
+- The calls that change one message run in turn (#181): an edit or delete through `MessageSender`, `ScreenSender` or a
+  `Response` waits for the call on that message before it, and an edit still waiting when a newer one replaces it
+  completes without reaching Telegram, so an older edit no longer lands after a newer one.
+- A screen that replaces a card of another kind drops the card's keyboard through `MessageSender.execute`, not `edit`
+  (#181): an app's test that mocks `MessageSender` stubs `execute` too, or the mock's `null` fails the screen.
 
 ### Deprecated
 

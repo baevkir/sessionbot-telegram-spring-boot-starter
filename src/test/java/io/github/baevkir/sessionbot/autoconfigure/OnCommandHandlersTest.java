@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -40,6 +41,10 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -258,6 +263,87 @@ class OnCommandHandlersTest {
             assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/help")))))
                 .singleElement().asString().doesNotContain("/vip");
         });
+    }
+
+    @Test
+    void aGuardOnACommandMethodGuardsOnlyThatCommand() {
+        activeRunner.withBean(DenyGuard.class).withBean(MixedCommands.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            var sent = ArgumentCaptor.forClass(SetMyCommands.class);
+            verify(context.getBean(TelegramClient.class)).execute(sent.capture());
+            assertThat(sent.getValue().getCommands()).extracting(command -> command.getCommand())
+                .containsExactly("help", "open");
+            var handler = context.getBean(TelegramUpdateHandler.class);
+            assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/vip")))))
+                .noneMatch(text -> text.equals("vip"));
+            assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/open"))))).containsExactly("open");
+            assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/help")))))
+                .singleElement().asString().contains("/open").doesNotContain("/vip");
+        });
+    }
+
+    @Test
+    void aMethodGuardWithoutABeanFails() {
+        activeRunner.withBean(MixedCommands.class).run(context -> assertFails(context,
+            "Command 'vip' is @Guarded by", DenyGuard.class.getName(), "no bean of that type"));
+    }
+
+    @Test
+    void aMethodGuardOnAProxiedBeanApplies() {
+        var adviceCalls = new AtomicInteger();
+        activeRunner.withBean(DenyGuard.class)
+            .withBean("mixedCommands", MixedCommands.class,
+                () -> (MixedCommands) proxied(new MixedCommands(), adviceCalls))
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                var handler = context.getBean(TelegramUpdateHandler.class);
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/vip")))))
+                    .noneMatch(text -> text.equals("vip"));
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/open")))))
+                    .containsExactly("open");
+                assertThat(adviceCalls).hasValue(1);
+            });
+    }
+
+    /** The command is declared on the interface, the guard on the implementation behind the JDK proxy. */
+    @Test
+    void aMethodGuardOnAnInterfaceProxiedBeanApplies() {
+        activeRunner.withBean(DenyGuard.class)
+            .withBean("vipCommands", VipCommands.class,
+                () -> (VipCommands) new ProxyFactory(new GuardedVipCommands()).getProxy())
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(AopUtils.isJdkDynamicProxy(context.getBean("vipCommands"))).isTrue();
+                var handler = context.getBean(TelegramUpdateHandler.class);
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/vip")))))
+                    .noneMatch(text -> text.equals("vip"));
+            });
+    }
+
+    @Test
+    void aGuardOnAPlainMethodFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(PlainGuarded.class)
+            .run(context -> assertFails(context, "PlainGuarded.act is @Guarded",
+                "a guard goes on the class or on an @OnCommand or @OnCallback method"));
+    }
+
+    @Test
+    void aMetaGuardOnAPlainMethodFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(MetaGuarded.class)
+            .run(context -> assertFails(context, "MetaGuarded.act is @Guarded"));
+    }
+
+    @Test
+    void aGuardOnACommandFallbackFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(FallbackGuarded.class)
+            .run(context -> assertFails(context, "FallbackGuarded.other is @Guarded",
+                "a @CommandFallback runs under its command's guards; leave the guard off it"));
+    }
+
+    @Test
+    void aGuardOnACommandMethodOfABotCommandFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(GuardedCommandMethod.class)
+            .run(context -> assertFails(context, "GuardedCommandMethod.run is @Guarded"));
     }
 
     @Test
@@ -556,6 +642,80 @@ class OnCommandHandlersTest {
     public static class GuardedCommands {
 
         @OnCommand(value = "vip", description = "VIP")
+        public SendMessage vip() {
+            return reply("vip");
+        }
+    }
+
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    @Retention(RetentionPolicy.RUNTIME)
+    @Guarded(DenyGuard.class)
+    public @interface DenyOnly {
+    }
+
+    public static class PlainGuarded {
+
+        @Guarded(DenyGuard.class)
+        public void act() {
+        }
+    }
+
+    public static class MetaGuarded {
+
+        @DenyOnly
+        public void act() {
+        }
+    }
+
+    public static class FallbackGuarded {
+
+        @OnCommand(value = "vip", description = "VIP")
+        @Guarded(DenyGuard.class)
+        public SendMessage vip() {
+            return reply("vip");
+        }
+
+        @CommandFallback("vip")
+        @Guarded(DenyGuard.class)
+        public SendMessage other() {
+            return reply("other");
+        }
+    }
+
+    @BotCommand(value = "run", description = "Run")
+    public static class GuardedCommandMethod {
+
+        @CommandMethod
+        @Guarded(DenyGuard.class)
+        public SendMessage run() {
+            return reply("run");
+        }
+    }
+
+    public static class MixedCommands {
+
+        @OnCommand(value = "open", description = "Open")
+        public SendMessage open() {
+            return reply("open");
+        }
+
+        @OnCommand(value = "vip", description = "VIP")
+        @Guarded(DenyGuard.class)
+        public SendMessage vip() {
+            return reply("vip");
+        }
+    }
+
+    public interface VipCommands {
+
+        @OnCommand(value = "vip", description = "VIP")
+        SendMessage vip();
+    }
+
+    public static class GuardedVipCommands implements VipCommands {
+
+        @Override
+        @Guarded(DenyGuard.class)
         public SendMessage vip() {
             return reply("vip");
         }

@@ -65,12 +65,21 @@ public class ParameterDescriptor {
 
     /** A record component as an answer parameter; without {@code @Parameter} it takes every default. */
     public static ParameterDescriptor ofComponent(RecordComponent component) {
+        return ofComponent(component, "");
+    }
+
+    /** A record component as an answer parameter named under {@code prefix}, as a card's group names its fields. */
+    public static ParameterDescriptor ofComponent(RecordComponent component, String prefix) {
         var annotation = component.getAnnotation(io.github.baevkir.sessionbot.annotation.Parameter.class);
         if (annotation == null) {
             annotation = MergedAnnotation.of(io.github.baevkir.sessionbot.annotation.Parameter.class).synthesize();
         }
         var builder = ParameterDescriptor.builder().parameterType(component.getType());
-        return answer(builder, annotation, component.getName()).build();
+        answer(builder, annotation, component.getName());
+        if (!prefix.isEmpty()) {
+            builder.name(prefix + "." + builder.build().getName());
+        }
+        return builder.build();
     }
 
     private static ParameterDescriptorBuilder answer(ParameterDescriptorBuilder builder,

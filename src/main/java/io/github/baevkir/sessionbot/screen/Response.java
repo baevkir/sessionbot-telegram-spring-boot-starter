@@ -3,11 +3,13 @@ package io.github.baevkir.sessionbot.screen;
 import io.github.baevkir.sessionbot.MessageRef;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -81,6 +83,36 @@ public final class Response {
         return of(new Remove(Arrays.asList(messages)));
     }
 
+    /**
+     * Opens the command as if the member typed it, with these answers given by name (a path for a card's field), after
+     * the response's other steps. Only a bare handler's response opens it; any other drops it with a WARN.
+     */
+    public static Response start(String command, Map<String, String> answers) {
+        return of(new Start(command, answers));
+    }
+
+    /**
+     * Sends the placeholder, as {@link #send} does, unless the result comes within
+     * {@code sessionbot.telegram.progress-delay}, and shows the result's first screen on it; Telegram's "typing" shows
+     * until the result comes. A failing result deletes the placeholder and is the command's error.
+     */
+    public static Response progress(Screen placeholder, Mono<Response> result) {
+        return of(new Progress(placeholder, result, false));
+    }
+
+    /** As {@link #progress}, with the placeholder shown as {@link #onCard} shows a screen. */
+    public static Response progressOnCard(Screen placeholder, Mono<Response> result) {
+        return of(new Progress(placeholder, result, true));
+    }
+
+    /**
+     * Sends the home card, as {@link #send} does: a button for each command the menu lists for the member that has an
+     * {@code @OnCommand(button = …)}. Nothing when there is none.
+     */
+    public static Response home() {
+        return of(new Home());
+    }
+
     /** No step, for a response that only answers the tap. */
     public static Response empty() {
         return EMPTY;
@@ -120,7 +152,7 @@ public final class Response {
 
     /** One thing a response does. */
     public sealed interface Step permits OnCard, Send, SendEphemeral, OnCardEphemeral, Edit, DeleteCard, Delete, Show,
-        Remove {
+        Remove, Start, Progress, Home {
     }
 
     public record OnCard(Screen screen) implements Step {
@@ -172,6 +204,24 @@ public final class Response {
     public record Remove(List<MessageRef> messages) implements Step {
         public Remove {
             messages = List.copyOf(messages);
+        }
+    }
+
+    public record Start(String command, Map<String, String> answers) implements Step {
+        public Start {
+            Objects.requireNonNull(command, "command");
+            answers = Map.copyOf(answers);
+        }
+    }
+
+    public record Home() implements Step {
+    }
+
+    /** A placeholder shown while the result is on its way: sent, or on the card when {@code onCard}. */
+    public record Progress(Screen placeholder, Mono<Response> result, boolean onCard) implements Step {
+        public Progress {
+            Objects.requireNonNull(placeholder, "placeholder");
+            Objects.requireNonNull(result, "result");
         }
     }
 

@@ -88,6 +88,10 @@ final class RecordChecks {
                     + " is a " + type.getSimpleName() + ", which is not an answer; take it as a parameter of the method");
             }
         }
+        if (parameterRecord.card().isPresent()) {
+            // a card's record-typed components are its groups
+            return;
+        }
         for (var recordComponent : parameterRecord.type().getRecordComponents()) {
             var type = recordComponent.getType();
             if (type.isRecord() && !recordComponent.isAnnotationPresent(Parameter.class)) {

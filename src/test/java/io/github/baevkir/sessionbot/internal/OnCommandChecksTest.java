@@ -9,10 +9,14 @@ import io.github.baevkir.sessionbot.annotation.Rendering;
 import io.github.baevkir.sessionbot.fixtures.FixtureCommandConfig;
 import io.github.baevkir.sessionbot.fixtures.OpenBoard;
 import io.github.baevkir.sessionbot.fixtures.TrainingCommands.Plan;
+import io.github.baevkir.sessionbot.guard.CommandGuard;
+import io.github.baevkir.sessionbot.guard.GuardContext;
+import io.github.baevkir.sessionbot.guard.Guarded;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import reactor.core.publisher.Mono;
 
 import java.util.Arrays;
 
@@ -29,6 +33,8 @@ class OnCommandChecksTest {
     void setUp() {
         context = new AnnotationConfigApplicationContext();
         context.register(FixtureCommandConfig.class);
+        context.registerBean(AllowGuard.class, AllowGuard::new);
+        context.registerBean(OtherGuard.class, OtherGuard::new);
         context.refresh();
     }
 
@@ -84,8 +90,35 @@ class OnCommandChecksTest {
     }
 
     @Test
+    void methodsDisagreeingOnGuardsFail() {
+        assertFails(new DisagreeingGuards(), "x", "DisagreeingGuards.", "(@OnCommand /x)", "its guards differ from",
+            "give every method of the command the same @Guarded");
+    }
+
+    @Test
+    void theSameGuardsInAnotherOrderAreAllowed() {
+        assertThat(command(new ReorderedGuards(), "x").guards())
+            .containsExactlyInAnyOrder(context.getBean(AllowGuard.class), context.getBean(OtherGuard.class));
+    }
+
+    @Test
     void twoDescriptionsFail() {
         assertFails(new TwoDescriptions(), "list", "Your lists", "All lists");
+    }
+
+    @Test
+    void twoButtonsFail() {
+        assertFails(new TwoButtons(), "list", "TwoButtons", "two buttons", "'Lists'", "'All'");
+    }
+
+    @Test
+    void aButtonOnOneMethodIsTheCommands() {
+        assertThat(command(new ButtonOnOne(), "list").button()).isEqualTo("Lists");
+    }
+
+    @Test
+    void aHiddenCommandWithAButtonFails() {
+        assertFails(new HiddenButton(), "list", "HiddenButton", "a hidden command gets no button");
     }
 
     @Test
@@ -250,6 +283,43 @@ class OnCommandChecksTest {
         }
     }
 
+    public static class DisagreeingGuards {
+        @OnCommand(value = "x", description = "X")
+        @Guarded(AllowGuard.class)
+        public void first() {
+        }
+
+        @OnCommand("x")
+        public void second(@Parameter("name") String name) {
+        }
+    }
+
+    public static class ReorderedGuards {
+        @OnCommand(value = "x", description = "X")
+        @Guarded({AllowGuard.class, OtherGuard.class})
+        public void first() {
+        }
+
+        @OnCommand("x")
+        @Guarded({OtherGuard.class, AllowGuard.class})
+        public void second(@Parameter("name") String name) {
+        }
+    }
+
+    public static class AllowGuard implements CommandGuard {
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(true);
+        }
+    }
+
+    public static class OtherGuard implements CommandGuard {
+        @Override
+        public Mono<Boolean> permits(GuardContext context) {
+            return Mono.just(true);
+        }
+    }
+
     public static class TwoDescriptions {
         @OnCommand(value = "list", description = "Your lists")
         public void list() {
@@ -257,6 +327,32 @@ class OnCommandChecksTest {
 
         @OnCommand(value = "list", description = "All lists")
         public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class TwoButtons {
+        @OnCommand(value = "list", description = "Your lists", button = "Lists")
+        public void list() {
+        }
+
+        @OnCommand(value = "list", button = "All")
+        public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class ButtonOnOne {
+        @OnCommand(value = "list", description = "Your lists", button = "Lists")
+        public void list() {
+        }
+
+        @OnCommand(value = "list")
+        public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class HiddenButton {
+        @OnCommand(value = "list", hidden = true, button = "Lists")
+        public void list() {
         }
     }
 
