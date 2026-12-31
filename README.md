@@ -217,6 +217,23 @@ A command in the menu (any command not `hidden`) needs a description of at most 
 32 lowercase Latin letters, digits or underscores, since Telegram refuses the whole menu for one entry it does not
 take. A `{key}` label is not measured: it is resolved in each language.
 
+### The home card
+
+A person who does not remember command names, a child say, taps instead. A command that names a button is on the
+home card, opt-in:
+
+```java
+@OnCommand(value = "board", description = "Family board", button = "📋 Board")
+public Mono<Screen> board(User from) { ... }
+```
+
+The card is «What shall we do?» (`home.title`) over the buttons, two per row, in menu order, of the commands the menu
+lists for that person: none hidden, and only those their guards permit. A tap starts the command as if it were typed.
+`Response.home()` sends the card, for example after your own `/start` greeting
+(`Response.send(welcome).then(Response.home())`); with no button for the person it sends nothing. A bot that declares
+no `start` command answers `/start` with the card, or with `/help` as before when the person has no button. `/help`
+is unchanged. A `{key}` button label is resolved in the person's language.
+
 ### Startup checks
 
 These fail startup, naming the method (`TrainingCommands.train (@OnCommand /train)`):
@@ -229,8 +246,9 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
   which both match `x&y`);
 - two methods without `arguments` that take the same number of `@Parameter`s, or a method with two `@Parameter`s
   of one name;
-- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions (give it on
-  one method, or the same on each);
+- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions or two
+  buttons (give it on one method, or the same on each);
+- a `hidden` command with a `button`, since the home card lists what the menu lists;
 - a `@Guarded` method that is no `@OnCommand` or `@OnCallback`, a `@CommandFallback` included (see
   [Command guards](#command-guards));
 - a command in the menu without a description, or with one over 256 characters: give one, shorten it, or

@@ -88,6 +88,7 @@ public class TelegramUpdateHandler {
         + CommandConstants.COMMAND_PARAMETERS_SEPARATOR + CommandConstants.PARAMETER_SEPARATOR
         + CommandConstants.DYNAMIC_PARAMETERS_SEPARATOR;
     /** The longest refusal a tap gets as a toast; a longer one is an alert. */
+    private static final String START = "start";
     private static final int MAX_TOAST_LENGTH = 40;
     /** The longest text Telegram takes in a tap's answer. */
     private static final int MAX_ANSWER_LENGTH = 200;
@@ -789,6 +790,10 @@ public class TelegramUpdateHandler {
                     return Flux.error(new BotAuthException(context, "User " + userName(context) + " is unauthorized to use bot."));
                 }
                 var command = commandsFactory.getCommand(context.getCommand());
+                // an undeclared /start falls back to /help, as any unknown command does
+                if (START.equals(context.getCommand()) && command == commandsFactory.getHelpCommand()) {
+                    return home(context, command);
+                }
                 return CommandGuards.permits(command, GuardContext.of(context, command.getCommandIdentifier()))
                     .<PartialBotApiMethod<?>>flatMapMany(permitted -> {
                         if (!permitted) {
@@ -1308,6 +1313,17 @@ public class TelegramUpdateHandler {
 
     private BotLabels labels() {
         return labels != null ? labels : commandsFactory.getHelpCommand().getLabels();
+    }
+
+    /** The answer to a {@code /start} the app does not declare: the home card, else {@code /help} as before. */
+    private Flux<PartialBotApiMethod<?>> home(ConversationState context, RegisteredCommand help) {
+        return new HomeCard(commandsFactory::getCommands, labels()).screen(context)
+            .flatMapMany(card -> card
+                .<Flux<PartialBotApiMethod<?>>>map(screen -> {
+                    context.close();
+                    return responses.execute(Response.send(screen), context);
+                })
+                .orElseGet(() -> Flux.from(help.process(context))));
     }
 
     private static boolean inGroup(Message message) {

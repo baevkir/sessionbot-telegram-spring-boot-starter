@@ -39,6 +39,11 @@ public interface RegisteredCommand {
         return false;
     }
 
+    /** The label of the command's button on the home card; empty when it has none. */
+    default String button() {
+        return "";
+    }
+
     /**
      * @return the guards that must all permit a caller before this command is shown to or run for them;
      *         empty for an unrestricted command

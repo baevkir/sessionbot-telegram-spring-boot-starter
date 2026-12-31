@@ -105,6 +105,14 @@ public final class Response {
         return of(new Progress(placeholder, result, true));
     }
 
+    /**
+     * Sends the home card, as {@link #send} does: a button for each command the menu lists for the member that has an
+     * {@code @OnCommand(button = …)}. Nothing when there is none.
+     */
+    public static Response home() {
+        return of(new Home());
+    }
+
     /** No step, for a response that only answers the tap. */
     public static Response empty() {
         return EMPTY;
@@ -144,7 +152,7 @@ public final class Response {
 
     /** One thing a response does. */
     public sealed interface Step permits OnCard, Send, SendEphemeral, OnCardEphemeral, Edit, DeleteCard, Delete, Show,
-        Remove, Start, Progress {
+        Remove, Start, Progress, Home {
     }
 
     public record OnCard(Screen screen) implements Step {
@@ -204,6 +212,9 @@ public final class Response {
             Objects.requireNonNull(command, "command");
             answers = Map.copyOf(answers);
         }
+    }
+
+    public record Home() implements Step {
     }
 
     /** A placeholder shown while the result is on its way: sent, or on the card when {@code onCard}. */

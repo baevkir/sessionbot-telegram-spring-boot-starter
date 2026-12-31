@@ -107,6 +107,21 @@ class OnCommandChecksTest {
     }
 
     @Test
+    void twoButtonsFail() {
+        assertFails(new TwoButtons(), "list", "TwoButtons", "two buttons", "'Lists'", "'All'");
+    }
+
+    @Test
+    void aButtonOnOneMethodIsTheCommands() {
+        assertThat(command(new ButtonOnOne(), "list").button()).isEqualTo("Lists");
+    }
+
+    @Test
+    void aHiddenCommandWithAButtonFails() {
+        assertFails(new HiddenButton(), "list", "HiddenButton", "a hidden command gets no button");
+    }
+
+    @Test
     void theSameDescriptionTwiceIsAllowed() {
         assertThat(command(new SameDescriptionTwice(), "list").getDescription(null)).isEqualTo("Your lists");
     }
@@ -312,6 +327,32 @@ class OnCommandChecksTest {
 
         @OnCommand(value = "list", description = "All lists")
         public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class TwoButtons {
+        @OnCommand(value = "list", description = "Your lists", button = "Lists")
+        public void list() {
+        }
+
+        @OnCommand(value = "list", button = "All")
+        public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class ButtonOnOne {
+        @OnCommand(value = "list", description = "Your lists", button = "Lists")
+        public void list() {
+        }
+
+        @OnCommand(value = "list")
+        public void list(@Parameter("name") String name) {
+        }
+    }
+
+    public static class HiddenButton {
+        @OnCommand(value = "list", hidden = true, button = "Lists")
+        public void list() {
         }
     }
 

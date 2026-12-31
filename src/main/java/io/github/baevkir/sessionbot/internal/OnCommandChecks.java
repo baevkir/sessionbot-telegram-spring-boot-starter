@@ -179,6 +179,16 @@ final class OnCommandChecks {
                 + descriptions.stream().map(description -> "'" + description + "'")
                     .collect(Collectors.joining(" and ")) + "; give it on one method");
         }
+        var buttons = declarations.stream().map(OnCommand::button).filter(StringUtils::hasText).distinct().toList();
+        if (buttons.size() > 1) {
+            throw misdeclared(beanType, name, methods.getFirst(), "its methods give two buttons, "
+                + buttons.stream().map(button -> "'" + button + "'").collect(Collectors.joining(" and "))
+                + "; give it on one method");
+        }
+        if (!buttons.isEmpty() && first.hidden()) {
+            throw misdeclared(beanType, name, methods.getFirst(),
+                "a hidden command gets no button, since the home card lists what the menu lists");
+        }
     }
 
     private static void checkFallbackRole(Class<?> beanType, String name, Method method) {

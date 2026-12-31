@@ -43,20 +43,27 @@ public class ResponseExecutor {
     private final MessageSender messageSender;
     private final BotLabels labels;
     private final Duration progressDelay;
+    private final HomeCard homeCard;
 
     public ResponseExecutor(ScreenRenderer renderer, MessageScreenSender screens, MessageSender messageSender,
                             BotLabels labels) {
         this(renderer, screens, messageSender, labels, Duration.ofSeconds(1));
     }
 
-    /** Waits {@code progressDelay} for a progress step's result before it sends the placeholder. */
     public ResponseExecutor(ScreenRenderer renderer, MessageScreenSender screens, MessageSender messageSender,
                             BotLabels labels, Duration progressDelay) {
+        this(renderer, screens, messageSender, labels, progressDelay, new HomeCard(List::of, labels));
+    }
+
+    /** Waits {@code progressDelay} for a progress step's result before it sends the placeholder. */
+    public ResponseExecutor(ScreenRenderer renderer, MessageScreenSender screens, MessageSender messageSender,
+                            BotLabels labels, Duration progressDelay, HomeCard homeCard) {
         this.renderer = renderer;
         this.screens = screens;
         this.messageSender = messageSender;
         this.labels = labels;
         this.progressDelay = progressDelay;
+        this.homeCard = homeCard;
     }
 
     public Flux<PartialBotApiMethod<?>> execute(Response response, CommandContext context) {
@@ -94,6 +101,16 @@ public class ResponseExecutor {
                         return prompting
                             ? () -> Mono.fromRunnable(() -> droppedProgress(context)).thenMany(Flux.empty())
                             : progress(progress, context, sender, starts, outcome);
+                    }
+                    if (step instanceof Response.Home) {
+                        return () -> homeCard.screen(context).flatMapMany(card -> card
+                            .map(screen -> carryOut(List.of(new Response.Send(screen)), Optional.empty(), context,
+                                sender, starts, outcome, prompting))
+                            .orElseGet(() -> {
+                                log.debug("No home card for chat {}: no command it may use has a button",
+                                    context.getChatId());
+                                return Flux.empty();
+                            }));
                     }
                     var call = call(step, context, viewer, sender, starts);
                     return () -> run(() -> Flux.from(call.get()).doOnNext(shown -> outcome.accept(step, shown)),
@@ -261,6 +278,7 @@ public class ResponseExecutor {
                 .then(Mono.empty());
             case Response.Start start -> () -> Mono.<MessageScreenSender.Shown>fromRunnable(() -> starts.accept(start));
             case Response.Progress ignored -> throw new IllegalStateException("A progress step is carried out apart");
+            case Response.Home ignored -> throw new IllegalStateException("A home step is carried out apart");
         };
     }
 
