@@ -989,8 +989,24 @@ An item shown a file of another type (a document on a photo) is replaced by a me
 sends no album to one member only, so a private send of one is dropped with a WARN, except in a private
 chat, where it is sent.
 
+**A placeholder while the command works.** A command that takes a few seconds (reading a photo with a model,
+importing a file) returns `Response.progress(placeholder, result)`, where `result` is a `Mono<Response>`:
+
+```java
+return Response.progress(Screen.of(Text.of("🔎 Recognising the photo…")), recognise(photo));
+```
+
+Telegram's "typing" shows at once and every few seconds until the result comes. A result that comes within
+`sessionbot.telegram.progress-delay` (1 second) runs as it would have without `progress`; otherwise the placeholder
+is sent, and the result's first screen is shown on it, while its other steps run as usual. A result without a screen,
+or whose first screen is an album or for one member of a public conversation, deletes the placeholder instead. A
+failing result deletes it too and is the command's error, a `Refusal` included. `Response.progressOnCard` shows the
+placeholder on the tapped card, as `onCard` does, instead of sending it. A private conversation shows no "typing",
+and a prompt's response drops a progress step with a WARN.
+
 Screens and responses compare with `equals`, so a presenter is tested without Telegram:
-`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`.
+`assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`. A progress step's result
+compares by identity.
 
 ## Bare updates
 
@@ -1606,6 +1622,7 @@ condition the starter itself uses.
 | `sessionbot.telegram.file-timeout` | `15s` | How long each `FileDownloader` attempt waits for Telegram (see Bare updates above). |
 | `sessionbot.telegram.callback-answer-timeout` | `3s` | How long a button tap may take before it is answered anyway, so its button stops spinning. |
 | `sessionbot.telegram.refusal-ttl` | `1m` | How long the reply that shows a refusal of a typed message stays. `0` keeps it until it is closed (see Refusals above). |
+| `sessionbot.telegram.progress-delay` | `1s` | How long `Response.progress` waits for its result before it sends the placeholder. `0` sends it at once. |
 | `sessionbot.telegram.late-answer-ttl` | `1m` | How long the message that shows a toast which came after `callback-answer-timeout` stays; an alert's stays until it is closed. `0` drops such an answer, as before 0.11.0 (see Parameters above). |
 | `sessionbot.telegram.allowed-updates` | *(empty: all but `chat_member` and reactions)* | The kinds of update Telegram sends, by Telegram's names, replacing its default (see Every other update above). An unknown name fails startup. |
 

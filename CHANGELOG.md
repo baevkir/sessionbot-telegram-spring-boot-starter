@@ -41,6 +41,9 @@
   different guards can share a bean. `/help` and the menus honour it. The methods of one command must carry the same
   guards, and a guard on any other method fails startup, naming it. `GuardResolver.guardTypes(beanType, method)`
   gives a method's guards.
+- `Response.progress(placeholder, result)` and `progressOnCard` (#173): "typing" shows while a slow command works,
+  and a result that takes longer than `sessionbot.telegram.progress-delay` (1 second) is shown on a placeholder sent
+  meanwhile. A failing result deletes the placeholder and is the command's error.
 
 ### Changed
 

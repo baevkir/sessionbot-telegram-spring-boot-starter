@@ -256,9 +256,10 @@ public class SessionBotAutoConfiguration {
 
     /** Over the library's own screen sender, so an app's {@code ScreenSender} bean does not change how responses run. */
     @Bean
-    public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender, BotLabels botLabels) {
+    public ResponseExecutor sessionbotResponseExecutor(ScreenRenderer screenRenderer, MessageSender messageSender,
+                                                       BotLabels botLabels, SessionBotProperties properties) {
         return new ResponseExecutor(screenRenderer, new MessageScreenSender(messageSender, screenRenderer), messageSender,
-            botLabels);
+            botLabels, properties.getProgressDelay());
     }
 
     @Bean
