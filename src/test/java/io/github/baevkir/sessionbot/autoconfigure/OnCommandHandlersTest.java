@@ -40,6 +40,10 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -298,6 +302,31 @@ class OnCommandHandlersTest {
                     .containsExactly("open");
                 assertThat(adviceCalls).hasValue(1);
             });
+    }
+
+    @Test
+    void aGuardOnAPlainMethodFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(PlainGuarded.class)
+            .run(context -> assertFails(context, "PlainGuarded.act is @Guarded",
+                "a guard goes on the class or on an @OnCommand or @OnCallback method"));
+    }
+
+    @Test
+    void aMetaGuardOnAPlainMethodFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(MetaGuarded.class)
+            .run(context -> assertFails(context, "MetaGuarded.act is @Guarded"));
+    }
+
+    @Test
+    void aGuardOnACommandFallbackFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(FallbackGuarded.class)
+            .run(context -> assertFails(context, "FallbackGuarded.other is @Guarded"));
+    }
+
+    @Test
+    void aGuardOnACommandMethodOfABotCommandFails() {
+        activeRunner.withBean(DenyGuard.class).withBean(GuardedCommandMethod.class)
+            .run(context -> assertFails(context, "GuardedCommandMethod.run is @Guarded"));
     }
 
     @Test
@@ -598,6 +627,50 @@ class OnCommandHandlersTest {
         @OnCommand(value = "vip", description = "VIP")
         public SendMessage vip() {
             return reply("vip");
+        }
+    }
+
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    @Retention(RetentionPolicy.RUNTIME)
+    @Guarded(DenyGuard.class)
+    public @interface DenyOnly {
+    }
+
+    public static class PlainGuarded {
+
+        @Guarded(DenyGuard.class)
+        public void act() {
+        }
+    }
+
+    public static class MetaGuarded {
+
+        @DenyOnly
+        public void act() {
+        }
+    }
+
+    public static class FallbackGuarded {
+
+        @OnCommand(value = "vip", description = "VIP")
+        public SendMessage vip() {
+            return reply("vip");
+        }
+
+        @CommandFallback("vip")
+        @Guarded(DenyGuard.class)
+        public SendMessage other() {
+            return reply("other");
+        }
+    }
+
+    @BotCommand(value = "run", description = "Run")
+    public static class GuardedCommandMethod {
+
+        @CommandMethod
+        @Guarded(DenyGuard.class)
+        public SendMessage run() {
+            return reply("run");
         }
     }
 

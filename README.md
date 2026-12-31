@@ -1229,7 +1229,9 @@ public class FamilyCommands {
 ```
 
 The bean's guards run first, then the method's; a method guard adds to the bean's and never lifts it. Every method
-of one command carries the same guards: methods of one name that disagree fail startup, as they do on `hidden`.
+of one command carries the same guards: methods of one name that disagree fail startup, as they do on `hidden`. A
+guard on any other method, a `@CommandFallback` or a `@BotCommand`'s `@CommandMethod` among them, would guard nothing,
+so it fails startup too, naming the method.
 
 Several `@Guarded` found on one command — direct and/or through meta-annotations — combine with
 **AND**, de-duplicated, so a repeated guard is only evaluated once. `CommandGuard`s are resolved as

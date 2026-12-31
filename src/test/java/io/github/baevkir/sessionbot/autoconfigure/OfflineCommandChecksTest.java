@@ -133,6 +133,21 @@ class OfflineCommandChecksTest {
             .run(context -> assertThat(context).hasNotFailed());
     }
 
+    @DisplayName("a guard on a method that is neither @OnCommand nor @OnCallback fails offline")
+    @Test
+    void aMisplacedGuardFailsOffline() {
+        offline.withBean(OnCommandHandlersTest.PlainGuarded.class)
+            .run(context -> assertFails(context, "PlainGuarded.act is @Guarded"));
+    }
+
+    @DisplayName("a mocked bean with a guarded @OnCommand method passes the offline checks")
+    @Test
+    void aMockedBeanWithAMethodGuardPassesTheOfflineChecks() {
+        offline.withBean(OnCommandHandlersTest.MixedCommands.class,
+                () -> Mockito.mock(OnCommandHandlersTest.MixedCommands.class))
+            .run(context -> assertThat(context).hasNotFailed());
+    }
+
     @DisplayName("a guard or an options provider with no bean is left to the online start")
     @Test
     void missingBeansAreLeftToTheOnlineStart() {

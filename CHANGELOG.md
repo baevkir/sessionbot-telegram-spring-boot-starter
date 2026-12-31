@@ -39,7 +39,8 @@
 - `@Guarded` on an `@OnCommand` or `@OnCallback` method (#179), directly or through an app's annotation whose
   `@Target` includes `METHOD`: it guards that command or action only, after the bean's guards, so commands with
   different guards can share a bean. `/help` and the menus honour it. The methods of one command must carry the same
-  guards, or startup fails. `GuardResolver.guardTypes(beanType, method)` gives a method's guards.
+  guards, and a guard on any other method fails startup, naming it. `GuardResolver.guardTypes(beanType, method)`
+  gives a method's guards.
 
 ### Changed
 
