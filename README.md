@@ -229,8 +229,10 @@ These fail startup, naming the method (`TrainingCommands.train (@OnCommand /trai
   which both match `x&y`);
 - two methods without `arguments` that take the same number of `@Parameter`s, or a method with two `@Parameter`s
   of one name;
-- methods of one command that differ in `hidden` or `ephemeral`, or give two descriptions (give it on one method,
-  or the same on each);
+- methods of one command that differ in `hidden`, `ephemeral` or their guards, or give two descriptions (give it on
+  one method, or the same on each);
+- a `@Guarded` method that is no `@OnCommand` or `@OnCallback`, a `@CommandFallback` included (see
+  [Command guards](#command-guards));
 - a command in the menu without a description, or with one over 256 characters: give one, shorten it, or
   `hidden = true`;
 - a method that is also a `@CommandMethod`, a `@CommandFallback` or an `@OnCallback`, or takes a `@CallbackAction`
@@ -1230,8 +1232,8 @@ public class FamilyCommands {
 
 The bean's guards run first, then the method's; a method guard adds to the bean's and never lifts it. Every method
 of one command carries the same guards: methods of one name that disagree fail startup, as they do on `hidden`. A
-guard on any other method, a `@CommandFallback` or a `@BotCommand`'s `@CommandMethod` among them, would guard nothing,
-so it fails startup too, naming the method.
+guard on any other method fails startup too, naming the method: on a `@BotCommand`'s `@CommandMethod` or a plain
+method it would guard nothing, and a `@CommandFallback` runs under its command's guards, so leave it off there.
 
 Several `@Guarded` found on one command — direct and/or through meta-annotations — combine with
 **AND**, de-duplicated, so a repeated guard is only evaluated once. `CommandGuard`s are resolved as

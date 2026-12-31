@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -304,6 +305,21 @@ class OnCommandHandlersTest {
             });
     }
 
+    /** The command is declared on the interface, the guard on the implementation behind the JDK proxy. */
+    @Test
+    void aMethodGuardOnAnInterfaceProxiedBeanApplies() {
+        activeRunner.withBean(DenyGuard.class)
+            .withBean("vipCommands", VipCommands.class,
+                () -> (VipCommands) new ProxyFactory(new GuardedVipCommands()).getProxy())
+            .run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(AopUtils.isJdkDynamicProxy(context.getBean("vipCommands"))).isTrue();
+                var handler = context.getBean(TelegramUpdateHandler.class);
+                assertThat(texts(handler.handleUpdates(Flux.just(commandWrapper("/vip")))))
+                    .noneMatch(text -> text.equals("vip"));
+            });
+    }
+
     @Test
     void aGuardOnAPlainMethodFails() {
         activeRunner.withBean(DenyGuard.class).withBean(PlainGuarded.class)
@@ -320,7 +336,8 @@ class OnCommandHandlersTest {
     @Test
     void aGuardOnACommandFallbackFails() {
         activeRunner.withBean(DenyGuard.class).withBean(FallbackGuarded.class)
-            .run(context -> assertFails(context, "FallbackGuarded.other is @Guarded"));
+            .run(context -> assertFails(context, "FallbackGuarded.other is @Guarded",
+                "a @CommandFallback runs under its command's guards; leave the guard off it"));
     }
 
     @Test
@@ -653,6 +670,7 @@ class OnCommandHandlersTest {
     public static class FallbackGuarded {
 
         @OnCommand(value = "vip", description = "VIP")
+        @Guarded(DenyGuard.class)
         public SendMessage vip() {
             return reply("vip");
         }
@@ -682,6 +700,21 @@ class OnCommandHandlersTest {
         }
 
         @OnCommand(value = "vip", description = "VIP")
+        @Guarded(DenyGuard.class)
+        public SendMessage vip() {
+            return reply("vip");
+        }
+    }
+
+    public interface VipCommands {
+
+        @OnCommand(value = "vip", description = "VIP")
+        SendMessage vip();
+    }
+
+    public static class GuardedVipCommands implements VipCommands {
+
+        @Override
         @Guarded(DenyGuard.class)
         public SendMessage vip() {
             return reply("vip");

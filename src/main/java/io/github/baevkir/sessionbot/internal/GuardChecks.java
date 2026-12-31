@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.annotation.CommandFallback;
 import io.github.baevkir.sessionbot.annotation.OnCallback;
 import io.github.baevkir.sessionbot.guard.Guarded;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -23,8 +24,11 @@ final class GuardChecks {
     static void checkPlacement(Class<?> beanType, Method method) {
         if (isGuarded(method) && MethodCommand.declaration(method) == null
             && !AnnotatedElementUtils.hasAnnotation(method, OnCallback.class)) {
+            var rule = AnnotatedElementUtils.hasAnnotation(method, CommandFallback.class)
+                ? "a @CommandFallback runs under its command's guards; leave the guard off it"
+                : "a guard goes on the class or on an @OnCommand or @OnCallback method";
             throw new IllegalStateException(beanType.getSimpleName() + "." + method.getName()
-                + " is @Guarded, but a guard goes on the class or on an @OnCommand or @OnCallback method");
+                + " is @Guarded, but " + rule);
         }
     }
 }

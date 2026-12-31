@@ -2,6 +2,7 @@ package io.github.baevkir.sessionbot.internal;
 
 import io.github.baevkir.sessionbot.guard.CommandGuard;
 import io.github.baevkir.sessionbot.guard.Guarded;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.core.annotation.MergedAnnotations.SearchStrategy;
 import org.springframework.util.ClassUtils;
@@ -22,9 +23,13 @@ public final class GuardResolver {
         return guardsOf(ClassUtils.getUserClass(commandType)).distinct().toList();
     }
 
-    /** The guards of a method on a bean of {@code beanType}: the bean's first, then the method's own. */
+    /**
+     * The guards of a method on a bean of {@code beanType}: the bean's first, then the method's own, read from the
+     * bean's implementation of it, as a method found through an interface proxy is the interface's.
+     */
     public static List<Class<? extends CommandGuard>> guardTypes(Class<?> beanType, Method method) {
-        return Stream.concat(guardTypes(beanType).stream(), guardsOf(method)).distinct().toList();
+        return Stream.concat(guardTypes(beanType).stream(),
+            guardsOf(AopUtils.getMostSpecificMethod(method, beanType))).distinct().toList();
     }
 
     private static Stream<Class<? extends CommandGuard>> guardsOf(AnnotatedElement element) {

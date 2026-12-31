@@ -7,7 +7,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Restricts a {@code @BotCommand} to callers every listed {@link CommandGuard} permits. A guarded
+ * Restricts a command or action to callers every listed {@link CommandGuard} permits. A guarded
  * command is hidden from the default command menu and from {@code /help} for callers it denies, and
  * refused on every update when invoked anyway. Works as a meta-annotation, so a rule can be named once:
  * <pre>{@code
