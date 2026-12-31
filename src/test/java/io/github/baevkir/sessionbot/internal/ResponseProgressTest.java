@@ -1,5 +1,6 @@
 package io.github.baevkir.sessionbot.internal;
 
+import io.github.baevkir.sessionbot.CommandContext;
 import io.github.baevkir.sessionbot.MessageSender;
 import io.github.baevkir.sessionbot.TelegramCallException;
 import io.github.baevkir.sessionbot.fixtures.Fixtures;
@@ -142,6 +143,93 @@ class ResponseProgressTest {
         order.verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
             && edit.getMessageId() == 100 && edit.getText().equals("Done")));
         verify(sender, never()).send(any());
+    }
+
+    @Test
+    void anExplicitEditKeepsItsTarget() {
+        var result = Response.edit(55, screen("Fifty-five")).then(Response.send(screen("Done")));
+
+        StepVerifier.withVirtualTime(() -> executor.execute(Response.progress(placeholder, slow(result)), typed()))
+            .thenAwait(SLOW.plusSeconds(1))
+            .verifyComplete();
+
+        verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 55 && edit.getText().equals("Fifty-five")));
+        verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 101 && edit.getText().equals("Done")));
+    }
+
+    @Test
+    void aPrivateChatsScreenForTheMemberGoesOnThePlaceholder() {
+        StepVerifier.withVirtualTime(() -> executor.execute(
+                Response.progress(placeholder, slow(Response.sendEphemeral(screen("Done")))), typed()))
+            .thenAwait(SLOW.plusSeconds(1))
+            .verifyComplete();
+
+        verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 101 && edit.getText().equals("Done")));
+        verify(sender, never()).delete(CHAT, 101);
+    }
+
+    @Test
+    void aFailingResultRestoresTheCard() {
+        StepVerifier.withVirtualTime(() -> executor.execute(Response.progressOnCard(placeholder,
+                Mono.delay(SLOW).then(Mono.<Response>error(new IllegalStateException("broken")))), tap()))
+            .thenAwait(SLOW.plusSeconds(1))
+            .expectError(IllegalStateException.class)
+            .verify();
+
+        var order = inOrder(sender);
+        order.verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 100 && edit.getText().equals("Working")));
+        order.verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 100 && edit.getText().equals("question")));
+        verify(sender, never()).delete(anyString(), anyInt());
+    }
+
+    @Test
+    void aResultWithoutAScreenRestoresTheCard() {
+        StepVerifier.withVirtualTime(() -> executor.execute(
+                Response.progressOnCard(placeholder, slow(Response.empty().toast("Done"))), tap()))
+            .thenAwait(SLOW.plusSeconds(1))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 100 && edit.getText().equals("question")));
+        verify(sender, never()).delete(anyString(), anyInt());
+    }
+
+    @Test
+    void anInlineTapShowsNoTyping() {
+        var inlineTap = CommandContext.of(Fixtures.inlineTapUpdate(1, "inline-1", "/x"));
+
+        StepVerifier.withVirtualTime(() -> executor.execute(
+                Response.progressOnCard(placeholder, slow(Response.onCard(screen("Done")))), inlineTap))
+            .thenAwait(SLOW.plusSeconds(1))
+            .verifyComplete();
+
+        verify(sender, never()).execute(any());
+        verify(sender, times(2)).edit(any());
+    }
+
+    @Test
+    void aBlockingResultStillGetsThePlaceholder() {
+        var labels = Fixtures.labels(Locale.ENGLISH);
+        var renderer = new ScreenRenderer(labels, type -> true);
+        var quick = new ResponseExecutor(renderer, new MessageScreenSender(sender, renderer), sender, labels,
+            Duration.ofMillis(100));
+        var blocking = Mono.fromCallable(() -> {
+            Thread.sleep(600);
+            return Response.send(screen("Done"));
+        });
+
+        StepVerifier.create(quick.execute(Response.progress(placeholder, blocking), typed()))
+            .verifyComplete();
+
+        verify(sender).send(argThat(method -> text(method).equals("Working")));
+        verify(sender).edit(argThat(method -> method instanceof EditMessageText edit
+            && edit.getMessageId() == 101 && edit.getText().equals("Done")));
     }
 
     @Test

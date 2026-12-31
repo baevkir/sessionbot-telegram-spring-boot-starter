@@ -1016,11 +1016,15 @@ return Response.progress(Screen.of(Text.of("🔎 Recognising the photo…")), re
 
 Telegram's "typing" shows at once and every few seconds until the result comes. A result that comes within
 `sessionbot.telegram.progress-delay` (1 second) runs as it would have without `progress`; otherwise the placeholder
-is sent, and the result's first screen is shown on it, while its other steps run as usual. A result without a screen,
-or whose first screen is an album or for one member of a public conversation, deletes the placeholder instead. A
-failing result deletes it too and is the command's error, a `Refusal` included. `Response.progressOnCard` shows the
-placeholder on the tapped card, as `onCard` does, instead of sending it. A private conversation shows no "typing",
-and a prompt's response drops a progress step with a WARN.
+is sent, and the result's first screen that names no message (`send`, `onCard` and their ephemeral forms; an `edit`
+keeps its own target) is shown on it, while its other steps run as usual. A result without such a screen, or whose
+first one is an album or for one member of a public conversation, deletes the placeholder instead. A failing result
+deletes it too and is the command's error, a `Refusal` included. `Response.progressOnCard` shows the placeholder on
+the tapped card, as `onCard` does, instead of sending it; when the result shows no screen there or fails, a text card
+gets its own text and keyboard back, any other card is deleted. The result runs off the update's thread, so a
+blocking call gets its placeholder too, but the chat's queue (in a group, every member's) waits for it, and a toast
+it answers with after `callback-answer-timeout` becomes a message. A private conversation shows no "typing", and a
+prompt's response drops a progress step with a WARN.
 
 Screens and responses compare with `equals`, so a presenter is tested without Telegram:
 `assertThat(screen.button("Open").flatMap(Button::action)).contains(new OpenBoard(42))`. A progress step's result

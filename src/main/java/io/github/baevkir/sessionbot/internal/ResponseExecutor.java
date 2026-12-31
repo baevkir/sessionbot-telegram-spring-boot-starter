@@ -14,14 +14,18 @@ import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.botapimethods.PartialBotApiMethod;
 import org.reactivestreams.Publisher;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -62,7 +66,7 @@ public class ResponseExecutor {
         this.screens = screens;
         this.messageSender = messageSender;
         this.labels = labels;
-        this.progressDelay = progressDelay;
+        this.progressDelay = Objects.requireNonNull(progressDelay, "progressDelay");
         this.homeCard = homeCard;
     }
 
@@ -134,20 +138,27 @@ public class ResponseExecutor {
         return () -> Flux.deferContextual(view -> {
             // one subscription to the result, which the race with the delay never cancels
             Sinks.One<Response> arrived = Sinks.one();
-            var work = progress.result().defaultIfEmpty(Response.empty()).contextWrite(view)
-                .subscribe(arrived::tryEmitValue, arrived::tryEmitError);
             var result = arrived.asMono();
+            var typing = typing(context, result).thenMany(Flux.<PartialBotApiMethod<?>>empty());
             var shown = early(result).flatMapMany(early -> early
                 .map(response -> carryOut(response.steps(), response.answer(), context, sender, starts, outcome, false))
                 .orElseGet(() -> placed(progress, placeholder, context, sender)
                     .flatMapMany(placed -> result
-                        .flatMapMany(response -> carryOut(
-                            placed.map(ref -> onPlaceholder(response.steps(), ref, context)).orElse(response.steps()),
-                            response.answer(), context, sender, starts, outcome, false))
-                        .onErrorResume(error -> placed.map(this::remove).orElse(Mono.empty())
+                        .flatMapMany(response -> placed
+                            .map(spot -> onPlaceholder(response.steps(), spot.ref(), context)
+                                .map(steps -> carryOut(steps, response.answer(), context, sender, starts, outcome,
+                                    false))
+                                .orElseGet(() -> clear(spot).thenMany(carryOut(response.steps(), response.answer(),
+                                    context, sender, starts, outcome, false))))
+                            .orElseGet(() -> carryOut(response.steps(), response.answer(), context, sender, starts,
+                                outcome, false)))
+                        .onErrorResume(error -> placed.map(this::clear).orElse(Mono.empty())
                             .then(Mono.error(error))))));
-            return Flux.merge(typing(context, result).thenMany(Flux.<PartialBotApiMethod<?>>empty()), shown)
-                .doFinally(signal -> work.dispose());
+            // off the caller's thread, so a blocking result still gets its placeholder
+            var work = progress.result().defaultIfEmpty(Response.empty()).contextWrite(view)
+                .subscribeOn(Schedulers.boundedElastic())
+                .subscribe(arrived::tryEmitValue, arrived::tryEmitError);
+            return Flux.merge(typing, shown).doFinally(signal -> work.dispose());
         });
     }
 
@@ -159,59 +170,85 @@ public class ResponseExecutor {
         return result.map(Optional::of).or(Mono.delay(progressDelay).thenReturn(Optional.empty()));
     }
 
-    /** Where the placeholder was shown; empty when Telegram refused it. */
-    private Mono<Optional<MessageRef>> placed(Response.Progress progress, ScreenRenderer.Rendered placeholder,
-                                              CommandContext context, MessageScreenSender sender) {
+    /**
+     * Where the placeholder was shown, with the card it was shown on when that card can be put back; empty when
+     * Telegram refused it.
+     */
+    private Mono<Optional<Placed>> placed(Response.Progress progress, ScreenRenderer.Rendered placeholder,
+                                          CommandContext context, MessageScreenSender sender) {
+        var card = ConversationState.cardMessageOf(context)
+            .filter(Message.class::isInstance)
+            .map(Message.class::cast)
+            .filter(Message::hasText);
         Mono<MessageScreenSender.Shown> shown = progress.onCard()
             ? sender.shownOnCard(context, placeholder)
             : (context.isEphemeral()
                 ? sender.sentEphemeral(context, placeholder)
                 : sender.sentScreen(context.getChatId(), placeholder)).next();
-        return shown.map(placed -> Optional.of(placed.ref()))
+        return shown.map(placed -> Optional.ofNullable(placed.ref()).map(ref -> new Placed(ref,
+                progress.onCard() && placed.sent() == null && ref instanceof MessageRef.Chat ? card.orElse(null) : null)))
             .onErrorResume(error -> failed(error, "A placeholder in chat {} failed", context.getChatId())
                 .then(Mono.empty()))
             .defaultIfEmpty(Optional.empty());
     }
 
     /**
-     * The steps with the first that shows a screen shown on the placeholder instead. With none, or one that cannot go
-     * there (an album, or a screen for one member of a public conversation), the placeholder is deleted first.
+     * The steps with the first that shows a screen where none is named shown on the placeholder instead; empty when
+     * there is none, or it cannot go there (an album, or a screen for one member of a public conversation).
      */
-    private static List<Response.Step> onPlaceholder(List<Response.Step> steps, MessageRef placeholder,
-                                                     CommandContext context) {
+    private static Optional<List<Response.Step>> onPlaceholder(List<Response.Step> steps, MessageRef placeholder,
+                                                               CommandContext context) {
         var shown = new ArrayList<>(steps);
         for (int i = 0; i < shown.size(); i++) {
             var step = shown.get(i);
-            var screen = screenOf(step);
+            var screen = unplacedScreenOf(step);
             if (screen.isEmpty()) {
                 continue;
             }
             var forOneMember = step instanceof Response.SendEphemeral || step instanceof Response.OnCardEphemeral;
-            if (screen.get().items().isEmpty() && (context.isEphemeral() || !forOneMember)) {
-                shown.set(i, new Response.Show(placeholder, screen.get()));
-                return shown;
+            var forOneMemberHere = context.isEphemeral() || MessageScreenSender.inPrivateChat(context);
+            if (!screen.get().items().isEmpty() || forOneMember && !forOneMemberHere) {
+                return Optional.empty();
             }
-            break;
+            shown.set(i, new Response.Show(placeholder, screen.get()));
+            return Optional.of(shown);
         }
-        shown.addFirst(new Response.Remove(List.of(placeholder)));
-        return shown;
+        return Optional.empty();
     }
 
-    private static Optional<Screen> screenOf(Response.Step step) {
+    /** The screen of a step that names no message to show it on. */
+    private static Optional<Screen> unplacedScreenOf(Response.Step step) {
         return switch (step) {
             case Response.OnCard onCard -> Optional.of(onCard.screen());
             case Response.Send send -> Optional.of(send.screen());
             case Response.SendEphemeral send -> Optional.of(send.screen());
             case Response.OnCardEphemeral onCard -> Optional.of(onCard.screen());
-            case Response.Edit edit -> Optional.of(edit.screen());
-            case Response.Show show -> Optional.of(show.screen());
             default -> Optional.empty();
         };
     }
 
+    /** Takes the placeholder away: the card it was shown on gets its own text and keyboard back, else it is deleted. */
+    private Mono<Void> clear(Placed placed) {
+        if (placed.card() == null || !(placed.ref() instanceof MessageRef.Chat chat)) {
+            return remove(placed.ref());
+        }
+        var card = placed.card();
+        var restore = EditMessageText.builder()
+            .chatId(chat.chatId())
+            .messageId(chat.messageId())
+            .businessConnectionId(chat.businessConnectionId())
+            .text(card.getText())
+            .replyMarkup(card.getReplyMarkup());
+        if (card.getEntities() != null) {
+            restore.entities(card.getEntities());
+        }
+        return messageSender.edit(restore.build())
+            .onErrorResume(error -> failed(error, "Restoring card {} failed", chat));
+    }
+
     /** Telegram's "typing", at once and every few seconds until the result comes; none in a private conversation. */
     private Flux<?> typing(CommandContext context, Mono<Response> result) {
-        if (context.isEphemeral()) {
+        if (context.isEphemeral() || context.getChatId() == null) {
             return Flux.empty();
         }
         var typing = SendChatAction.builder().chatId(context.getChatId()).action(ActionType.TYPING.toString()).build();
@@ -362,5 +399,9 @@ public class ResponseExecutor {
             log.warn(format, subject, error);
         }
         return Mono.empty();
+    }
+
+    /** Where a placeholder was shown, and the card it replaced there, or {@code null} when it replaced none. */
+    private record Placed(MessageRef ref, Message card) {
     }
 }

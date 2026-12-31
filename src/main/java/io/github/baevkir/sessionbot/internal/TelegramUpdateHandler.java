@@ -87,8 +87,9 @@ public class TelegramUpdateHandler {
     private static final String RESERVED_IN_COMMAND = CommandConstants.COMMAND_START + CommandConstants.ADDRESSEE_SEPARATOR
         + CommandConstants.COMMAND_PARAMETERS_SEPARATOR + CommandConstants.PARAMETER_SEPARATOR
         + CommandConstants.DYNAMIC_PARAMETERS_SEPARATOR;
-    /** The longest refusal a tap gets as a toast; a longer one is an alert. */
+    /** The command a bot answers with its home card when no command of the app takes it. */
     private static final String START = "start";
+    /** The longest refusal a tap gets as a toast; a longer one is an alert. */
     private static final int MAX_TOAST_LENGTH = 40;
     /** The longest text Telegram takes in a tap's answer. */
     private static final int MAX_ANSWER_LENGTH = 200;
@@ -1317,6 +1318,9 @@ public class TelegramUpdateHandler {
 
     /** The answer to a {@code /start} the app does not declare: the home card, else {@code /help} as before. */
     private Flux<PartialBotApiMethod<?>> home(ConversationState context, RegisteredCommand help) {
+        if (responses == null) {
+            return Flux.from(help.process(context));
+        }
         return new HomeCard(commandsFactory::getCommands, labels()).screen(context)
             .flatMapMany(card -> card
                 .<Flux<PartialBotApiMethod<?>>>map(screen -> {
